@@ -718,11 +718,48 @@ OSZ_CFG_MEM_STACK_DEMOTE → MEM_FEATURE_STACK_DEMOTE
 </div>
 
 <div class="warn">
-<b>这组槽数是占位值，不是结论。</b>它必须用目标应用的<b>消息尺寸直方图</b>实测后确定：把一次典型运行里所有 <code>osz_mem_alloc</code> 的字节数打点，按 1/16/32/64/128 分桶，再按“每档不超过峰值 × 1.3”切。当前 36:60:36:6 只是让四档都非零，能跑通链路验证。<b>138 这个总数是被 6 KB 和四个槽尺寸联立解出来的，不是拍的</b>：<code>20a + 36b + 68c + 132d = 6120</code>、<code>a+b+c+d = 138</code>，余 24 B 不够再塞任何一档，只能作区尾对齐填充。配额一变，这个总数和槽表大小都要跟着变（每槽 12 B）。<b>这是唯一会阻塞编码的未闭环项</b>（见 §11.5）。
+<b>这组槽数是占位值，不是结论。</b>它必须用目标应用的<b>消息尺寸直方图</b>实测后确定：把一次典型运行里所有 <code>osz_mem_alloc</code> 的字节数打点，按 1/16/32/64/128 分桶，再按“每档不超过峰值 × 1.3”切。当前 36:60:36:6 只是让四档都非零，能跑通链路验证。<b>138 这个总数是被 6 KB 和四个槽尺寸联立解出来的，不是拍的</b>：<code>20a + 36b + 68c + 132d = 6120</code>、<code>a+b+c+d = 138</code>，余 24 B 不够再塞任何一档，只能作区尾对齐填充。配额一变，这个总数和槽表大小都要跟着变（每槽 12 B）。<b>它挡住的是容量验收，不是编码</b>——分档与耗尽路径现在就能测完，缺的只是“撑得住多少并发”这一个数（见下节与 §11.5）。
 </div>
 
 <div class="redline">
 <b>配额一旦定下，运行期不许动态调比例。</b>定长池允许调比例就退化成堆——碎片问题原样回来，还得额外维护“某档可用容量”的元数据。要改比例只能重新出固件。这条与“池号只追加不重排”是同一类约束：能力上做不到动态，就不要把它设计成可动态。
+</div>
+
+<h4>开工口径：没有工况样本时怎么办</h4>
+<p>配额的真值要靠实测，但<b>“没有样本”不是停工理由</b>——因为它挡住的只是验收，不是动笔。这里把两件事分开，别混着等：</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:22%">要验的东西</th><th style="width:26%">依赖真实配额吗</th><th>没有工况样本时怎么验</th></tr></thead>
+<tbody>
+<tr><td>分档判定（<code>slab_of(size)</code>）</td><td><b>不依赖</b></td><td>断点用例即可：37 B 必须落 <code>slab_64</code>、64 B 落 <code>slab_64</code> 而非 <code>slab_128</code>、129 B 落 <code>slab_128</code></td></tr>
+<tr><td>某档耗尽 → NOMEM 且<b>不越档借</b></td><td><b>不依赖</b></td><td>人为把 <code>slot_cnt</code> 调成 1，连取两次，第二次必须返回 NOMEM 而不是去借下一档</td></tr>
+<tr><td>free 后位图回零、gen 递增</td><td><b>不依赖</b></td><td>取—放—取同一槽，三次句柄的 gen 必须递增，槽地址复用</td></tr>
+<tr><td>撑得住多少并发</td><td><b>依赖</b></td><td>这才需要直方图。没有样本就填占位值，P4 回填</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>换句话说：<b>前三行是逻辑正确性，第四行是容量正确性。</b>逻辑错会当场崩或静默返回错指针，测试能抓；容量错不会崩，只在某个并发峰值返回 NOMEM。前者现在就该写完并测过，后者等样机。</p>
+
+<h4>配额回填清单</h4>
+<p>实测后改配额，按顺序改这五处，<b>漏一处就是半改状态</b>——比不改更危险，因为编译能过、断言可能也过，但区里会错位：</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:5%">#</th><th style="width:20%">改什么</th><th style="width:30%">在哪</th><th>漏改的后果</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>四档槽数</td><td><code>g_pools[9..12].slot_cnt</code> 的初始化表（即本节 36/60/36/6 那四个数）</td><td>分配器按错的槽数算，第 2 项之后全部跟着错</td></tr>
+<tr><td>2</td><td>区容量</td><td>链接脚本 <code>.osz_aslb</code> 段长度</td><td>槽数涨了区没涨 → 最后一档写到段外，踩到下一个段</td></tr>
+<tr><td>3</td><td>槽表维度</td><td><code>OSZ_CFG_SLAB_TRACK</code> 开启时的 slab 槽表数组（§4.6 记 138 × 12 B）</td><td>槽表比槽少 → 写穿数组；<code>BUILD_BUG_ON(sizeof)</code> 应拦住，但要记得同步断言</td></tr>
+<tr><td>4</td><td>位图哨兵位</td><td><code>g_bm[9..12].w[7]</code> 的 bit 31</td><td>取槽越过 <code>slot_cnt</code> 后仍视为空闲，越界到下一池</td></tr>
+<tr><td>5</td><td>静态开销三处</td><td>本文 §4.6 / 母本 §5.12 / 架构 §12</td><td>三份文档数字打架，下一次核对又要从头追</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<b>当前状态是把第 1~4 项按占位值锁死、第 5 项按占位值记账。</b>这不是欠账，是明账：占位值就写在这四个 <code>slot_cnt</code> 的初始化处，旁边一行注释标明“未实测”；区容量与槽表维度都从同一组数推导，回填时改这一处，<code>BUILD_BUG_ON</code> 与区容量断言会当场拦住不一致。
 </div>
 
 <h3>4.5 应用堆：起点、终点与两个哨兵</h3>
@@ -1957,7 +1994,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 <table>
 <thead><tr><th style="width:6%">#</th><th style="width:26%">问题</th><th style="width:20%">当前状态</th><th>阻塞什么</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>slab 四档配额比例</td><td>初值 36:60:36:6，占位</td><td><b>阻塞编码</b>：需按消息尺寸直方图实测</td></tr>
+<tr><td>1</td><td>slab 四档配额比例</td><td>36:60:36:6（138 槽）占位；<b>暂无工况样本可测</b></td><td>不阻塞编码：分档逻辑现在即可测完，只有容量需 P4 回填（清单见 §4.4）</td></tr>
 <tr><td>2</td><td>对齐粒度</td><td><b>已闭环</b>：堆 4 B、栈 16 B（由栈区自身保证）</td><td>无；堆最小块随之定为 24 B</td></tr>
 <tr><td>3</td><td>typical 32 KB 容量不足</td><td>实算四区合计 45.4 KB</td><td>预设表与区容量需重新对齐</td></tr>
 <tr><td>4</td><td>中断栈 2 KB 是否够</td><td>按最长 ISR 链估算</td><td>需 <code>-fstack-usage</code> 实测</td></tr>
