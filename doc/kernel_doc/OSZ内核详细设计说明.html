@@ -1,0 +1,1988 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSZ 内核详细设计说明 · 对应架构 v0.8</title>
+<style>
+:root{
+  --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
+  --line:#e2e6ec; --accent:#145c9e; --accent-soft:#e8f0f9;
+  --red:#c0392b; --red-soft:#fdeeec; --green:#1d7a54; --green-soft:#e9f5ef;
+  --amber:#a05a00; --amber-soft:#fdf3e4;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px 72px}
+header.hero{background:linear-gradient(135deg,#123c63 0%,#145c9e 55%,#1c7a9c 100%);
+  color:#fff;padding:44px 0 38px;margin-bottom:26px}
+header.hero .wrap{padding-bottom:0}
+.hero h1{font-size:1.9rem;margin:0 0 10px;letter-spacing:.5px;font-weight:650}
+.hero .sub{font-size:1.02rem;opacity:.9;margin:0 0 18px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:.82rem;opacity:.92}
+.meta span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);
+  padding:3px 10px;border-radius:999px}
+.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:26px}
+.toc h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);letter-spacing:.08em;font-weight:600}
+.toc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 18px}
+.toc a{color:var(--accent);text-decoration:none;font-size:.9rem;padding:2px 0;display:block}
+.toc a:hover{text-decoration:underline}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;
+  padding:26px 28px;margin-bottom:22px}
+section h2{font-size:1.18rem;margin:0 0 6px;padding-left:12px;border-left:4px solid var(--accent);line-height:1.5}
+section h2 .no{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:6px}
+section h3{font-size:1.02rem;margin:24px 0 8px;color:#243044}
+section h4{font-size:.95rem;margin:18px 0 6px;color:#2d3a4d}
+section p{margin:10px 0}
+.lead{color:var(--muted);font-size:.94rem;margin:-2px 0 14px;padding-left:12px}
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:#eef2f7;font-weight:600;color:#26313f;white-space:nowrap}
+td code{font-size:.85em}
+code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f3f6;
+  border:1px solid #e4e8ee;border-radius:5px;padding:1px 5px;font-size:.86em;color:#24313f}
+pre{background:#f6f8fa;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:14px 0}
+pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.68}
+.note{background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline{background:var(--red-soft);border-left:4px solid var(--red);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline b{color:var(--red)}
+.ok{background:var(--green-soft);border-left:4px solid var(--green);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.warn{background:var(--amber-soft);border-left:4px solid var(--amber);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.badge{display:inline-block;font-size:.74rem;padding:2px 8px;border-radius:999px;border:1px solid;margin-left:8px;vertical-align:middle;font-weight:600}
+.b-done{color:var(--green);border-color:#b9dfcb;background:#effaf3}
+.b-open{color:var(--amber);border-color:#e8d3ac;background:#fdf8ee}
+.b-risk{color:var(--red);border-color:#f1c6c1;background:#fdf1ef}
+.svgbox{border:1px solid var(--line);border-radius:12px;background:#fbfcfd;padding:12px;margin:18px 0}
+.svgbox figcaption{font-size:.82rem;color:var(--muted);text-align:center;margin-top:6px}
+svg{display:block;width:100%;height:auto}
+ul,ol{margin:10px 0 10px 20px}
+li{margin:5px 0}
+.sig{background:#f6f8fa;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6;white-space:pre-wrap;overflow-x:auto}
+.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:10px}
+hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
+@media (max-width:820px){.toc .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{
+  body{background:#fff}
+  .note,.redline,.ok,.warn,.svgbox,.toc{break-inside:avoid}
+  pre{break-inside:auto;orphans:3;widows:3}
+  tr,td,th{break-inside:avoid}
+  h2,h3,h4{break-after:avoid}
+  section{break-inside:auto;border:none;padding:0 0 10px;margin-bottom:12px}
+  header.hero{padding:20px 0 16px;margin-bottom:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  a{color:inherit;text-decoration:none}
+  table{font-size:.8rem}
+  pre code{font-size:.78rem}
+}
+@media (max-width:640px){
+  body{font-size:15px}.wrap{padding:0 14px 48px}
+  header.hero{padding:30px 0 26px}.hero h1{font-size:1.45rem}
+  section{padding:20px 16px;border-radius:12px}section h2{font-size:1.06rem}
+  table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}
+  pre{padding:11px 12px}
+}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>OSZ 内核详细设计说明</h1>
+    <p class="sub">从架构决策落到可编码的字段、函数、算法与顺序</p>
+    <div class="meta">
+      <span>版本：v1.1-draft</span>
+      <span>对应架构：v0.8</span>
+      <span>日期：2026-11-30</span>
+      <span>基线：main @ 920bcc5</span>
+      <span>范围：kernel 全部子系统</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<div class="toc">
+<h3>目录</h3>
+<div class="grid">
+<a href="#d1">01 阅读指引与边界</a>
+<a href="#d2">02 全局约定</a>
+<a href="#d3">03 数据结构总览</a>
+<a href="#d4">04 对象与槽表</a>
+<a href="#d5">05 内存管理</a>
+<a href="#d6">06 生命周期</a>
+<a href="#d7">07 错误处理</a>
+<a href="#d8">08 调度与上下文</a>
+<a href="#d9">09 异常与 trap</a>
+<a href="#d10">10 日志</a>
+<a href="#d11">11 裁剪</a>
+<a href="#d12">12 关键时序</a>
+<a href="#d13">13 接口清单</a>
+<a href="#d14">14 验证点与实施顺序</a>
+</div>
+</div>
+<!-- ================= 01 ================= -->
+<section id="d1">
+<h2><span class="no">01</span>阅读指引与边界<span class="badge b-done">定稿</span></h2>
+<p class="lead">架构文档回答“为什么这样设计”，本文回答“具体怎么定义、怎么实现、按什么顺序写”。凡是架构文档讲过得有理有据的取舍，本文不重复论证，只给落点。</p>
+
+<h3>1.1 两份文档的分工</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.8）</th><th>本文（v1.1-draft）</th></tr></thead>
+<tbody>
+<tr><td>决策与理由</td><td>ADR A~J，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
+<tr><td>数据结构</td><td>字段清单、语义、为什么必须在这</td><td><b>完整定义</b>：类型、顺序、大小、对齐、所在段</td></tr>
+<tr><td>算法</td><td>性质描述（“线性扫描”“O(1)”）</td><td><b>伪码</b>：前置条件、分支、返回值、复杂度</td></tr>
+<tr><td>时序</td><td>关键约束（“先摘除后释放”）</td><td><b>步骤编号 + 时序图</b>，含中断上下文</td></tr>
+<tr><td>数字</td><td>容量预算（32 KB 档位池等）</td><td><b>实测口径</b>：结构体 <code>sizeof</code>、编译期断言、与架构表逐项对齐</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>1.2 本文对旧文档的处置</h3>
+<p><code>doc/kernel_doc/mem/内存管理模块详细设计.html</code> 描述的是 <b>bestfit 单堆</b> 模型（全文 24 处 <code>bestfit</code>、0 处“四区”），已被架构 v0.2 起的内存模型取代。<b>本文取代该文档</b>，旧文件保留作历史对照，不再维护。</p>
+
+<div class="warn">
+<b>不要按模块拆分本文。</b>四区模型的关键性质是“跨子系统的约束”（栈池与对象槽共用句柄编码、错误槽按 context 分配、裁剪影响池表条目）。按模块拆开后，这些约束会退化成“参见另一份文档”，而写代码的人恰恰会在那一刻跳过它。所以本文保持单文件。
+</div>
+
+<h3>1.3 计量口径</h3>
+<ul>
+<li>所有字节数按 <b>RV32（ILP32，4 B 对齐）</b> 计算；<code>sizeof</code> 以 GCC 12 / <code>-march=rv32imac</code> 为准。</li>
+<li>时间单位统一为 <b>ms</b>，来源见 §5.9 的 <code>osz_tick_ms()</code>。</li>
+<li>“槽”（slot）指池内一个定长单元；“块”（block）只在应用堆语境使用。</li>
+<li>标 <b>【实】</b> 的是已经用仓库代码核对过的数字；标 <b>【估】</b> 的是按结构体推算、尚未编译验证的。</li>
+</ul>
+</section>
+
+<!-- ================= 02 ================= -->
+<section id="d2">
+<h2><span class="no">02</span>全局约定</h2>
+<p class="lead">这些约定是后文所有代码片段的前提，写实现前先固化，否则每个模块都会自造一套。</p>
+
+<h3>2.1 类型与命名</h3>
+<p>沿用仓库现有 <code>ztype.h</code> 的别名，不引入 <code>stdint.h</code> 之外的第三方类型：</p>
+<pre><code>typedef unsigned char      uint8_t;
+typedef unsigned short     uint16_t;
+typedef unsigned int       uint32_t;
+typedef void               void_t;
+typedef uint32_t           osz_hdl_t;   /* 对象句柄，见 §4.2 */
+typedef uint32_t           osz_id_t;    /* owner/caller 编码，§4.4 */</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:20%">前缀</th><th style="width:30%">含义</th><th>示例</th></tr></thead>
+<tbody>
+<tr><td><code>osz_</code></td><td>对外 API（稳定，裁剪不消失，只返 NOT_SUPPORTED）</td><td><code>osz_task_create</code></td></tr>
+<tr><td><code>sz_</code></td><td>内部实现（可裁剪、可改签名）</td><td><code>sz_pool_alloc</code></td></tr>
+<tr><td><code>g_</code></td><td>全局单例（<code>.bss</code> / <code>.data</code>）</td><td><code>g_pools[]</code></td></tr>
+<tr><td><code>OSZ_</code></td><td>宏、常量、编译期开关</td><td><code>OSZ_H_GEN</code></td></tr>
+<tr><td><code>k</code> 前缀</td><td><b>禁止使用</b>：与 Zephyr 约定冲突，混读时容易误判归属</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>2.2 段（section）约定</h3>
+<p>四区不能靠 <code>malloc</code> 或运行期切分得到，必须在链接脚本里成段。段名与顺序固定：</p>
+<pre><code>/* osz.ld 片段：四区 + 静态元数据 */
+.osz_kobj (NOLOAD) : ALIGN(32) {
+    __osz_kobj_start = .; KEEP(*(.osz_kobj))  __osz_kobj_end = .; }
+.osz_stk  (NOLOAD) : ALIGN(32) {
+    __osz_stk_start  = .; KEEP(*(.osz_stk))   __osz_stk_end  = .; }
+.osz_aslb (NOLOAD) : ALIGN(32) {
+    __osz_aslb_start = .; KEEP(*(.osz_aslb))  __osz_aslb_end = .; }
+.osz_aheap(NOLOAD) : ALIGN(32) {
+    __osz_aheap_start= .; KEEP(*(.osz_aheap)) __osz_aheap_end= .; }</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:16%">段</th><th style="width:22%">承载</th><th style="width:16%">对齐</th><th>谁写入</th></tr></thead>
+<tbody>
+<tr><td><code>.osz_kobj</code></td><td>内核对象 9 个子池的槽数据</td><td>32 B</td><td>链接期定长；运行期只写槽内载荷</td></tr>
+<tr><td><code>.osz_stk</code></td><td>档位池 1K/2K/4K/8K + 中断栈 + 异常栈</td><td>16 B（栈需 16 B 对齐）</td><td>同左</td></tr>
+<tr><td><code>.osz_aslb</code></td><td>应用 slab 定长槽</td><td>32 B</td><td>应用</td></tr>
+<tr><td><code>.osz_aheap</code></td><td>应用堆（变长）</td><td>8 B</td><td>应用</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<b>用 <code>NOLOAD</code> 是为了省镜像。</b>这四个段运行期会整体覆盖写，没必要在 flash 里存一份初值；不加 <code>NOLOAD</code> 会让镜像凭空多出几百 KB 的零。启动代码负责把它们清零（调试填充见 §5.10）。
+</div>
+
+<h3>2.3 编译期断言清单</h3>
+<p>下面每一条都必须进 <code>BUILD_BUG_ON</code>，不能只写在文档里。前四条是位宽的硬约束，错一位就是静默的数据损坏。</p>
+<pre><code>#define BUILD_BUG_ON(e)  ((void)sizeof(char[1 - 2*!!(e)]))
+
+BUILD_BUG_ON(OSZ_CFG_OBJ_MAX      &gt; 255);   /* slot 8 bit，见 §4.2 */
+BUILD_BUG_ON(OSZ_CFG_TASK_LIMIT   &gt; 255);
+BUILD_BUG_ON(OSZ_CFG_SEM_LIMIT    &gt; 255);
+BUILD_BUG_ON(OSZ_CFG_EVENT_LIMIT  &gt; 255);
+BUILD_BUG_ON(OSZ_CFG_MUTEX_LIMIT  &gt; 255);
+BUILD_BUG_ON(OSZ_CFG_SWT_MAX      &gt; 255);
+BUILD_BUG_ON(OSZ_POOL_NR          &gt; 16);    /* pool 4 bit */
+BUILD_BUG_ON(sizeof(sz_slot_t)    != (OSZ_DEBUG ? 16 : 12));
+BUILD_BUG_ON(sizeof(sz_pool_t)    != 16);
+BUILD_BUG_ON(sizeof(osz_obj_t)    % 8);</code></pre>
+
+<h3>2.4 返回约定</h3>
+<p>所有可能失败的 <code>osz_</code> 函数返回 <code>uint32_t errno</code>，<code>0</code> 为成功，编码见 §7.1。输出参数走指针，且<b>失败时保证不写出</b>（否则调用方会拿着半成品继续跑）。</p>
+
+<pre><code>/* 正确 */
+uint32_t osz_sem_create(osz_hdl_t *out, uint16_t cnt, osz_id_t owner);
+
+/* 禁止：错误码塞 out 参数，双通道失效 */
+osz_hdl_t osz_sem_create(uint16_t cnt, int *err);</code></pre>
+
+<h3>2.5 临界区约定</h3>
+<p>三层，按代价递增，<b>能低不取高</b>：</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:18%">原语</th><th style="width:20%">关闭什么</th><th style="width:14%">典型代价</th><th>用在哪</th></tr></thead>
+<tbody>
+<tr><td><code>OSZ_CRIT_ENTER()</code></td><td>仅本 hart 的调度（关抢占）</td><td>几条指令</td><td>改任务状态、链表操作</td></tr>
+<tr><td><code>OSZ_INT_LOCK(f)</code></td><td>本 hart 全部中断（<code>mstatus.MIE</code>）</td><td>十几条</td><td>改槽表、位图、<code>used/hwm</code></td></tr>
+<tr><td><code>OSZ_SPIN_LOCK(l)</code></td><td>跨 hart 自旋锁</td><td>原子指令 + 可能阻塞</td><td>多 hart 构建下的全局池（本期预留）</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="redline">
+<b>槽表与位图的修改一律在 <code>OSZ_INT_LOCK</code> 内完成。</b>理由：分配可能发生在中断里（<code>osz_sem_post</code> 唤醒、驱动 ISR 建事件），而 <code>OSZ_CRIT_ENTER</code> 挡不住中断。只关调度的话，ISR 会在“位图已置位、槽表尚未写完”的窗口里读到一个半成品槽。
+</div>
+</section>
+<!-- ================= 03 ================= -->
+<section id="d3">
+<h2><span class="no">03</span>数据结构总览</h2>
+<p class="lead">先看全景，再看单个。全内核一共有 9 个核心结构体：3 个是对象本体，2 个是池与槽的元数据，4 个是现场与统计。它们的归属关系决定了很多实现细节，所以先摆在一起。</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:17%">结构体</th><th style="width:9%">大小</th><th style="width:15%">所在段</th><th style="width:15%">谁分配</th><th style="width:12%">生命周期</th><th>关键约束</th></tr></thead>
+<tbody>
+<tr><td><code>osz_obj_t</code></td><td>16 B</td><td><code>.osz_kobj</code>（obj 池槽内）</td><td>obj 池</td><td>创建→销毁</td><td>必须是 <code>osz_task_t</code> 的首成员</td></tr>
+<tr><td><code>osz_task_t</code></td><td>56 B + 栈</td><td><code>.osz_kobj</code>（task_*k 池）</td><td>task 池</td><td>同上</td><td>只由调度器写 <code>sched_state</code></td></tr>
+<tr><td><code>osz_context_t</code></td><td>16 B</td><td><code>.osz_kobj</code>（随 task 槽）</td><td>随 task</td><td>随 task</td><td>只有一个指针字段被汇编读写</td></tr>
+<tr><td><code>sz_pool_t</code></td><td>16 B</td><td><code>.bss</code></td><td>静态</td><td>永久</td><td>数组 <code>g_pools[16]</code>，下标即 pool 编号</td></tr>
+<tr><td><code>sz_slot_t</code></td><td>12 / 16 B</td><td><code>.bss</code></td><td>静态数组</td><td>永久</td><td>与槽数据<b>不同段</b>，踩不到</td></tr>
+<tr><td><code>osz_err_slot_t</code></td><td>16 B</td><td><code>.bss</code></td><td>静态</td><td>永久</td><td>18 个：16 任务 + 1 中断 + 1 系统</td></tr>
+<tr><td><code>osz_trap_frame_t</code></td><td>144 B</td><td>异常栈顶部</td><td>硬件压栈 + 汇编补齐</td><td>一次 trap</td><td>布局由 <code>trap_entry.S</code> 与 C 结构体共同约定</td></tr>
+<tr><td><code>sz_pool_bitmap_t</code></td><td>32 B × 13</td><td><code>.bss</code></td><td>静态</td><td>永久</td><td>每池一张，255 位</td></tr>
+<tr><td><code>sz_log_rec_t</code></td><td>16 B</td><td><code>.bss</code> 环形</td><td>静态</td><td>永久（覆写）</td><td>只能顺序写，不能回改</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="svgbox">
+<svg viewBox="0 0 960 456" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="内存五段与子池内部结构">
+  <defs>
+    <marker id="a1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
+      <path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4b2"/>
+    </marker>
+  </defs>
+
+  <text x="40" y="26" font-size="12.5" fill="#5c6675" font-weight="600">物理内存：四区顺序固定（宽度非等比，仅示意）</text>
+
+  <rect x="40" y="42" width="152" height="62" rx="5" fill="#e8f0f9" stroke="#145c9e"/>
+  <text x="116" y="66" font-size="12.5" fill="#123c63" font-weight="700" text-anchor="middle">内核对象区</text>
+  <text x="116" y="85" font-size="10.5" fill="#3a4454" text-anchor="middle">9 子池 · 4.5 KB</text>
+
+  <rect x="196" y="42" width="212" height="62" rx="5" fill="#eef7f2" stroke="#1d7a54"/>
+  <text x="302" y="66" font-size="12.5" fill="#14543a" font-weight="700" text-anchor="middle">栈区</text>
+  <text x="302" y="85" font-size="10.5" fill="#3a4454" text-anchor="middle">档位池 32 + 中断 2 + 异常 1</text>
+
+  <rect x="412" y="42" width="152" height="62" rx="5" fill="#fdf6e8" stroke="#a05a00"/>
+  <text x="488" y="66" font-size="12.5" fill="#7a4400" font-weight="700" text-anchor="middle">应用 slab</text>
+  <text x="488" y="85" font-size="10.5" fill="#3a4454" text-anchor="middle">4 尺寸类 · 6 KB</text>
+
+  <rect x="568" y="42" width="290" height="62" rx="5" fill="#f4f6f9" stroke="#8d97a6" stroke-dasharray="6 4"/>
+  <text x="713" y="66" font-size="12.5" fill="#3a4454" font-weight="700" text-anchor="middle">应用堆</text>
+  <text x="713" y="85" font-size="10.5" fill="#5c6675" text-anchor="middle">变长 · 剩余全部 · best-effort</text>
+
+  <line x1="40" y1="124" x2="852" y2="124" stroke="#9aa4b2" stroke-width="1.4" marker-end="url(#a1)"/>
+  <text x="446" y="140" font-size="10.5" fill="#7a8494" text-anchor="middle">低地址 → 高地址</text>
+
+  <text x="40" y="178" font-size="12.5" fill="#5c6675" font-weight="600">一个子池由两部分组成：元数据在 .bss，数据在区里</text>
+
+  <rect x="40" y="194" width="286" height="148" rx="6" fill="#ffffff" stroke="#145c9e"/>
+  <text x="54" y="215" font-size="11.5" fill="#123c63" font-weight="700">sz_pool_t　16 B　.bss</text>
+  <line x1="40" y1="224" x2="326" y2="224" stroke="#dbe2ea"/>
+  <text x="54" y="244" font-size="10.5" fill="#3a4454">base · slots　　两个指针 8 B</text>
+  <text x="54" y="266" font-size="10.5" fill="#3a4454">slot_size · slot_cnt</text>
+  <text x="54" y="286" font-size="10.5" fill="#3a4454">id · type · used · hwm</text>
+  <text x="54" y="306" font-size="10.5" fill="#3a4454">demote_cnt · 对齐填充</text>
+  <text x="54" y="322" font-size="10" fill="#7a8494">位图 32 B 独立成数组</text>
+
+  <rect x="400" y="194" width="460" height="118" rx="6" fill="#f8fafc" stroke="#8d97a6"/>
+  <text x="414" y="214" font-size="11.5" fill="#3a4454" font-weight="700">槽数据（.osz_kobj，base 指向槽 0）</text>
+
+  <rect x="414" y="226" width="62" height="44" fill="#e8f0f9" stroke="#145c9e"/>
+  <text x="445" y="245" font-size="10.5" fill="#123c63" text-anchor="middle">槽 0</text>
+  <text x="445" y="260" font-size="9.5" fill="#5c6675" text-anchor="middle">16 B</text>
+  <rect x="476" y="226" width="18" height="44" fill="#fbe5e2" stroke="#c0392b"/>
+  <text x="485" y="253" font-size="9" fill="#8e2a1f" text-anchor="middle">守</text>
+
+  <rect x="494" y="226" width="62" height="44" fill="#e8f0f9" stroke="#145c9e"/>
+  <text x="525" y="245" font-size="10.5" fill="#123c63" text-anchor="middle">槽 1</text>
+  <text x="525" y="260" font-size="9.5" fill="#5c6675" text-anchor="middle">16 B</text>
+  <rect x="556" y="226" width="18" height="44" fill="#fbe5e2" stroke="#c0392b"/>
+  <text x="565" y="253" font-size="9" fill="#8e2a1f" text-anchor="middle">守</text>
+
+  <rect x="574" y="226" width="62" height="44" fill="#e8f0f9" stroke="#145c9e"/>
+  <text x="605" y="245" font-size="10.5" fill="#123c63" text-anchor="middle">槽 2</text>
+  <text x="605" y="260" font-size="9.5" fill="#5c6675" text-anchor="middle">16 B</text>
+  <rect x="636" y="226" width="18" height="44" fill="#fbe5e2" stroke="#c0392b"/>
+  <text x="645" y="253" font-size="9" fill="#8e2a1f" text-anchor="middle">守</text>
+
+  <rect x="654" y="226" width="62" height="44" fill="#e8f0f9" stroke="#145c9e"/>
+  <text x="685" y="245" font-size="10.5" fill="#123c63" text-anchor="middle">槽 3</text>
+  <text x="685" y="260" font-size="9.5" fill="#5c6675" text-anchor="middle">16 B</text>
+  <rect x="716" y="226" width="18" height="44" fill="#fbe5e2" stroke="#c0392b"/>
+  <text x="725" y="253" font-size="9" fill="#8e2a1f" text-anchor="middle">守</text>
+
+  <text x="744" y="254" font-size="14" fill="#9aa4b2">…</text>
+
+  <text x="414" y="292" font-size="10" fill="#7a8494">每槽 = 载荷 + 4 B 守卫（release 单侧 magic）；槽内无块头</text>
+
+  <rect x="400" y="330" width="460" height="92" rx="6" fill="#ffffff" stroke="#8d97a6"/>
+  <text x="414" y="350" font-size="11.5" fill="#3a4454" font-weight="700">槽表 sz_slot_t[slot_cnt]（.bss，每槽一条）</text>
+  <text x="414" y="372" font-size="10.5" fill="#3a4454">12 B：gen_st(4) · owner(2) · caller(2) · alloc_ts(4)</text>
+  <text x="414" y="391" font-size="10.5" fill="#3a4454">debug 16 B：再 + site 指针</text>
+  <text x="414" y="408" font-size="10" fill="#7a8494">槽数据被踩坏，这张表仍然完好——这就是分段的全部意义</text>
+</svg>
+<figcaption>图 1　四区布局与子池的两段式结构。数据与元数据分属不同段，越界写只能打到相邻槽，打不到描述符与槽表。</figcaption>
+</div>
+
+<h3>3.1 三个“不同段”是同一件事</h3>
+<p>池描述符、槽表、位图都在 <code>.bss</code>，而槽数据在 <code>.osz_kobj</code>。这不是洁癖，是让“越界一次连管理能力一起打掉”这件事不可能发生：</p>
+<ul>
+<li>槽数据被写穿 → 相邻槽的载荷坏了，但槽表知道“这两个槽都被占用、归谁、什么时候分的”，仍然能定位；</li>
+<li>反过来，如果元数据内嵌在槽里（bestfit 的块头模型），一次 <code>memset(p, 0xFF, len)</code> 就把 size/owner/magic 全抹掉，之后任何工具都答不出“这块归谁”。</li>
+</ul>
+</section>
+<!-- ================= 04 ================= -->
+<section id="d4">
+<h2><span class="no">04</span>对象模型与槽表</h2>
+<p class="lead">对象是内核里唯一“有身份”的东西。这一章定四件事：对象长什么样、句柄怎么编、池和槽怎么摆、创建与销毁各走几步。</p>
+
+<h3>4.1 对象本体</h3>
+<p>现仓库的 <code>object.h</code> 里，<code>osz_obj_t</code> 带着 <code>module</code> 指针和 <code>OSZ_MOD_*</code> 逐项 <code>#ifdef</code> 的模块枚举。裁剪一开，<code>module</code> 变成空指针、枚举出现空洞。新模型把它换成 4 bit 的类型码 + 8 bit 的状态，语义全部可查表。</p>
+
+<pre><code>/* kernel/comm/include/object.h —— 替换原有 osz_obj_t */
+typedef struct osz_obj {
+    uint8_t             type;      /* OSZ_OT_* 枚举，见 §4.3 */
+    uint8_t             state;     /* 与槽表 gen_st[31:24] 同源，双向可校验 */
+    uint16_t            owner;     /* 归属者，见 §4.4 */
+    struct osz_module  *module;    /* 仅 DFX 裁剪关闭时存在 */
+    osz_list_t          obj_list;  /* 全局按类型链表（前驱/后继） */
+} osz_obj_t;                       /* 16 B【实】 */
+
+typedef struct osz_task {
+    osz_obj_t           obj;           /* 必须是首成员，句柄→task 靠指针强转 */
+    osz_context_t       ctx;           /* 16 B */
+    uint32_t           *stack_bottom;  /* 低地址，守卫之后 */
+    uint32_t           *stack_top;     /* 高地址，守卫之前 */
+    uint32_t            stack_size;
+    uint8_t             prio;          /* 0 = 最高 */
+    uint8_t             sched_state;   /* READY/RUN/DELAY/SUSP/DEAD */
+    uint8_t             flags;         /* 自删除请求等 */
+    uint8_t             tid;           /* 1..16，0 保留给 idle */
+    struct osz_task    *next_ready;
+    struct osz_task    *next_delay;
+} osz_task_t;                          /* 56 B【实】 */
+
+typedef struct osz_context {
+    volatile uint32_t  *sp;            /* 唯一由汇编读写的字段 */
+    uint32_t           *stack_top;
+    uint32_t           *stack_bottom;
+    uint32_t            magic;         /* 0x5A5AA5A5 同 INIT_MAGIC */
+} osz_context_t;                       /* 16 B【实】 */</code></pre>
+
+<div class="note">
+<b>首成员布局是硬约束，不是习惯。</b>句柄解出的槽地址就是 <code>osz_task_t*</code>，要取 <code>obj</code> 就直接是偏移 0；反过来从 <code>obj</code> 回到 task 也是同一个地址。一旦有人在 <code>obj</code> 前面插字段，所有 <code>(osz_task_t*)slot_ptr</code> 的强转静默错位，而且编译器不会报错。用 <code>BUILD_BUG_ON(offsetof(osz_task_t, obj) != 0)</code> 钉死。
+</div>
+
+<h3>4.2 句柄编码</h3>
+<p>架构 v0.7 定为 <code>pool(4) | slot(8) | gen(20)</code>。低位放 gen 是有意的：<b>gens 相同的连续编号</b>能让“遍历全部对象”这类操作的句柄保持局部性，也让 debug 打印时人眼能直接比大小。</p>
+
+<pre><code>#define OSZ_H_POOL(h)   (((h) &gt;&gt; 28) &amp; 0xFu)
+#define OSZ_H_SLOT(h)   (((h) &gt;&gt; 20) &amp; 0xFFu)
+#define OSZ_H_GEN(h)    ((h) &amp; 0xFFFFFu)
+#define OSZ_H_MAKE(p,s,g)  ((((uint32_t)(p) &amp; 0xFu) &lt;&lt; 28) | \
+                            (((uint32_t)(s) &amp; 0xFFu) &lt;&lt; 20) | \
+                            ((uint32_t)(g) &amp; 0xFFFFFu))
+#define OSZ_H_NULL      0u       /* 全 0 不指向任何槽 */</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:14%">字段</th><th style="width:10%">位宽</th><th style="width:24%">容量</th><th>不够用时怎么办</th></tr></thead>
+<tbody>
+<tr><td><code>pool</code></td><td>4</td><td>16 个池</td><td>已用 13，余 3 个给 dma / 未来扩展。<b>不能扩</b>，扩就要动句柄 ABI</td></tr>
+<tr><td><code>slot</code></td><td>8</td><td>单池 255 槽</td><td>单池超 255 就拆池（同一类型开两个池），不改位宽</td></tr>
+<tr><td><code>gen</code></td><td>20</td><td>104.8 万次回绕</td><td>按 1 秒建删 10 次算，连续跑 29 小时才回绕；回绕后旧句柄有极小概率复活，属已知风险</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>4.3 类型码</h3>
+<p>槽表里只有 4 bit 给 type，所以类型码必须是<b>枚举值</b>而不是位掩码——位掩码组合起来立刻超 16。</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:12%">值</th><th style="width:16%">宏</th><th style="width:16%">池</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>0</td><td><code>OSZ_OT_FREE</code></td><td>—</td><td>空槽标记，与 <code>state</code> 冗余，便于单看 type 就判断</td></tr>
+<tr><td>1</td><td><code>OSZ_OT_OBJ</code></td><td>0</td><td>通用内核对象（计数值对象等）</td></tr>
+<tr><td>2</td><td><code>OSZ_OT_TASK</code></td><td>1~4</td><td>任务，四个档位池共用</td></tr>
+<tr><td>3</td><td><code>OSZ_OT_SEM</code></td><td>5</td><td>信号量</td></tr>
+<tr><td>4</td><td><code>OSZ_OT_EVT</code></td><td>6</td><td>事件</td></tr>
+<tr><td>5</td><td><code>OSZ_OT_MTX</code></td><td>7</td><td>互斥量</td></tr>
+<tr><td>6</td><td><code>OSZ_OT_SWT</code></td><td>8</td><td>软件定时器</td></tr>
+<tr><td>7</td><td><code>OSZ_OT_SLAB</code></td><td>9~12</td><td>应用 slab 定长块（由应用经 <code>osz_mem_alloc</code> 取得）</td></tr>
+<tr><td>8</td><td><code>OSZ_OT_HEAP</code></td><td>—</td><td>应用堆块，池号无意义，仅用于 DFX 分类</td></tr>
+<tr><td>9~15</td><td>保留</td><td>—</td><td>留给后续对象（如 futex / 队列），不加就不占</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>4.4 owner 与 caller 的编码</h3>
+<p>两者都是 16 位，格式一致：<code>domain(4) | id(12)</code>。domain 决定 id 空间，避免“任务 3”和“中断 3”撞号。</p>
+<pre><code>#define OSZ_ID(dom,id)  ((((uint16_t)(dom) &amp; 0xFu) &lt;&lt; 12) | \
+                         ((uint16_t)(id) &amp; 0xFFFu))
+#define OSZ_ID_DOM(x)    (((x) &gt;&gt; 12) &amp; 0xFu)
+#define OSZ_ID_NUM(x)    ((x) &amp; 0xFFFu)
+
+#define OSZ_DOM_TASK     0u
+#define OSZ_DOM_ISR      1u   /* hwi 编号 = 中断号，见 §7.4 */
+#define OSZ_DOM_BOOT     2u   /* 启动阶段，id 恒 0 */
+#define OSZ_DOM_SYSTEM   3u   /* 定时器/空闲/idle 上下文 */
+
+#define OSZ_ID_NONE      0xFFFFu   /* 未知或已死：caller 在纯 ASM 路径上取不到时填此值 */</code></pre>
+
+<div class="warn">
+<b><code>OSZ_ID_NONE</code> 必须可区分于任何合法 id。</b>合法 id 最高位是 domain≤3，即 <code>0x3FFF</code>；<code>0xFFFF</code> 落在 D 域之外，安全。但如果有人把 domain 用满到 15，就会撞车——所以 domain 的上限也进编译期断言。
+</div>
+
+<h3>4.5 池描述符与槽表</h3>
+<pre><code>typedef struct sz_pool {
+    void      *base;        /* 槽 0 地址（区起始） */
+    sz_slot_t *slots;       /* 槽表基址（.bss） */
+    uint16_t   slot_size;   /* 单槽总字节 = 载荷 + 守卫，已 4 B 对齐 */
+    uint8_t    slot_cnt;    /* 1..255 */
+    uint8_t    id;          /* 0..15，等于句柄 pool 域 */
+    uint8_t    type;        /* OSZ_OT_*，池内所有槽同类型 */
+    uint8_t    used;
+    uint8_t    hwm;
+    uint8_t    demote_cnt;  /* 大槽降用次数，只增不减，见 §5.6 */
+} sz_pool_t;                /* 16 B【估】 */
+
+typedef struct sz_slot {
+    uint32_t   gen_st;      /* state|type|gen，见下 */
+    uint16_t   owner;       /* 归谁所有 */
+    uint16_t   caller;      /* 谁调用了创建接口 */
+    uint32_t   alloc_ts;    /* 分配时刻，ms，见 §5.9 */
+#ifdef OSZ_DEBUG
+    const char *site;       /* "file:line" 字面量，不复制字符串 */
+#endif
+} sz_slot_t;                /* release 12 B / debug 16 B【实】 */
+
+#define SZ_ST_FREE   0u     /* 空 */
+#define SZ_ST_ALLOC  1u     /* 已分配，正在使用 */
+#define SZ_ST_QUAR   2u     /* 隔离观察中（release 也走，只是周期为 0） */
+#define SZ_ST_DEAD   3u     /* 已确认可复用，等下一次分配覆盖 */</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:12%">字段</th><th style="width:10%">位宽</th><th style="width:22%">谁写</th><th>为什么放这</th></tr></thead>
+<tbody>
+<tr><td><code>state</code></td><td>8</td><td>池管理器</td><td>与 type/gen 打包进一个 32 位字，读一次内存拿全三个关键判据</td></tr>
+<tr><td><code>type</code></td><td>4</td><td>创建时定死</td><td>防“用 sem 句柄调 evt 接口”——解包后 type 不符直接拒</td></tr>
+<tr><td><code>gen</code></td><td>20</td><td>释放时 +1</td><td>释放即失效，旧句柄立刻对不上</td></tr>
+<tr><td><code>owner</code></td><td>16</td><td>创建时</td><td>回答“归谁”；泄漏扫描按 owner 聚合</td></tr>
+<tr><td><code>caller</code></td><td>16</td><td>创建时</td><td>回答“谁申请的”；两者不同才是真信息</td></tr>
+<tr><td><code>alloc_ts</code></td><td>32</td><td>创建时</td><td>回答“活了多久”；不用日志就能排年龄</td></tr>
+<tr><td><code>site</code></td><td>32</td><td>创建时</td><td>debug 专用，回答“哪一行”</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="ok">
+<b>state 与 type 打包的收益是实打实的。</b>“这个句柄还有效吗”的判断只读 4 B：<code>gen == OSZ_H_GEN(h) &amp;&amp; ((gen_st&gt;&gt;24)==ALLOC) &amp;&amp; (((gen_st&gt;&gt;20)&amp;0xF)==obj-&gt;type)</code>。三次比较都在同一个 cache line 内，没有第二次访存。
+</div>
+
+<h3>4.6 池编号表</h3>
+<p>架构文档只说了“16 个编号、只追加不重排”，没有成表。这里定死，实现以此为准。</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:8%">id</th><th style="width:13%">名称</th><th style="width:12%">type</th><th style="width:12%">typical 槽数</th><th style="width:16%">单槽字节</th><th>段</th></tr></thead>
+<tbody>
+<tr><td>0</td><td><code>obj</code></td><td>OBJ</td><td>48</td><td>16 + 4 守卫 = 20</td><td><code>.osz_kobj</code></td></tr>
+<tr><td>1</td><td><code>task_1k</code></td><td>TASK</td><td>4</td><td>56 + 1024 + 4 = 1084→1088</td><td><code>.osz_stk</code></td></tr>
+<tr><td>2</td><td><code>task_2k</code></td><td>TASK</td><td>6</td><td>56 + 2048 + 4 = 2108→2112</td><td><code>.osz_stk</code></td></tr>
+<tr><td>3</td><td><code>task_4k</code></td><td>TASK</td><td>2</td><td>56 + 4096 + 4 = 4156→4160</td><td><code>.osz_stk</code></td></tr>
+<tr><td>4</td><td><code>task_8k</code></td><td>TASK</td><td>1</td><td>56 + 8192 + 4 = 8252→8256</td><td><code>.osz_stk</code></td></tr>
+<tr><td>5</td><td><code>sem</code></td><td>SEM</td><td>10</td><td>40</td><td><code>.osz_kobj</code></td></tr>
+<tr><td>6</td><td><code>evt</code></td><td>EVT</td><td>10</td><td>40</td><td><code>.osz_kobj</code></td></tr>
+<tr><td>7</td><td><code>mtx</code></td><td>MTX</td><td>10</td><td>40</td><td><code>.osz_kobj</code></td></tr>
+<tr><td>8</td><td><code>swt</code></td><td>SWT</td><td>16</td><td>28</td><td><code>.osz_kobj</code></td></tr>
+<tr><td>9</td><td><code>slab_16</code></td><td>SLAB</td><td>按容量</td><td>16 + 4</td><td><code>.osz_aslb</code></td></tr>
+<tr><td>10</td><td><code>slab_32</code></td><td>SLAB</td><td>按容量</td><td>32 + 4</td><td><code>.osz_aslb</code></td></tr>
+<tr><td>11</td><td><code>slab_64</code></td><td>SLAB</td><td>按容量</td><td>64 + 4</td><td><code>.osz_aslb</code></td></tr>
+<tr><td>12</td><td><code>slab_128</code></td><td>SLAB</td><td>按容量</td><td>128 + 4</td><td><code>.osz_aslb</code></td></tr>
+<tr><td>13</td><td>保留 <code>dma</code></td><td>—</td><td>—</td><td>—</td><td>预留：DMA 描述符需物理连续</td></tr>
+<tr><td>14</td><td>保留</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>15</td><td>保留</td><td>—</td><td>—</td><td>—</td><td>保留给“非法池”断言值</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="redline">
+<b>编号只追加，不重排，不回收。</b>句柄里冻着 pool 号，一旦某个构建把 <code>sem</code> 从 5 挪到 6，所有跨版本保存的句柄（NVM 里的、调试器里抓的、日志里记的）全部指向错误对象，而且不会报错——它仍然是一个合法句柄。裁剪掉某个池时，编号留空洞，<code>g_pools[5].slot_cnt = 0</code> 即可。
+</div>
+
+<h3>4.7 创建：五步，顺序不能换</h3>
+<pre><code>uint32_t sz_obj_create(uint8_t pool_id, uint8_t type, osz_id_t owner,
+                       osz_hdl_t *out, const char *site)
+{
+    sz_pool_t *p = &amp;g_pools[pool_id];
+    uint32_t   flags;
+    int        slot;
+
+    if (!p-&gt;slot_cnt)
+        return OSZ_E(OSZ_SS_OBJECT, OSZ_ERR_NOSYS);
+
+    OSZ_INT_LOCK(flags);                       /* ① 关中断 */
+
+    slot = sz_bitmap_first_free(pool_id);      /* ② 取槽，O(1) */
+    if (slot &lt; 0) {
+        OSZ_INT_UNLOCK(flags);
+        return OSZ_E(OSZ_SS_OBJECT, OSZ_ERR_NOMEM);
+    }
+
+    sz_slot_t *sl = &amp;p-&gt;slots[slot];
+    if (sl-&gt;state != SZ_ST_FREE &amp;&amp; sl-&gt;state != SZ_ST_DEAD) {
+        OSZ_INT_UNLOCK(flags);                 /* 位图与槽表不一致，是硬 bug */
+        return OSZ_E(OSZ_SS_OBJECT, OSZ_ERR_CORRUPT);
+    }
+
+    uint32_t gen = (sl-&gt;gen_st &amp; 0xFFFFFu);    /* ③ 先写槽表，后写数据 */
+    sl-&gt;gen_st   = (SZ_ST_ALLOC &lt;&lt; 24) | ((uint32_t)type &lt;&lt; 20) | gen;
+    sl-&gt;owner    = (uint16_t)owner;
+    sl-&gt;caller   = sz_cur_id();
+    sl-&gt;alloc_ts = osz_tick_ms();
+#ifdef OSZ_DEBUG
+    sl-&gt;site     = site;
+#endif
+    sz_bitmap_set(pool_id, slot);
+    p-&gt;used++;
+    if (p-&gt;used &gt; p-&gt;hwm) p-&gt;hwm = p-&gt;used;
+
+    void *mem = (uint8_t *)p-&gt;base + (uint32_t)slot * p-&gt;slot_size;
+    sz_slot_guard_arm(mem, p-&gt;slot_size);      /* ④ 布守卫 */
+
+    OSZ_INT_UNLOCK(flags);
+    *out = OSZ_H_MAKE(pool_id, (uint8_t)slot, gen);   /* ⑤ 最后交出句柄 */
+    return 0;
+}</code></pre>
+
+<p>四个顺序点，每一个都有具体后果：</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:8%">序</th><th style="width:22%">动作</th><th>换序会怎样</th></tr></thead>
+<tbody>
+<tr><td>①</td><td>关中断</td><td>放到后面：ISR 里也分配时，两个上下文同时看到同一个空闲位，重复分配同一槽</td></tr>
+<tr><td>②</td><td>位图取槽</td><td>先写槽表再取槽：取到的 slot 可能已被别人占，槽表被覆盖</td></tr>
+<tr><td>③</td><td>槽表先于载荷</td><td>先清载荷再写槽表：ISR 可能在这个窗口读到一个“gen 还是旧的、state 已是 ALLOC”的槽，句柄校验通过但载荷是垃圾</td></tr>
+<tr><td>⑤</td><td>句柄最后给</td><td>提前通过 <code>*out</code> 暴露：调用方可能先把句柄存进共享结构，别的任务立刻用它访问尚未就绪的对象</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<b>为什么 <code>gen</code> 在创建时不自增。</b>自增的时机放在<b>释放</b>（§4.8 第 3 步）：释放瞬间旧句柄就失效，而不是等到槽被重新分配才失效。前者能让“用已释放对象”在第一时间被抓住，后者要等到复用，可能永远等不到。
+</div>
+
+<h3>4.8 销毁：先摘除，后归还</h3>
+<pre><code>uint32_t sz_obj_destroy(osz_hdl_t h, const char *site)
+{
+    sz_pool_t *p;  sz_slot_t *sl;  void *mem;  uint32_t flags;
+    uint32_t rc = sz_hdl_check(h, &amp;p, &amp;sl, &amp;mem);   /* 三道校验，见 §4.9 */
+    if (rc) return rc;
+
+    OSZ_INT_LOCK(flags);                       /* ① 摘除：先让句柄失效 */
+    sl-&gt;gen_st = (SZ_ST_QUAR &lt;&lt; 24) | (sl-&gt;gen_st &amp; 0x0FFFFFFFu);
+    sl-&gt;gen_st += 1;                           /* gen++，旧句柄立即对不上 */
+    sz_list_remove(&amp;((osz_obj_t *)mem)-&gt;obj_list);   /* ② 从全局链表摘掉 */
+    p-&gt;used--;
+    OSZ_INT_UNLOCK(flags);
+
+    sz_quarantine_push(p-&gt;id, OSZ_H_SLOT(h), site);  /* ③ 隔离区 */
+    return 0;
+}</code></pre>
+
+<div class="redline">
+<b>“先摘除后释放”不是风格问题，是 UAF 的唯一防线。</b>如果先把槽标成 FREE、再摘链表，中间这段窗口里：别的任务通过链表遍历拿到这个对象指针，读到的是已归零的槽。它不会崩，会安静地跑错逻辑。架构 ADR-E 就是这条。
+</div>
+
+<h3>4.9 句柄校验：三道，缺一不可</h3>
+<pre><code>uint32_t sz_hdl_check(osz_hdl_t h, sz_pool_t **pp,
+                      sz_slot_t **ps, void **pm)
+{
+    uint8_t pid = OSZ_H_POOL(h), sid = OSZ_H_SLOT(h);
+    sz_pool_t *p = &amp;g_pools[pid];
+
+    if (pid &gt;= OSZ_POOL_NR || !p-&gt;slot_cnt)                    /* 道 1 */
+        return OSZ_E(OSZ_SS_OBJECT, OSZ_ERR_INVAL);
+    if (sid &gt;= p-&gt;slot_cnt)                                   /* 道 2 */
+        return OSZ_E(OSZ_SS_OBJECT, OSZ_ERR_INVAL);
+    sz_slot_t *sl = &amp;p-&gt;slots[sid];
+    if (sl-&gt;state != SZ_ST_ALLOC)                             /* 道 3 */
+        return OSZ_E(OSZ_SS_OBJECT, OSZ_ERR_DEAD);
+    if ((sl-&gt;gen_st &amp; 0xFFFFFu) != OSZ_H_GEN(h))              /* 道 3 */
+        return OSZ_E(OSZ_SS_OBJECT, OSZ_ERR_DEAD);
+
+    *pp = p;  *ps = sl;
+    *pm = (uint8_t *)p-&gt;base + (uint32_t)sid * p-&gt;slot_size;
+    return 0;
+}</code></pre>
+
+<p>三道校验各自挡一类错误，合并检查就会漏：</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:10%">道</th><th style="width:26%">挡住什么</th><th>实际故障举例</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>池号越界 / 池被裁掉</td><td>结构体里存了个未初始化的句柄，pool 域是 0xF</td></tr>
+<tr><td>2</td><td>槽号越出本池范围</td><td>跨池复用句柄：拿 48 槽的 obj 池一句柄，去 16 槽的 swt 池解</td></tr>
+<tr><td>3</td><td>槽已释放 / 代号不符</td><td>释放后再用（UAF）；槽被复用后旧句柄复活（ABA）</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="warn">
+<b>道 3 查两次（state 和 gen），不能只查 state。</b>state 只能告诉你“现在这个槽有人用”，不能告诉你“用的是不是你这一代”。少了 gen 比较，释放后立刻被复用的场景就完全漏掉——而这恰恰是最常见的 UAF 形态。
+</div>
+</section>
+<!-- ================= 05 ================= -->
+<section id="d5">
+<h2><span class="no">05</span>内存管理</h2>
+<p class="lead">全篇的重心。四个区，四种管理法，但共用一套句柄、一张槽表、一个时间戳。这一章把每区的数据结构、取放算法、失败路径逐条写死。</p>
+
+<h3>5.1 四区实算：预算与占用的差额</h3>
+<p>架构文档给的是<b>区级预算</b>（按四套预设取上界、留余量），本章给的是 <b>typical 预设下的实算值</b>。两者差额是留给后续扩池的余量，不是估算误差，也不该削掉。</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:16%">区</th><th style="width:24%">typical 实算</th><th style="width:14%">架构预算</th><th>差额来源</th></tr></thead>
+<tbody>
+<tr><td>内核对象区</td><td>2608 B（2.55 KiB）</td><td>4.5 KB</td><td>obj 48×20 + sem/evt/mtx 各 10×40 + swt 16×28；预算按 max 预设 26 槽与后续扩池留白</td></tr>
+<tr><td>栈区</td><td>36672 B（35.8 KiB）</td><td>35 KiB</td><td>预算按 32+2+1 粗算；实算含每槽 56 B 任务头与 4 B 守卫，13 槽共多 780 B</td></tr>
+<tr><td>应用 slab</td><td>6144 B（6 KiB）</td><td>6 KB</td><td>一致</td></tr>
+<tr><td>应用堆</td><td>剩余</td><td>剩余</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<b>“实算比预算小”是好事，不要据此下调设计。</b>kobj 少 2 KB 看着浪费，但它是唯一能在现场临时加对象的地方：某个客户现场需要 6 个事件而预设只有 10 个中的 4 个在用，剩下的空槽就是缓冲。池一旦按“刚好够”设计，第一次需求变更就要重新出固件。
+</div>
+
+<h3>5.2 栈区：预算怎么算出来，不是拍出来</h3>
+<p>“8K 一个、4K 两个”这种分配必须有依据，否则评审时无法回答“凭什么”。算法是三步，每步都产出一个可复核的数：</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:6%">步</th><th style="width:20%">做什么</th><th style="width:22%">产出</th><th>判定标准</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>最深调用链静态分析</td><td>每个任务的“最长路径函数序列”</td><td>用 <code>-fstack-usage</code> 拿到每个函数的帧大小，沿最深链累加</td></tr>
+<tr><td>2</td><td>加中断最坏叠加</td><td><code>链深 + N×ISR帧</code></td><td>N = 允许的中断嵌套级数，本设计定 2</td></tr>
+<tr><td>3</td><td>加安全系数</td><td><code>×1.3</code> 后向上取档</td><td>1.3 覆盖编译器版本变化与库函数帧波动</td></tr>
+</tbody>
+</table>
+</div>
+
+<pre><code>/* 预算计算示例：一个做协议解析的任务 */
+静态链深       = 412 B   (parse_frame → crc32 → memcpy)
++ 2 级中断叠加 = 412 + 2×168 = 748 B
+× 1.3          = 972 B
+→ 取档 1K
+
+/* 结论：这类任务进 task_1k 池，不是因为它“看起来小” */</code></pre>
+
+<p>落到池上，typical 预设有 4 个 1K、6 个 2K、2 个 4K、1 个 8K。8K 只有一个，留给那个带浮点或 <code>printf</code> 的任务——<code>printf</code> 单独就能吃掉 800 B 以上。</p>
+
+<div class="redline">
+<b>中断栈不能与任务栈共用。</b>RISC-V 的 trap 进入时若 <code>sp</code> 仍指向任务栈，那么“任务栈已用 95% + 一次最深 ISR”就会直接溢出且无人知晓。中断栈独立 2 KB、异常栈独立 1 KB，溢出边界明确，canary 能测到。
+</div>
+
+<h3>5.3 槽内布局：任务槽的三段</h3>
+<p>任务槽是唯一“载荷里还有子结构”的槽。顺序固定，因为栈向下生长，守卫必须待在栈会撞上的那一端：</p>
+
+<pre><code>任务槽（以 task_2k 为例，共 2112 B）
+ 偏移 0      ┌─────────────────────────┐
+             │ osz_task_t  56 B        │  ← 槽地址 = &amp;task，obj 在偏移 0
+ 偏移 56     ├─────────────────────────┤
+             │ 栈守卫  4 B  0xA5A5A5A5 │  ← 栈溢出第一现场
+ 偏移 60     ├─────────────────────────┤
+             │ 栈空间 2048 B           │
+             │        ↑ 向下生长        │
+ 偏移 2108   ├─────────────────────────┤
+             │ 对齐填充 4 B            │
+ 偏移 2112   └─────────────────────────┘</code></pre>
+
+<pre><code>static inline uint32_t *sz_task_stack_low(osz_task_t *t)
+{   return (uint32_t *)((uint8_t *)t + sizeof(osz_task_t) + 4); }
+
+static inline uint32_t *sz_task_stack_high(osz_task_t *t)
+{   return (uint32_t *)((uint8_t *)t + t-&gt;stack_size
+                        + sizeof(osz_task_t) + 4); }</code></pre>
+
+<h3>5.4 空闲位图：O(1) 取槽</h3>
+<p>架构里写的是“线性扫描”，实现上不能真的扫——<code>obj</code> 池 48 槽，最坏情况下每次分配扫 48 次，而创建/删除信号量在 IPC 密集场景是热路径。用位图 + <code>ctz</code>，一次定位。</p>
+
+<pre><code>typedef struct { uint32_t w[8]; } sz_bitmap_t;   /* 256 位 */
+
+static sz_bitmap_t g_bm[OSZ_POOL_NR];            /* 13×32 B */
+
+static inline int sz_bitmap_first_free(uint8_t pid)
+{
+    const sz_bitmap_t *b = &amp;g_bm[pid];
+    for (int i = 0; i &lt; 8; i++) {
+        if (b-&gt;w[i] != 0xFFFFFFFFu)
+            return i * 32 + __builtin_ctz(~b-&gt;w[i]);
+    }
+    return -1;
+}
+
+static inline void sz_bitmap_set(uint8_t pid, int s)
+{   g_bm[pid].w[s &gt;&gt; 5] |=  (1u &lt;&lt; (s &amp; 31)); }
+
+static inline void sz_bitmap_clr(uint8_t pid, int s)
+{   g_bm[pid].w[s &gt;&gt; 5] &amp;= ~(1u &lt;&lt; (s &amp; 31)); }</code></pre>
+
+<div class="warn">
+<b>初始化时把第 255 位永久置 1。</b>否则一个“全空”的 255 槽池，<code>~w[7]</code> 的低位可能让 <code>ctz</code> 返回 255，越界写槽表。哨兵位是最便宜的保护：一行初始化，永久生效，零运行期代价。
+</div>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:22%">操作</th><th style="width:16%">复杂度</th><th style="width:18%">指令量级</th><th>备注</th></tr></thead>
+<tbody>
+<tr><td>取一个空闲槽</td><td>O(1) 均摊</td><td>~8 条（含 ctz）</td><td>最坏 8 次 word 比较，仅在池接近满时发生</td></tr>
+<tr><td>置位 / 清位</td><td>O(1)</td><td>3 条</td><td>单条 load-modify-store，需在 INT_LOCK 内</td></tr>
+<tr><td>查某槽是否占用</td><td>O(1)</td><td>2 条</td><td><code>bt</code> 指令可用，但为可移植性用移位</td></tr>
+<tr><td>统计空闲数</td><td>O(1)</td><td>8 次 popc</td><td>只在 shell 命令里用，不进热路径</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>5.5 守卫与水线：两个问题的两种答案</h3>
+<p>栈相关的问题其实是两个，很多人混着回答：</p>
+<ul>
+<li><b>“溢出没有？”</b> → canary 一次比对，是二值判断。</li>
+<li><b>“用掉多少？”</b> → 水线扫描，是一个百分比。</li>
+</ul>
+
+<pre><code>/* ① 溢出判定：只在释放/切换/DFX 命令时做，不进切换热路径 */
+static inline int sz_stack_overflowed(osz_task_t *t)
+{
+    uint32_t g = *(uint32_t *)((uint8_t *)t + sizeof(osz_task_t));
+    return g != 0xA5A5A5A5u;
+}
+
+/* ② 水线：从守卫向上扫第一个被写过的字，返回剩余字节 */
+uint32_t osz_task_stack_free(osz_hdl_t h)
+{
+    osz_task_t *t = (osz_task_t *)sz_hdl2mem(h);
+    uint32_t *p = sz_task_stack_low(t);
+    uint32_t *hi = sz_task_stack_high(t);
+
+    if (sz_stack_overflowed(t)) return 0;
+
+    while (p &lt; hi &amp;&amp; *p == 0xA5A5A5A5u) p++;
+    return (uint32_t)((uint8_t *)hi - (uint8_t *)p);
+}</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:20%">时机</th><th style="width:22%">做哪个</th><th>代价</th></tr></thead>
+<tbody>
+<tr><td>每次任务切换</td><td><b>都不做</b></td><td>切换是 μs 级热路径，加任何扫描都会摊薄实时性</td></tr>
+<tr><td>任务销毁</td><td>只做 ①</td><td>4 B 读 + 比较</td></tr>
+<tr><td>shell <code>stk</code> 命令</td><td>①+②</td><td>O(栈大小)，只在人工触发时跑</td></tr>
+<tr><td>低优先级巡检（可选）</td><td>①+②</td><td>每 10 s 扫一个任务，轮转；debug 构建默认开</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<b>水线只能回答“历史最高”，不能回答“当前最深”。</b>栈被写过的地方不会自己恢复毒值，所以水线是自上次重置以来的最大值。提供一个 <code>osz_task_stack_reset(h)</code> 把未用区域重新填毒，用于“改完代码重新测一遍”的场景——这是它唯一正确的用法，不能拿它当运行期指标。
+</div>
+</section>
+<h3>5.6 大槽降用：算法与记账</h3>
+<p>规则是“默认开、最多降 2 档、运行期允许”。难点不在开关，而在<b>记账记在哪</b>——记错地方，<code>hwm</code> 会给出反向结论。</p>
+
+<pre><code>#define OSZ_DEMOTE_MAX   2
+
+/* base_id: 请求的档位池号；*actual_id: 实际落的池号 */
+int sz_stack_alloc(uint8_t base_id, uint8_t *actual_id,
+                   uint8_t *slot_out)
+{
+    for (uint8_t k = 0; k &lt;= OSZ_DEMOTE_MAX; k++) {
+        uint8_t id = base_id + k;
+        if (id &gt; OSZ_POOL_TASK_8K) break;              /* 到顶就停，不越界 */
+        int s = sz_bitmap_first_free(id);
+        if (s &gt;= 0) {
+            if (k) g_pools[base_id].demote_cnt++;       /* ← 记在“请求方” */
+            *actual_id = id; *slot_out = (uint8_t)s;
+            return 0;
+        }
+    }
+    return -1;                                  /* 2 档内都没有 */
+}</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:24%">记账方式</th><th style="width:26%">看到的现象</th><th>结论会错在哪</th></tr></thead>
+<tbody>
+<tr><td>记在请求池（本设计）</td><td>task_1k 的 <code>demote_cnt</code> 涨，<code>used</code> 不涨</td><td>不会错：直接读作“1K 档不够用，已被迫外借 N 次”</td></tr>
+<tr><td>记在借出池</td><td>task_2k 的 <code>used</code> 与 <code>demote_cnt</code> 同时涨</td><td>会误判成“2K 档紧张”，于是去扩 2K，实际该扩 1K</td></tr>
+<tr><td>不记</td><td>两个池的 <code>used</code> 都不反映真实需求</td><td>hwm 全部失真，容量规划失去依据</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<b>“实际档位”从池号就能读出来，不用额外返回字段。</b>句柄的 <code>pool</code> 域是 1~4，直接映射 1K/2K/4K/8K。调用方拿到句柄后，<code>OSZ_H_POOL(h) - OSZ_POOL_TASK_1K</code> 就是它实际拿了多大——这也是池号必须固定不重排的又一个理由（§4.6）。
+</div>
+
+<h3>5.7 隔离区：让“释放后还写”留下证据</h3>
+<p>释放之后，原主人仍持有指针并继续写入，是最难查的一类 bug——因为槽一旦被复用，写坏的是<b>别人的</b>数据，现场和肇事者完全无关。隔离区把“释放”和“可用”之间插一段等待，让越界写落在还没人用的槽上，至少能定位。</p>
+
+<pre><code>#define OSZ_QUAR_DEPTH   8      /* debug 有效；release 编译为 0 */
+
+typedef struct {
+    uint32_t ts;   /* 释放时刻 ms */
+    uint32_t gs;   /* [31:12] gen 低 20 位 | [11:8] 保留 | [7:0] slot */
+} sz_quar_t;       /* 8 B：pool 是行下标，site 回槽表读 */
+
+static sz_quar_t g_quar[OSZ_POOL_NR][OSZ_QUAR_DEPTH];
+static uint8_t   g_qh[OSZ_POOL_NR];   /* 读：最老待放行 */
+static uint8_t   g_qn[OSZ_POOL_NR];   /* 条数；写位 = (qh + qn) % D */</code></pre>
+
+<p>释放流程因此分两段：<b>逻辑释放</b>立即生效（gen++、摘链表），<b>物理回收</b>延后到该池又发生了 <code>D</code> 次分配之后。字段取舍与 head + count 双指针算法的完整推导见《内存管理模块详细设计》§2.5 / §5.7。</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:14%">构建</th><th style="width:12%">D</th><th style="width:22%">释放后槽状态</th><th>代价</th></tr></thead>
+<tbody>
+<tr><td>release</td><td>0</td><td>直接 <code>SZ_ST_DEAD</code>，下次分配即可复用</td><td>0 B；仍走 gen++ 与摘链表，UAF 判定不受影响</td></tr>
+<tr><td>debug</td><td>8</td><td>停在 <code>SZ_ST_QUAR</code>，位图不清</td><td>832 B + 26 B，且最多 8 槽被占住不还</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="warn">
+<b>隔离区会“吃掉”槽。</b>一个 4 槽的 <code>task_1k</code> 池，如果同时有 4 个任务在销毁，隔离区会把这 4 个槽全扣住，池立刻显示满。这不是 bug，是 debug 构建设计的代价；但它意味着 <b>debug 构建不能用来测容量</b>，容量必须用 release 测。
+</div>
+
+<h3>5.8 应用 slab：定长四档</h3>
+<p>应用 slab 与内核池共用槽表结构，差别只有三点：池号 9~12、单槽尺寸固定四档、槽表默认只在 debug 构建打开。</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:12%">池</th><th style="width:12%">载荷</th><th style="width:14%">含守卫</th><th style="width:18%">6 KB 区可容纳</th><th>典型用途</th></tr></thead>
+<tbody>
+<tr><td><code>slab_16</code></td><td>16 B</td><td>20 B</td><td>~76 槽（按配额切分）</td><td>小消息头、节点</td></tr>
+<tr><td><code>slab_32</code></td><td>32 B</td><td>36 B</td><td>~42 槽</td><td>报文描述符</td></tr>
+<tr><td><code>slab_64</code></td><td>64 B</td><td>68 B</td><td>~22 槽</td><td>中等报文</td></tr>
+<tr><td><code>slab_128</code></td><td>128 B</td><td>132 B</td><td>~11 槽</td><td>整帧缓冲</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>四档的<b>配额不是等分</b>。6 KB 总量按实测分布切，初始给 16:32:64:128 ≈ 3:5:4:3 的槽数比，运行期不调整——定长池一旦允许动态调比例，就退化成堆了，碎片问题原样回来。</p>
+
+<pre><code>/* 选档：向上取最小够用的档，超过 128 转 heap */
+static int sz_slab_class(uint32_t bytes)
+{
+    if (bytes &lt;=  16) return 0;
+    if (bytes &lt;=  32) return 1;
+    if (bytes &lt;=  64) return 2;
+    if (bytes &lt;= 128) return 3;
+    return -1;                    /* 调用方转 osz_heap_alloc */
+}</code></pre>
+
+<div class="note">
+<b>slab 槽表默认关，是有具体数字支撑的。</b>6 KB 区按 20 B 一槽能切出 300 多槽，全开槽表要 300×12 = 3.6 KB，比池本身的一半还多。而 slab 的失败模式很单一——“某个尺寸类不够”，池级 <code>used/hwm</code> 已经能回答。真要逐块溯源时，编译时打开 <code>OSZ_CFG_SLAB_TRACK</code> 即可，不必常驻。
+</div>
+
+<h3>5.9 应用堆：块头 12 B，尾标记 4 B</h3>
+<p>应用堆是唯一还保留“块头”的地方，因为它必须支持变长与合并。但块头从 bestfit 的 16~20 B 压到 12 B，办法是把“大小”与“是否占用”塞进同一个字，并靠块尾复制大小来支持反向合并。</p>
+
+<pre><code>typedef struct sz_heap_blk {
+    uint32_t size_flags;   /* [31:1] 块总大小（含头尾） | [0] 1=占用 */
+    uint16_t owner;
+    uint16_t caller;
+    uint32_t ts;           /* 分配时刻，ms */
+} sz_heap_blk_t;            /* 12 B【实】 */
+
+#define SZ_BLK_USED(b)   ((b)-&gt;size_flags &amp; 1u)
+#define SZ_BLK_SIZE(b)   ((b)-&gt;size_flags &amp; ~1u)
+#define SZ_BLK_FOOT(b)   (*(uint32_t *)((uint8_t *)(b) \
+                          + SZ_BLK_SIZE(b) - 4))</code></pre>
+
+<p>块的实际布局：</p>
+<pre><code>┌──────────────┬──────────────┬──────────┬──────────────┐
+│ size|u  4 B  │ owner/caller │  ts 4 B  │  载荷 ...     │
+├──────────────┴──────────────┴──────────┴──────────────┤
+│  （载荷向上对齐到 8 B）                                │
+├───────────────────────────────────────────────────────┤
+│ 尾标记 4 B（= 块总大小，供后一块反向合并）              │
+└───────────────────────────────────────────────────────┘
+每块固定开销 16 B</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:16%">模型</th><th style="width:14%">每块开销</th><th style="width:14%">能答“谁申请”</th><th>为什么</th></tr></thead>
+<tbody>
+<tr><td>bestfit（旧）</td><td>16~20 B</td><td>否</td><td>块头只有 size 与魔数，没有身份字段</td></tr>
+<tr><td>本文</td><td>16 B</td><td>是</td><td>owner/caller/ts 塞进 12 B 头，尾标记 4 B 换合并能力</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="redline">
+<b>应用堆不做降级保证。</b>四区里只有它的分配可能变慢、可能碎片化，因此只允许“非关键路径 + 一次性初始化”使用。<b>任务、信号量、定时器一律走池</b>，不允许经过 heap——一旦允许，确定性和“碎片化少”这两个目标同时失效。
+</div>
+<h3>5.10 分配时间：只用差值，不做比大小</h3>
+<p>每块内存（含内核对象）都带 <code>alloc_ts</code>，目的只有一个：<b>不记日志也能统计泄漏</b>。代价是 4 B，收益是把“这块活了多久”变成一次减法。</p>
+
+<pre><code>/* 唯一的时间源。32 位毫秒，49.7 天回绕一次。 */
+uint32_t osz_tick_ms(void);        /* = tick_cnt × OSZ_TICK_PERIOD_MS */
+
+/* 年龄：必须用无符号减法，绝不能写 now &gt; ts */
+static inline uint32_t sz_age_ms(uint32_t ts)
+{
+    return osz_tick_ms() - ts;       /* 回绕时自动正确 */
+}</code></pre>
+
+<div class="redline">
+<b><code>now &gt; ts</code> 在回绕点会判反。</b>回绕后 <code>now</code> 变成 0，比任何旧 <code>ts</code> 都小，用大小比较会把“刚分配”判成“活了 49 天”，泄漏报表瞬间全是误报。无符号减法在模 2<sup>32</sup> 下天然正确，前提是年龄不超过 49.7 天——对一个嵌入式泄漏扫描来说这个前提永远成立。
+</div>
+
+<h3>5.11 泄漏扫描：一次遍历，三张排序</h3>
+<p>扫描是 O(总槽数)，105 槽全扫一遍约几百微秒，所以只在 shell 命令或看门狗超时时触发，不进任何热路径。</p>
+
+<pre><code>/* 阶段 1：按 owner 聚合 */
+typedef struct {
+    osz_id_t owner;  uint16_t cnt;  uint32_t bytes;  int dead;
+} sz_leak_row_t;
+static sz_leak_row_t g_leak[OSZ_LEAK_ROWS_MAX];   /* 默认 16 行 */
+
+uint32_t osz_mem_leak_scan(void)
+{
+    sz_memset(g_leak, 0, sizeof(g_leak));
+    int n = 0;
+
+    for (int pid = 0; pid &lt; OSZ_POOL_NR; pid++) {
+        sz_pool_t *p = &amp;g_pools[pid];
+        for (int i = 0; i &lt; p-&gt;slot_cnt; i++) {
+            sz_slot_t *sl = &amp;p-&gt;slots[i];
+            if (sl-&gt;state != SZ_ST_ALLOC) continue;
+
+            sz_leak_row_t *r = sz_leak_find_or_add(g_leak,&amp;n,sl-&gt;owner);
+            r-&gt;cnt++;
+            r-&gt;bytes += p-&gt;slot_size;
+            r-&gt;dead |= sz_id_is_dead(sl-&gt;owner);   /* 关键判据 */
+        }
+    }
+    sz_leak_sort(g_leak, n);        /* 见下表 */
+    return (uint32_t)n;
+}</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:8%">序</th><th style="width:26%">判据</th><th style="width:20%">含义</th><th>行动</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>dead == 1</code></td><td>owner 任务已销毁，对象还活着——<b>确定泄漏</b></td><td>直接报错，这是唯一能自动定性的判据</td></tr>
+<tr><td>2</td><td>无 dead，按 <code>bytes</code> 降序</td><td>某个 owner 占得最多</td><td>看是不是设计如此（如常驻队列）</td></tr>
+<tr><td>3</td><td>无 dead，按 <code>max_age</code> 降序</td><td>某个对象活得异常久</td><td>结合 <code>site</code> 定位到行</td></tr>
+</tbody>
+</table>
+</div>
+
+<pre><code>/* 现场输出：os_mem --leak */
+OWNER         CNT   BYTES   AGE(s)   SITE
+task:3          4     480     1821    app/proto.c:212
+task:7          2     240      930    app/log.c:88
+isr:14          1     120    19840    drv/uart.c:301   &lt;- ISR 从不释放
+DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code></pre>
+
+<div class="ok">
+<b>“活的久”和“泄漏”是两个判断，不能合并。</b>常驻对象（比如系统日志信号量）天生活得久，按年龄排在前面但它不是泄漏。只有 <code>owner</code> 已经死了、对象还在，才是无争议的泄漏——这也是为什么 owner 必须存，而且必须能判定“这个 owner 还活着吗”。
+</div>
+
+<div class="svgbox">
+<svg viewBox="0 0 900 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="分配路径流程">
+  <defs>
+    <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
+      <path d="M0,0 L7,3.2 L0,6.4 z" fill="#8d97a6"/>
+    </marker>
+    <marker id="a2r" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
+      <path d="M0,0 L7,3.2 L0,6.4 z" fill="#c0392b"/>
+    </marker>
+    <marker id="a2o" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
+      <path d="M0,0 L7,3.2 L0,6.4 z" fill="#a05a00"/>
+    </marker>
+  </defs>
+
+  <rect x="350" y="18" width="220" height="46" rx="8" fill="#e8f0f9" stroke="#145c9e"/>
+  <text x="460" y="40" font-size="12" fill="#123c63" text-anchor="middle" font-weight="700">sz_obj_create(pool, …)</text>
+  <text x="460" y="56" font-size="10" fill="#5c6675" text-anchor="middle">先关中断</text>
+
+  <line x1="460" y1="64" x2="460" y2="82" stroke="#8d97a6" stroke-width="1.4" marker-end="url(#a2)"/>
+
+  <polygon points="460,84 570,118 460,152 350,118" fill="#fff" stroke="#145c9e"/>
+  <text x="460" y="115" font-size="11.5" fill="#24313f" text-anchor="middle">池号有效、</text>
+  <text x="460" y="130" font-size="11.5" fill="#24313f" text-anchor="middle">slot_cnt &gt; 0 ?</text>
+
+  <line x1="570" y1="118" x2="626" y2="118" stroke="#c0392b" stroke-width="1.4" marker-end="url(#a2r)"/>
+  <text x="598" y="111" font-size="9.5" fill="#c0392b" text-anchor="middle">否</text>
+  <text x="634" y="115" font-size="10.5" fill="#c0392b">返回 NOSYS</text>
+  <text x="634" y="130" font-size="9.5" fill="#8e2a1f">（池被裁掉）</text>
+
+  <line x1="460" y1="152" x2="460" y2="172" stroke="#8d97a6" stroke-width="1.4" marker-end="url(#a2)"/>
+  <text x="473" y="167" font-size="9.5" fill="#1d7a54">是</text>
+
+  <rect x="350" y="174" width="220" height="46" rx="7" fill="#f6f8fa" stroke="#8d97a6"/>
+  <text x="460" y="194" font-size="11.5" fill="#24313f" text-anchor="middle">位图 ctz 取第一个空闲槽</text>
+  <text x="460" y="209" font-size="9.5" fill="#7a8494" text-anchor="middle">O(1)，最坏 8 次 word 比较</text>
+
+  <line x1="460" y1="220" x2="460" y2="238" stroke="#8d97a6" stroke-width="1.4" marker-end="url(#a2)"/>
+
+  <polygon points="460,240 560,272 460,304 360,272" fill="#fff" stroke="#145c9e"/>
+  <text x="460" y="276" font-size="11.5" fill="#24313f" text-anchor="middle">slot ≥ 0 ?</text>
+
+  <line x1="460" y1="304" x2="460" y2="326" stroke="#1d7a54" stroke-width="1.4" marker-end="url(#a2)"/>
+  <text x="473" y="321" font-size="9.5" fill="#1d7a54">是</text>
+
+  <rect x="330" y="328" width="260" height="78" rx="8" fill="#eef7f2" stroke="#1d7a54"/>
+  <text x="460" y="348" font-size="11.5" fill="#14543a" text-anchor="middle" font-weight="700">写槽表 → 布守卫 → 开中断</text>
+  <text x="460" y="366" font-size="10" fill="#3a4454" text-anchor="middle">gen_st · owner · caller · alloc_ts · site</text>
+  <text x="460" y="383" font-size="10" fill="#3a4454" text-anchor="middle">最后才写入 *out（句柄）</text>
+  <text x="460" y="399" font-size="9.5" fill="#7a8494" text-anchor="middle">顺序错一步，就会漏出半成品槽</text>
+
+  <line x1="560" y1="272" x2="606" y2="272" stroke="#a05a00" stroke-width="1.4" marker-end="url(#a2o)"/>
+  <text x="583" y="264" font-size="9.5" fill="#a05a00" text-anchor="middle">否</text>
+
+  <polygon points="700,236 792,272 700,308 608,272" fill="#fff" stroke="#a05a00"/>
+  <text x="700" y="268" font-size="10.5" fill="#24313f" text-anchor="middle">是任务池且</text>
+  <text x="700" y="283" font-size="10.5" fill="#24313f" text-anchor="middle">k &lt; 2 ?</text>
+
+  <line x1="700" y1="308" x2="700" y2="332" stroke="#a05a00" stroke-width="1.4" marker-end="url(#a2o)"/>
+  <text x="713" y="325" font-size="9.5" fill="#a05a00">是</text>
+
+  <rect x="622" y="334" width="156" height="58" rx="7" fill="#fdf6e8" stroke="#a05a00"/>
+  <text x="700" y="354" font-size="11" fill="#7a4400" text-anchor="middle" font-weight="700">k++ 借下一档</text>
+  <text x="700" y="371" font-size="9.5" fill="#5c4a2e" text-anchor="middle">请求池 demote_cnt++</text>
+  <text x="700" y="384" font-size="9.5" fill="#5c4a2e" text-anchor="middle">实际档位 = 句柄 pool 域</text>
+
+  <path d="M700,392 L700,442 L250,442 L250,197 L344,197" stroke="#a05a00" stroke-width="1.4" fill="none" stroke-dasharray="6 4" marker-end="url(#a2o)"/>
+  <text x="470" y="466" font-size="9.5" fill="#a05a00" text-anchor="middle">降用重试：换池号回到取槽</text>
+
+  <line x1="792" y1="272" x2="858" y2="272" stroke="#c0392b" stroke-width="1.4"/>
+  <path d="M858,272 L858,532 L816,532" stroke="#c0392b" stroke-width="1.4" fill="none" marker-end="url(#a2r)"/>
+  <text x="800" y="264" font-size="9.5" fill="#c0392b">否</text>
+
+  <rect x="618" y="506" width="196" height="52" rx="7" fill="#fdeeec" stroke="#c0392b"/>
+  <text x="716" y="528" font-size="11" fill="#8e2a1f" text-anchor="middle" font-weight="700">返回 NOMEM</text>
+  <text x="716" y="545" font-size="9.5" fill="#8e2a1f" text-anchor="middle">2 档内都无空槽 = 真没内存</text>
+
+  <text x="40" y="580" font-size="10" fill="#7a8494">注：绿为正常分配；琥珀为降用重试（最多 2 次）；红为失败出口。</text>
+</svg>
+<figcaption>图 2　分配路径。降用是一条回边而不是新流程——重试走的是同一个取槽动作，只是换了池号。</figcaption>
+</div>
+
+<h3>5.12 静态开销：逐项核对</h3>
+<p>下面这张表是 <code>.bss</code> 与两个槽区数据段里所有为内存管理付出的静态成本，按 <b>release / debug</b> 两列分开。它能被逐行核对，是因为每一项都对应一个具名结构或数组。表末另列两行<b>不属本模块</b>的项（<code>min_sp</code> 属任务、墓志铭属 DFX），只为让总数与架构 §12 对得齐。</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:21%">项目</th><th style="width:18%">计算</th><th style="width:11%">release</th><th style="width:11%">debug</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>池描述符 <code>g_pools[]</code></td><td>16 × 16 B</td><td>256</td><td>256</td><td>16 池全预留（9 内核 + 4 slab + 3 保留）；每池 <code>base</code> 与槽表基址两个指针</td></tr>
+<tr><td>空闲位图 <code>g_bm[]</code></td><td>13 × 32 B</td><td>416</td><td>416</td><td>每池 256 位（255 槽 + 1 哨兵）；换 O(1) 取槽</td></tr>
+<tr><td>内核槽表</td><td>105 × 12 / 16 B</td><td>1260</td><td>1680</td><td>9 个子池合计 105 槽；debug 再加 <code>site</code></td></tr>
+<tr><td>应用 slab 槽表</td><td>~151 × 0 / 12 B</td><td>0</td><td>1812</td><td><code>OSZ_CFG_SLAB_TRACK</code>：debug 默认 y、release 默认 n</td></tr>
+<tr><td>槽守卫（数据段内）</td><td>105 × 4 B</td><td>420</td><td>420</td><td>落在 <code>.osz_kobj</code>，槽尾单侧 4 B</td></tr>
+<tr><td>栈守卫（数据段内）</td><td>13 × 4 B</td><td>52</td><td>52</td><td>落在 <code>.osz_stk</code>，紧贴栈底</td></tr>
+<tr><td>错误槽</td><td>18 × 16 B</td><td>288</td><td>288</td><td>16 任务 + 1 中断 + 1 系统</td></tr>
+<tr><td>隔离区</td><td>13 × 8 × 8 B + 指针 26 B</td><td>0</td><td>858</td><td>release 编译为 0</td></tr>
+<tr><td>泄漏报表工作区</td><td>16 × 12 B</td><td>192</td><td>192</td><td>扫描时一次遍历的中间结果，不常驻聚合</td></tr>
+<tr><td>堆边界与哨兵</td><td>2 指针 + 2 哨兵</td><td>16</td><td>16</td><td>首尾 <code>0xDEADBEEF</code>，挡野指针</td></tr>
+<tr><td>区段对齐取整</td><td>6 区 × ≤31 B</td><td>~110</td><td>~110</td><td>32 B 边界填充，非守卫带</td></tr>
+<tr><td><b>小计（内存模块）</b></td><td>—</td><td><b>3010</b></td><td><b>6100</b></td><td>与《内存管理模块详细设计》§4.6 同数</td></tr>
+<tr><td><code>min_sp</code> 记录</td><td>16 × 4 B</td><td>64</td><td>64</td><td>任务模块所有，不属本模块</td></tr>
+<tr><td>墓志铭（死因留痕）</td><td>5 × 16 B</td><td>80</td><td>80</td><td>DFX 模块所有，release 可裁到 0</td></tr>
+<tr><td><b>合计</b></td><td>—</td><td><b>~3.1 KB</b></td><td><b>~6.1 KB</b></td><td>内存模块 3010 / 6100 + 其余 144 B</td></tr>
+</tbody>
+</tbody>
+</table>
+</div>
+
+<div class="warn">
+<b>表内 3010 / 6100 B 属内存模块，另 144 B 属任务与 DFX。</b>三者相加恰好 3154 / 6244 B，与架构 §12 同表同数（v0.8 已同步），也与《内存管理模块详细设计》§4.6 对得上——那份按模块口径只列到 3010 / 6100，往上的 144 B 不在它的责任范围。<b>先前两表差 0.4 / 0.1 KB，根子不在算法，而在两笔漏记</b>：空闲位图 416 B（架构按“只有 9 池、每池线性扫描”估成 0）、池描述符里的槽表基址指针（按 9 池 × 8 B 估成 72 B，实为 16 池 × 16 B）。隔离区那笔 1664 → 858 B 的压缩也一并反映在这张表里。
+</div>
+<!-- ================= 06 ================= -->
+<section id="d6">
+<h2><span class="no">06</span>生命周期</h2>
+<p class="lead">槽的一生只有四个状态，四条迁移。规则少是好事——少到可以全文背下来，才不会在某个角落被绕过。</p>
+
+<h3>6.1 状态与迁移</h3>
+<div class="svgbox">
+<svg viewBox="0 0 900 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="槽状态机">
+  <defs>
+    <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
+      <path d="M0,0 L7,3.2 L0,6.4 z" fill="#145c9e"/>
+    </marker>
+    <marker id="a3r" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
+      <path d="M0,0 L7,3.2 L0,6.4 z" fill="#c0392b"/>
+    </marker>
+  </defs>
+
+  <rect x="50" y="128" width="126" height="66" rx="9" fill="#f4f6f9" stroke="#8d97a6"/>
+  <text x="113" y="156" font-size="12.5" fill="#3a4454" text-anchor="middle" font-weight="700">FREE</text>
+  <text x="113" y="174" font-size="10" fill="#7a8494" text-anchor="middle">从未用过</text>
+  <text x="113" y="187" font-size="9.5" fill="#7a8494" text-anchor="middle">gen 低位 = 0</text>
+
+  <rect x="272" y="128" width="136" height="66" rx="9" fill="#e8f0f9" stroke="#145c9e"/>
+  <text x="340" y="156" font-size="12.5" fill="#123c63" text-anchor="middle" font-weight="700">ALLOC</text>
+  <text x="340" y="174" font-size="10" fill="#3a4454" text-anchor="middle">位图中已置位</text>
+  <text x="340" y="187" font-size="9.5" fill="#7a8494" text-anchor="middle">槽表五要素齐全</text>
+
+  <rect x="490" y="128" width="136" height="66" rx="9" fill="#fdf6e8" stroke="#a05a00"/>
+  <text x="558" y="156" font-size="12.5" fill="#7a4400" text-anchor="middle" font-weight="700">QUAR</text>
+  <text x="558" y="174" font-size="10" fill="#3a4454" text-anchor="middle">逻辑已死，位图仍占</text>
+  <text x="558" y="187" font-size="9.5" fill="#7a8494" text-anchor="middle">gen 已 +1</text>
+
+  <rect x="742" y="128" width="126" height="66" rx="9" fill="#eef7f2" stroke="#1d7a54"/>
+  <text x="805" y="156" font-size="12.5" fill="#14543a" text-anchor="middle" font-weight="700">DEAD</text>
+  <text x="805" y="174" font-size="10" fill="#3a4454" text-anchor="middle">可被复用</text>
+  <text x="805" y="187" font-size="9.5" fill="#7a8494" text-anchor="middle">位图已清</text>
+
+  <line x1="176" y1="161" x2="266" y2="161" stroke="#145c9e" stroke-width="1.5" marker-end="url(#a3)"/>
+  <text x="221" y="152" font-size="9.5" fill="#145c9e" text-anchor="middle">create</text>
+
+  <line x1="408" y1="161" x2="496" y2="161" stroke="#c0392b" stroke-width="1.5" marker-end="url(#a3r)"/>
+  <text x="452" y="150" font-size="9.5" fill="#c0392b" text-anchor="middle">destroy</text>
+  <text x="452" y="178" font-size="8.5" fill="#8e2a1f" text-anchor="middle">gen++ · 摘链</text>
+
+  <line x1="626" y1="161" x2="736" y2="161" stroke="#a05a00" stroke-width="1.5" marker-end="url(#a3)"/>
+  <text x="681" y="150" font-size="9" fill="#a05a00" text-anchor="middle">D 次后到期</text>
+
+  <path d="M805,128 L805,62 L340,62 L340,122" stroke="#1d7a54" stroke-width="1.5" fill="none" marker-end="url(#a3)"/>
+  <text x="568" y="54" font-size="9.5" fill="#1d7a54" text-anchor="middle">reuse：覆盖槽表；gen 不再自增（上次 destroy 已加）</text>
+
+  <text x="50" y="238" font-size="10" fill="#7a8494">注：FREE 与 DEAD 都可被分配，区别只在 gen 是否已非零；QUAR 只在 debug 构建停留。</text>
+  <text x="50" y="258" font-size="10" fill="#7a8494">任何“跳过 destroy 直接 FREE”的路径都不存在——这是状态机的全部意义。</text>
+</svg>
+<figcaption>图 3　槽状态机。四条边对应四个动作：<code>sz_obj_create</code> / <code>sz_obj_destroy</code> / 隔离区到期 / 复用。</figcaption>
+</div>
+
+<p>迁移表把边界条件写死，实现时逐行对照，不要靠记忆：</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:12%">当前</th><th style="width:14%">事件</th><th style="width:12%">下一状态</th><th style="width:26%">动作</th><th>前置条件 / 拒绝条件</th></tr></thead>
+<tbody>
+<tr><td>FREE</td><td>create</td><td>ALLOC</td><td>写槽表、置位、布守卫</td><td>位图有空位</td></tr>
+<tr><td>DEAD</td><td>create</td><td>ALLOC</td><td>同上，gen 沿用</td><td>位图有空位（DEAD 已被清位）</td></tr>
+<tr><td>ALLOC</td><td>destroy</td><td>QUAR</td><td>gen++、摘链表、used--</td><td>句柄三道校验通过；<b>任务不能销毁自己</b></td></tr>
+<tr><td>QUAR</td><td>到期</td><td>DEAD</td><td>清位图、毒值填充载荷</td><td>该池已发生 D 次分配，或 D=0</td></tr>
+<tr><td>QUAR / DEAD</td><td>create</td><td>—</td><td><b>拒绝</b></td><td>QUAR 不可复用，只等到期</td></tr>
+<tr><td>ALLOC</td><td>destroy（重复）</td><td>—</td><td><b>拒绝</b></td><td>gen 已变，道 3 拦下，返回 <code>ERR_DEAD</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>6.2 自删除：任务不能在自己的栈上把自己拆了</h3>
+<p>任务销毁要把自己的槽（含栈）还回池，但 CPU 正在用这个栈。标准解法是<b>延迟到切换之后</b>：</p>
+
+<pre><code>void osz_task_delete(osz_hdl_t self)
+{
+    osz_task_t *t = (osz_task_t *)sz_hdl2mem(self);
+
+    /* 直接销毁 = 在即将归还的内存上继续跑 → 下一刻必崩 */
+    if (t == sz_cur_task()) {
+        t-&gt;flags |= OSZ_TF_SELF_DEL;      /* 只打标记 */
+        sz_sched_yield();                  /* 让出去，永不返回 */
+    }
+    sz_obj_destroy(self, OSZ_SITE);
+}
+
+/* 切换器内部：切走之后，由下一个上下文完成清理 */
+void sz_sched_switch_hook(osz_task_t *prev)
+{
+    if (prev &amp;&amp; (prev-&gt;flags &amp; OSZ_TF_SELF_DEL)) {
+        prev-&gt;flags &amp;= ~OSZ_TF_SELF_DEL;
+        sz_obj_destroy(OSZ_H_OF(prev), OSZ_SITE);   /* 此时已不在 prev 栈上 */
+    }
+}</code></pre>
+
+<div class="redline">
+<b>清理必须发生在“已经不在那块栈上执行”之后。</b>判断依据不是“yield 返回了”，而是“切换器已经换了 sp”。所以钩子挂在切换器的保存之后、恢复之前，不能用任务里的后续代码做。
+</div>
+
+<h3>6.3 销毁顺序：先摘链，再清位，最后填毒</h3>
+<p>三个动作的顺序有三个不同的理由，都不允许调换：</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:8%">序</th><th style="width:22%">动作</th><th>为什么必须在这</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>gen++、state→QUAR</td><td>让所有旧句柄立刻失效，后续任何访问都在入口被挡</td></tr>
+<tr><td>2</td><td>从全局链表摘除</td><td>遍历者拿不到它了；若先清位，遍历者会拿到已归零的槽</td></tr>
+<tr><td>3</td><td>清位图 / 填毒</td><td>只有在确认无人可达之后，才能把内存交给别人</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>6.4 资源不随对象自动回收</h3>
+<p>销毁一个任务时，它持有的信号量、定时器<b>不会</b>被自动删除。这是有意的：自动回收需要“对象→持有者”的反向索引，每个对象多一个链表节点（8 B × 105 = 840 B），而收益只是省一次显式删除。</p>
+
+<pre><code>/* 应用负责显式释放，DFX 负责在漏掉时告警 */
+uint32_t osz_task_delete(osz_hdl_t h)
+{
+    uint32_t orphan = sz_obj_count_by_caller(h);  /* 以它为 caller 的数 */
+    if (orphan) {
+        sz_mem_note_orphan(h, orphan);             /* 记入墓志铭，不阻断 */
+    }
+    return sz_obj_destroy(h, OSZ_SITE);
+}</code></pre>
+
+<div class="warn">
+<b>不阻断是对的，但必须留痕。</b>如果销毁时发现还有 3 个对象以它为 caller，直接拒绝销毁会让“程序退出前清理”变得极难写；而静默放过又会让泄漏无从查起。折中是：放行 + 记墓志铭，下次 <code>os_mem --leak</code> 第一条就报 <code>DEAD</code>。
+</div>
+</section>
+
+<!-- ================= 07 ================= -->
+<section id="d7">
+<h2><span class="no">07</span>错误处理</h2>
+<p class="lead">错误模型要解决一个很具体的问题：ISR 里出错了，但 printf 不能调、日志可能还没初始化、调用栈也已经没了。这章给两套通道和一份按上下文分配的存档。</p>
+
+<h3>7.1 错误码：32 位，前 8 位是子系统</h3>
+<pre><code>#define OSZ_E(ss,code)  ((((uint32_t)(ss) &amp; 0xFFu) &lt;&lt; 16) | \
+                         ((uint32_t)(code) &amp; 0xFFFFu))
+#define OSZ_E_SS(e)     (((e) &gt;&gt; 16) &amp; 0xFFu)
+#define OSZ_E_CODE(e)   ((e) &amp; 0xFFFFu)</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:10%">子系统</th><th style="width:16%">宏</th><th style="width:10%">子系统</th><th>宏</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>OSZ_SS_OBJECT</code></td><td>8</td><td><code>OSZ_SS_MEM</code></td></tr>
+<tr><td>2</td><td><code>OSZ_SS_EVENT</code></td><td>9</td><td><code>OSZ_SS_TIMER</code></td></tr>
+<tr><td>3</td><td><code>OSZ_SS_SEM</code></td><td>10</td><td><code>OSZ_SS_SWT</code></td></tr>
+<tr><td>4</td><td><code>OSZ_SS_MUTEX</code></td><td>11</td><td><code>OSZ_SS_LOG</code></td></tr>
+<tr><td>5</td><td><code>OSZ_SS_TASK</code></td><td>12</td><td><code>OSZ_SS_DFX</code></td></tr>
+<tr><td>6</td><td><code>OSZ_SS_SCHED</code></td><td>13</td><td><code>OSZ_SS_SHELL</code></td></tr>
+<tr><td>7</td><td><code>OSZ_SS_TRAP</code></td><td>14</td><td><code>OSZ_SS_DRV</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>子系统号一旦发布就不能改，理由和池号一样：它会进日志、进现场报告、进客户的问题单。新增子系统才用 15，16~255 保留。</p>
+
+<h3>7.2 双通道：返回值给调用者，存档给事后</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:16%">通道</th><th style="width:20%">给谁看</th><th style="width:18%">时效</th><th>例子</th></tr></thead>
+<tbody>
+<tr><td>返回值</td><td>当前调用者</td><td>立即</td><td><code>if (e) return e;</code></td></tr>
+<tr><td>错误槽</td><td>事后排查的人 / 工具</td><td>保留到下次同槽覆盖</td><td>ISR 里的 <code>ERR_INVAL</code>，没人接返回值</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<b>为什么必须有第二通道。</b>ISR 调用 <code>osz_sem_post</code> 失败时，没人检查返回值——ISR 没有调用者。如果没有错误槽，这条信息就彻底丢了。而它恰恰是最需要留的：中断里的失败通常意味着驱动装配错了。
+</div>
+
+<h3>7.3 错误槽：按上下文分配，不按任务</h3>
+<p>18 个槽：16 个任务 + 1 个中断 + 1 个系统。每个 16 B，共 288 B。</p>
+
+<pre><code>typedef struct {
+    uint32_t err;        /* 完整错误码 */
+    uint16_t where;      /* osz_id_t：哪个上下文 */
+    uint16_t line;       /* 行号（debug） */
+    uint32_t ts;
+    const char *file;    /* debug 才有；release 为 NULL */
+} osz_err_slot_t;        /* 16 B【实】 */
+
+static osz_err_slot_t g_err[OSZ_ERR_SLOTS];   /* 18 */
+
+/* 索引规则：任务按 tid，ISR 固定最后一个，系统倒数第二 */
+static inline int sz_err_idx(void)
+{
+    osz_rt_context_t *c = sz_cur_ctx();
+    if (c-&gt;nest)     return OSZ_ERR_SLOTS - 1;   /* 在中断里 */
+    if (!c-&gt;tid)     return OSZ_ERR_SLOTS - 2;   /* 无任务归属 */
+    return c-&gt;tid - 1;
+}</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:22%">上下文</th><th style="width:16%">索引</th><th>为什么这样分</th></tr></thead>
+<tbody>
+<tr><td>任务 tid 1~16</td><td>0~15</td><td>一个任务一个槽，互不覆盖，能同时看到多个任务的最后错误</td></tr>
+<tr><td>中断（所有 ISR 共用）</td><td>16</td><td>ISR 里出错通常只关心“最近一次”，且 ISR 数量远多于 1，逐个分配不值</td></tr>
+<tr><td>系统 / idle / 定时器</td><td>17</td><td>tid=0 的上下文没有任务归属</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="warn">
+<b>ISR 共用一个槽意味着会互相覆盖。</b>如果两个 ISR 交替出错，只能看到最后一次。这是刻意的取舍：给每个中断源分配独立槽，需要按中断号索引，而 RISC-V 的 PLIC 中断号可达 1024——那是 16 KB，不可能。要追中断错误，用 §10 的环形日志，那里有完整序列。
+</div>
+
+<h3>7.4 写入时机：只在失败路径上，且在临界区内</h3>
+<pre><code>#define OSZ_ERR_RET(ss, code) \
+    do { \
+        uint32_t _e = OSZ_E(ss, code); \
+        sz_err_store(_e, OSZ_SITE); \
+        return _e; \
+    } while (0)</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">要求</th><th>理由</th></tr></thead>
+<tbody>
+<tr><td>只在 return 前调用</td><td>成功路径不写，避免把“上次的错”冲掉——那是排查线索</td></tr>
+<tr><td>写 16 B 是一次性结构体赋值</td><td>分字段写会被 ISR 打断，产生半新半旧的存档</td></tr>
+<tr><td>不调用 printf / 不加锁</td><td>错误路径可能在中断里、可能在关中断期间，任何阻塞都会扩大故障</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="redline">
+<b>错误路径不许分配内存。</b>出错往往就是“分配失败”，再去分配等于二次失败，而且会把池的真实水位搞乱。错误槽是<b>静态数组</b>，不是池——这条在评审里被单独确认过。
+</div>
+</section>
+<!-- ================= 08 ================= -->
+<section id="d8">
+<h2><span class="no">08</span>调度与上下文</h2>
+<p class="lead">这一章只写“为了让内存模型成立，调度必须保证什么”，不展开调度算法本身。真正相关的是三件事：上下文里存什么、切换时谁不能碰内存、当前身份怎么取。</p>
+
+<h3>8.1 上下文：一个指针 + 三段元信息</h3>
+<p>任务切换只需保存 callee-saved 寄存器，因为切换点位于函数调用处，caller-saved 已由调用者按 ABI 保存。RV32 的 callee-saved 是 12 个 <code>s</code> 寄存器，加 <code>ra</code>、<code>sp</code>：</p>
+
+<pre><code>/* 栈帧布局：14 字 + 2 字对齐填充 = 64 B，sp 在低地址 */
+#define SZ_CTX_FRAME_WORDS   16
+
+  sp+0   s0     sp+4   s1     sp+8   s2     sp+12  s3
+  sp+16  s4     sp+20  s5     sp+24  s6     sp+28  s7
+  sp+32  s8     sp+36  s9     sp+40  s10    sp+44  s11
+  sp+48  ra     sp+52  gp     sp+56  tp     sp+60  pad
+
+/* 保存：把 14 个寄存器压栈，sp 存入 ctx->sp */
+sz_ctx_save:
+    addi  sp, sp, -64
+    sw  ra,  48(sp)   ; sw gp, 52(sp)   ; sw tp, 56(sp)
+    sw  s0,  0(sp) ; sw  s1,  4(sp) ; sw  s2,  8(sp) ; sw  s3, 12(sp)
+    sw  s4, 16(sp) ; sw  s5, 20(sp) ; sw  s6, 24(sp) ; sw  s7, 28(sp)
+    sw  s8, 32(sp) ; sw  s9, 36(sp) ; sw  s10,40(sp) ; sw  s11,44(sp)
+    sw  sp,  (a0)                     /* ctx-&gt;sp = sp */
+    ret
+
+/* 恢复：从 ctx->sp 反向弹出 */
+sz_ctx_restore:
+    lw  sp,  (a0)
+    lw  ra,  48(sp)   ; lw gp, 52(sp)  ; lw tp, 56(sp)
+    lw  s0,   0(sp)   ; ...           ; lw s11,44(sp)
+    addi sp, sp, 64
+    ret</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:20%">字段</th><th style="width:16%">类型</th><th style="width:14%">谁写</th><th>用途</th></tr></thead>
+<tbody>
+<tr><td><code>sp</code></td><td><code>volatile uint32_t *</code></td><td>汇编</td><td>唯一的上下文锚点；C 侧绝不直接改</td></tr>
+<tr><td><code>stack_top</code></td><td><code>uint32_t *</code></td><td>创建时</td><td>水线扫描上界</td></tr>
+<tr><td><code>stack_bottom</code></td><td><code>uint32_t *</code></td><td>创建时</td><td>守卫位置</td></tr>
+<tr><td><code>magic</code></td><td><code>uint32_t</code></td><td>创建时</td><td><code>0x5A5AA5A5</code>，检出 ctx 被踩</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="warn">
+<b><code>sp</code> 声明 <code>volatile</code> 不是为了硬件，是为了编译器。</b>它只在汇编里被写，C 编译器不知道这件事；不加 <code>volatile</code>，优化后可能把 <code>ctx-&gt;sp</code> 缓存进寄存器，切换回来时读到旧值。
+</div>
+
+<h3>8.2 切换的三个阶段与内存的关系</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:8%">阶段</th><th style="width:24%">做什么</th><th style="width:20%">内存相关约束</th><th>违反后果</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>关中断、保存 prev 的 sp</td><td>禁止任何分配；此刻 <code>used</code> 若被改，hwm 会统计到一个不存在的任务</td><td>统计失真，不影响正确性</td></tr>
+<tr><td>2</td><td>选 next、调切换钩子</td><td><b>允许</b>销毁 prev（§6.2）；执行此步时已不在 prev 栈上</td><td>若提前，在将归还的栈上执行 → 崩</td></tr>
+<tr><td>3</td><td>恢复 next 的 sp、开中断</td><td>禁止任何分配；<code>sz_cur_ctx()</code> 此刻返回的 tid 已切换</td><td>错误槽会记到 next 名下</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="redline">
+<b>阶段 2 是唯一允许“释放”的窗口，且必须在 sp 已切换之后。</b>这个先后关系是本设计里最容易写错的一处：直觉上会先“清理旧任务”再“切到新任务”，但正确顺序是反的——先换 sp，让 CPU 不在旧栈上，再清理。
+</div>
+
+<h3>8.3 就绪队列：位图选最高优先级，O(1)</h3>
+<pre><code>#define OSZ_PRIO_NR   32
+
+static uint32_t      g_rdy_map;                    /* 哪几个优先级非空 */
+static osz_task_t   *g_rdy_head[OSZ_PRIO_NR];      /* 每优先级一条链表 */
+
+static inline int sz_sched_pick(void)
+{
+    return g_rdy_map ? (31 - __builtin_clz(g_rdy_map)) : -1;
+}</code></pre>
+
+<p>用位图而不是“按优先级顺序遍历链表”：32 个优先级时，遍历最坏 32 次比较；位图 + <code>clz</code> 是常数 3 条指令。这与内存池用位图的理由完全一致——<b>凡是“找第一个满足条件的”，都用位图，不用扫描</b>。</p>
+
+<h3>8.4 当前身份：从混装位域改成两个独立字段</h3>
+<p>现仓库的 <code>osz_rt_context_t</code> 是 <code>is_on_int:1 | tid:8 | hwi:8 | reserv:15</code>。问题在于 <code>tid</code> 与 <code>hwi</code> 语义不同却共享一个 32 位字，读的时候必须知道“现在该信哪个”，而这恰恰是中断嵌套时最容易搞错的地方。</p>
+
+<pre><code>typedef struct osz_rt_context {
+    uint16_t tid;      /* 当前任务 id，0 = 非任务上下文 */
+    uint16_t hwi;      /* 当前中断号，0 = 不在中断里 */
+    uint32_t nest;     /* 中断嵌套深度，is_on_int 由它推导 */
+} osz_rt_context_t;    /* 8 B【实】 */
+
+#define SZ_ON_INT(c)   ((c)-&gt;nest &gt; 0)</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:20%">项</th><th style="width:22%">旧（位域混装）</th><th>新</th></tr></thead>
+<tbody>
+<tr><td>“在中断里吗”</td><td><code>is_on_int</code> 单独一位，需手工维护</td><td><code>nest &gt; 0</code> 推导，不可能忘记置位</td></tr>
+<tr><td>嵌套</td><td>无，只有 0/1</td><td><code>nest</code> 支持任意级，退出时自减</td></tr>
+<tr><td>中断号</td><td><code>hwi:8</code>，上限 255</td><td><code>uint16_t</code>，上限 65535（PLIC 够用）</td></tr>
+<tr><td>取 owner/caller</td><td>需三处判断</td><td><code>sz_cur_id()</code> 一处封装，见下</td></tr>
+</tbody>
+</table>
+</div>
+
+<pre><code>osz_id_t sz_cur_id(void)
+{
+    osz_rt_context_t *c = sz_cur_ctx();
+    if (c-&gt;nest)     return OSZ_ID(OSZ_DOM_ISR, c-&gt;hwi);
+    if (!c-&gt;tid)     return OSZ_ID(OSZ_DOM_SYSTEM, 0);
+    return OSZ_ID(OSZ_DOM_TASK, c-&gt;tid);
+}</code></pre>
+
+<div class="note">
+<b>这个函数是</b> <code>caller</code> <b>字段的唯一来源。</b>槽表里所有 <code>caller</code> 都由它写入，绝不允许各模块自己拼。拼错的后果不是崩溃，而是“泄漏报表指向一个不存在的任务”，比崩溃更难查。
+</div>
+</section>
+
+<!-- ================= 09 ================= -->
+<section id="d9">
+<h2><span class="no">09</span>异常与 trap</h2>
+<p class="lead">trap 是唯一“内核已坏但还要留下证据”的路径。要求很硬：不依赖任何可能已损坏的全局状态，不分配内存，不再触发 trap。</p>
+
+<h3>9.1 帧布局：33 个字，144 B</h3>
+<p>硬件只保存 <code>mepc</code> 与 <code>mcause</code>，全部通用寄存器要由入口代码自己压。压完之后栈顶就是一个 C 结构体，可以直接当参数传。</p>
+
+<pre><code>/* 栈顶（sp 指向这里），低地址在上 */
+  +0    x1/ra     +4    x2/sp(原值)   +8    x3/gp     +12   x4/tp
+  +16   x5/t0     +20   x6/t1        +24   x7/t2     +28   x8/s0
+  +32   x9/s1     +36   x10/a0       +40   x11/a1    +44   x12/a2
+  +48   x13/a3    +52   x14/a4       +56   x15/a5    +60   x16/a6
+  +64   x17/a7    +68   x18/s2       +72   x19/s3    +76   x20/s4
+  +80   x21/s5    +84   x22/s6       +88   x23/s7    +92   x24/s8
+  +96   x25/s9    +100  x26/s10      +104  x27/s11   +108  x28/t3
+  +112  x29/t4    +116  x30/t5       +120  x31/t6    +124  mepc
+  +128  mstatus   +132  mcause       +136  mtval     +140  pad
+                共 35 字 = 140 B，对齐到 144 B</code></pre>
+
+<pre><code>/* kernel/base/trap/src/trap_entry.S（结构，非最终汇编） */
+trap_entry:
+    csrrw sp, mscratch, sp        /* 换到异常栈；原 sp 存入 mscratch */
+    addi  sp, sp, -144
+    sw    x1,   0(sp)
+    ...
+    sw    x31, 120(sp)
+    csrr  t0, mepc      ; sw t0, 124(sp)
+    csrr  t0, mstatus   ; sw t0, 128(sp)
+    csrr  t0, mcause    ; sw t0, 132(sp)
+    csrr  t0, mtval     ; sw t0, 136(sp)
+
+    mv    a0, sp                  /* 帧指针交给 C */
+    call  sz_trap_dispatch
+
+    lw    t0, 124(sp)   ; csrw mepc, t0
+    lw    t0, 128(sp)   ; csrw mstatus, t0
+    ...
+    addi  sp, sp, 144
+    csrrw sp, mscratch, sp        /* 换回任务栈 */
+    mret</code></pre>
+
+<div class="table-wrap tbl-wrap">
+<table>
+<thead><tr><th style="width:22%">用 <code>mscratch</code> 换栈</th><th>理由</th></tr></thead>
+<tbody>
+<tr><td>必须</td><td>任务栈可能已经溢出，继续在它上面压 144 B 会二次 fault，现场彻底丢失</td></tr>
+<tr><td>代价</td><td>两条 <code>csrrw</code>，约 2 个周期</td></tr>
+<tr><td>约束</td><td><code>mscratch</code> 在任务运行时必须始终指向异常栈顶；切换任务时一并更新</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>9.2 异常分类与处理原则</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">mcause</th><th style="width:18%">类型</th><th style="width:18%">处理</th><th>原则</th></tr></thead>
+<tbody>
+<tr><td>中断（最高位为 1）</td><td>外部/定时器/软件</td><td>调 ISR，正常返回</td><td>ISR 内禁止分配堆内存；可分配池槽</td></tr>
+<tr><td>指令非法 / 取指错误</td><td>致命</td><td>存档 + 停机</td><td>不尝试恢复，恢复只会产生更乱的现场</td></tr>
+<tr><td>load/store 访问错误</td><td>多数致命</td><td>存档 + 停机</td><td>若是栈溢出导致，先由守卫判定再定责</td></tr>
+<tr><td>断点 / 环境调用</td><td>可控</td><td>交调试器或 syscall</td><td>允许返回</td></tr>
+<tr><td>其他</td><td>未知</td><td>存档 + 停机</td><td>未知异常一律不返回</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>9.3 死机留痕：五条摘要，不写日志</h3>
+<p>死机时 <code>printf</code> 与文件系统都不可信，唯一能做的是把一个结构体写进固定的 <code>.noinit</code> 段，下次上电读出来。</p>
+
+<pre><code>typedef struct {
+    uint32_t magic;      /* 0x4F535A31 "OSZ1" */
+    uint32_t mcause, mepc, mtval;
+    uint32_t tid, hwi;   /* 出错上下文 */
+    uint32_t ts;
+    uint32_t sp_min;     /* 该栈历史最低 sp */
+} sz_epitaph_t;          /* 28 B，环形 5 条 = 140 B */</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">要求</th><th>实现</th></tr></thead>
+<tbody>
+<tr><td>掉电不丢</td><td>放 <code>.noinit</code>，启动时不清零，只校验 <code>magic</code></td></tr>
+<tr><td>不依赖堆</td><td>静态数组，写入是纯赋值</td></tr>
+<tr><td>可区分“刚发生”</td><td><code>ts</code> 与 <code>osz_tick_ms()</code> 差值</td></tr>
+<tr><td>能定位到栈</td><td><code>sp_min</code> 与守卫位置比较，可判断是否栈溢出</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="redline">
+<b>死机路径禁止调用 <code>osz_*</code> 接口。</b>它们可能加锁、可能写槽表、可能唤醒任务——在已经 fault 的上下文里做这些，等于用可能已损坏的状态去改更多状态。死机路径只能写自己的静态结构。
+</div>
+</section>
+<!-- ================= 10 ================= -->
+<section id="d10">
+<h2><span class="no">10</span>日志：环形记录，只写不改</h2>
+<p class="lead">日志在这里不是“打印”，是“留存”。它必须在中断里能写、在死机前后能读、并且绝不因为写日志而失败。</p>
+
+<h3>10.1 为什么不能靠 printf</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:24%">场景</th><th style="width:22%">printf 能行吗</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>ISR 里记一条</td><td>不能</td><td>串口发送是阻塞的，会拉长中断延迟几十微秒到毫秒</td></tr>
+<tr><td>死机后记一条</td><td>不能</td><td>串口可能未初始化；<code>printf</code> 的格式化本身要用栈和库函数</td></tr>
+<tr><td>高频事件（每 tick）</td><td>不能</td><td>带宽不够，且会把实时性彻底毁掉</td></tr>
+<tr><td>事后回溯“上一条是什么”</td><td>不能</td><td>printf 是流式的，没有存储，断电即失</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>10.2 记录格式：16 B，定长，无指针</h3>
+<pre><code>typedef struct {
+    uint32_t ts;      /* ms，与 alloc_ts 同源 */
+    uint16_t code;    /* 高 4 位子系统 + 低 12 位码，压缩存储 */
+    uint8_t  level;   /* 0=ERR 1=WARN 2=INFO 3=DBG */
+    uint8_t  seq;     /* 环形序号低 8 位，用于检出丢记录 */
+    uint32_t a;       /* 参数 1：通常是句柄 */
+    uint32_t b;       /* 参数 2：通常是返回值或地址 */
+} sz_log_rec_t;       /* 16 B【实】 */
+
+static sz_log_rec_t g_log[OSZ_LOG_DEPTH];   /* 128 条 = 2 KB */
+static uint16_t     g_log_head, g_log_tail;
+static uint8_t      g_log_seq;</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:18%">字段</th><th style="width:14%">省在哪</th><th>代价</th></tr></thead>
+<tbody>
+<tr><td><code>code</code> 16 位</td><td>从完整 32 位错误码压到子系统+码</td><td>丢掉了 <code>[31:24]</code> 保留位（本就没用）</td></tr>
+<tr><td>无字符串</td><td>不存文件名、不存格式化文本</td><td>需离线查表翻译，换来每条约省 20 B</td></tr>
+<tr><td>无指针</td><td>全部是值</td><td>不能直接跳转到对象，需通过句柄再查</td></tr>
+<tr><td><code>seq</code> 8 位</td><td>不存全局 32 位序号</td><td>连续丢 256 条才会失去检测能力</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>10.3 写入：关中断 + 单次 16 B 赋值</h3>
+<pre><code>void sz_log_push(uint8_t level, uint16_t code, uint32_t a, uint32_t b)
+{
+    if (level &gt; OSZ_LOG_LEVEL_CUR) return;    /* 编译期定的级别，运行期不变 */
+
+    uint32_t flags;
+    OSZ_INT_LOCK(flags);                       /* 多上下文写同一条环 */
+
+    sz_log_rec_t *r = &amp;g_log[g_log_head];
+    r-&gt;ts    = osz_tick_ms();
+    r-&gt;code  = code;
+    r-&gt;level = level;
+    r-&gt;seq   = ++g_log_seq;
+    r-&gt;a     = a;
+    r-&gt;b     = b;
+    /* 深度取 2 的幂，取模变位与 */
+    g_log_head = (g_log_head + 1) &amp; (OSZ_LOG_DEPTH - 1);
+
+    if (g_log_head == g_log_tail)
+        g_log_tail = (g_log_tail + 1) &amp; (OSZ_LOG_DEPTH - 1);  /* 丢最老 */
+
+    OSZ_INT_UNLOCK(flags);
+}</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">设计点</th><th>理由</th></tr></thead>
+<tbody>
+<tr><td>深度必须是 2 的幂</td><td>取模变位与，省一条除法指令；128 条够回溯一次故障前的过程</td></tr>
+<tr><td>满即覆盖最老</td><td>嵌入式没有“写满报错”的余地；覆盖语义保证“最近的 128 条”永远可读</td></tr>
+<tr><td>整条一次写</td><td>被 ISR 打断也不会出现半条记录；<code>seq</code> 再兜一层检测</td></tr>
+<tr><td>关中断而非关调度</td><td>ISR 也会写日志，关调度挡不住它</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="warn">
+<b>别在 <code>OSZ_INT_LOCK</code> 里做时间换算。</b><code>osz_tick_ms()</code> 已放进临界区，它自身只读一个 <code>volatile</code> 变量、做一次乘加。如果再套一层循环或调用别的函数，关中断时间会从 ~20 周期涨到几百，直接影响中断延迟。
+</div>
+
+<h3>10.4 回读：按 <code>seq</code> 判丢，按 <code>ts</code> 排序</h3>
+<p>环形缓冲的读侧有一个天然陷阱：头尾相同时，可能是空，也可能是“刚好写满一圈”。用 <code>seq</code> 单调递增可以区分——连续两条记录 <code>seq</code> 不连续，说明中间被覆盖了 <code>(cur - prev - 1) mod 256</code> 条，这正是诊断“日志把关键信息冲掉”的依据。</p>
+
+<pre><code>/* shell：os_log -n 32 */
+for (i = tail; i != head; i = (i + 1) &amp; MASK) {
+    sz_log_rec_t *r = &amp;g_log[i];
+    if (r-&gt;seq != expect)
+        print("[gap %u]", (uint8_t)(r-&gt;seq - expect));
+    print("%8u %s ss=%u code=%u a=%08x b=%08x",
+          r-&gt;ts, lvl_name[r-&gt;level], r-&gt;code &gt;&gt; 12,
+          r-&gt;code &amp; 0xFFF, r-&gt;a, r-&gt;b);
+    expect = r-&gt;seq + 1;
+}</code></pre>
+</section>
+
+<!-- ================= 11 ================= -->
+<section id="d11">
+<h2><span class="no">11</span>裁剪</h2>
+<p class="lead">裁剪不是“删代码”，是“让被裁掉的东西在句柄表里留一个空洞”。做错这一点，跨版本保存的句柄就会指错对象。</p>
+
+<h3>11.1 三档裁剪与影响面</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:16%">档</th><th style="width:24%">关掉什么</th><th style="width:16%">省多少</th><th>必须同步做什么</th></tr></thead>
+<tbody>
+<tr><td>minimal</td><td>shell / 日志 / DFX / slab 槽表</td><td>~3.5 KB + 1.5 KB flash</td><td>池表保留编号，<code>slot_cnt = 0</code></td></tr>
+<tr><td>typical</td><td>slab 槽表（release）</td><td>~1.8 KB</td><td>同上，slab 池正常保留</td></tr>
+<tr><td>full</td><td>不裁</td><td>—</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>11.2 池表的空洞规则</h3>
+<pre><code>/* 裁剪时不是把数组变短，是把该项标成不可用 */
+static sz_pool_t g_pools[16] = {
+    [0]  = { .id = 0,  .slot_cnt = 48, ... },   /* obj      */
+    [1]  = { .id = 1,  .slot_cnt = 4,  ... },   /* task_1k  */
+    ...
+#if OSZ_CFG_SEM
+    [5]  = { .id = 5,  .slot_cnt = 10, ... },   /* sem      */
+#else
+    [5]  = { .id = 5,  .slot_cnt = 0  },        /* 编号占位，不可用 */
+#endif
+    ...
+};</code></pre>
+
+<div class="redline">
+<b>被裁掉的池必须留 <code>slot_cnt = 0</code> 的占位项，不能整体删掉。</b>删掉后数组下标整体前移，<code>g_pools[5]</code> 就变成了 <code>evt</code> 池——所有 pool 号为 5 的句柄会静默指向错误对象。<code>sz_obj_create</code> 的第一道检查 <code>if (!p-&gt;slot_cnt)</code> 正是为此准备的。
+</div>
+
+<h3>11.3 接口层：裁剪不改变 API，只改变返回</h3>
+<pre><code>#if OSZ_CFG_EVENT
+uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner) { /* 实际实现 */ }
+#else
+uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
+{   (void)out; (void)owner;
+    return OSZ_E(OSZ_SS_EVENT, OSZ_ERR_NOSYS); }  /* 弱符号 */
+#endif</code></pre>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">做法</th><th style="width:24%">链接期</th><th>调用方体验</th></tr></thead>
+<tbody>
+<tr><td>整个头文件不提供声明</td><td>编译报错</td><td>可移植代码要为每个裁剪组合写 <code>#ifdef</code>，不可接受</td></tr>
+<tr><td>提供弱符号桩（本设计）</td><td>链接通过</td><td>代码不变，运行期拿到 <code>NOSYS</code>，可上报可忽略</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<b>为什么选“运行期返回 NOSYS”而不是“链接期报错”。</b>同一份应用代码要在 minimal 与 full 两种构建下都能编译通过——否则客户现场换固件就要改源码。把裁剪差异推到运行期，代价只是一次函数调用和一条错误码。
+</div>
+</section>
+<!-- ================= 12 ================= -->
+<section id="d12">
+<h2><span class="no">12</span>关键时序</h2>
+<p class="lead">前面各章讲的是“每一步做什么”，这一章讲“谁先谁后”。顺序错的地方，通常不会立刻报错，而是在几万次运行后以另一种形态出现。</p>
+
+<h3>12.1 启动顺序：八步，内存在第 3 步才可用</h3>
+<div class="svgbox">
+<svg viewBox="0 0 900 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="启动顺序">
+  <defs>
+    <marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
+      <path d="M0,0 L7,3.2 L0,6.4 z" fill="#145c9e"/>
+    </marker>
+  </defs>
+
+  <line x1="72" y1="34" x2="72" y2="500" stroke="#c8d1dc" stroke-width="2"/>
+
+  <circle cx="72" cy="46" r="9" fill="#145c9e"/>
+  <rect x="100" y="28" width="470" height="38" rx="6" fill="#e8f0f9" stroke="#145c9e"/>
+  <text x="114" y="45" font-size="11.5" fill="#123c63" font-weight="700">1　复位入口：设 sp 到异常栈，清 .bss</text>
+  <text x="114" y="59" font-size="9.5" fill="#5c6675">.noinit 段不清，留给墓志铭</text>
+  <text x="596" y="52" font-size="10" fill="#c0392b">不可分配</text>
+
+  <circle cx="72" cy="108" r="9" fill="#145c9e"/>
+  <rect x="100" y="90" width="470" height="38" rx="6" fill="#ffffff" stroke="#8d97a6"/>
+  <text x="114" y="107" font-size="11.5" fill="#24313f" font-weight="700">2　读四区段边界符号</text>
+  <text x="114" y="121" font-size="9.5" fill="#5c6675">__osz_kobj_start / __osz_aheap_end</text>
+  <text x="596" y="114" font-size="10" fill="#c0392b">不可分配</text>
+
+  <circle cx="72" cy="170" r="9" fill="#1d7a54"/>
+  <rect x="100" y="152" width="470" height="38" rx="6" fill="#eef7f2" stroke="#1d7a54"/>
+  <text x="114" y="169" font-size="11.5" fill="#14543a" font-weight="700">3　建池：描述符 + 位图 + 槽表，全置 FREE</text>
+  <text x="114" y="183" font-size="9.5" fill="#5c6675">位图第 255 位永久置 1（哨兵）</text>
+  <text x="596" y="176" font-size="10" fill="#c0392b">仍不可分配</text>
+
+  <circle cx="72" cy="232" r="9" fill="#1d7a54"/>
+  <rect x="100" y="214" width="470" height="38" rx="6" fill="#eef7f2" stroke="#1d7a54"/>
+  <text x="114" y="231" font-size="11.5" fill="#14543a" font-weight="700">4　四区填毒值 0xA5，守卫落位</text>
+  <text x="114" y="245" font-size="9.5" fill="#5c6675">此后水线与 canary 才有意义</text>
+  <text x="596" y="238" font-size="10" fill="#a05a00">可分配槽</text>
+
+  <circle cx="72" cy="294" r="9" fill="#1d7a54"/>
+  <rect x="100" y="276" width="470" height="38" rx="6" fill="#ffffff" stroke="#8d97a6"/>
+  <text x="114" y="293" font-size="11.5" fill="#24313f" font-weight="700">5　建 idle 任务（task_1k 一个槽）</text>
+  <text x="114" y="307" font-size="9.5" fill="#5c6675">owner = caller = SYSTEM；这是第一次真实分配</text>
+  <text x="596" y="300" font-size="10" fill="#1d7a54">可分配</text>
+
+  <circle cx="72" cy="356" r="9" fill="#1d7a54"/>
+  <rect x="100" y="338" width="470" height="38" rx="6" fill="#ffffff" stroke="#8d97a6"/>
+  <text x="114" y="355" font-size="11.5" fill="#24313f" font-weight="700">6　建系统对象：日志信号量、tick 定时器</text>
+  <text x="114" y="369" font-size="9.5" fill="#5c6675">在任何应用任务之前，保证 DFX 先可用</text>
+  <text x="596" y="362" font-size="10" fill="#1d7a54">可分配</text>
+
+  <circle cx="72" cy="418" r="9" fill="#a05a00"/>
+  <rect x="100" y="400" width="470" height="38" rx="6" fill="#fdf6e8" stroke="#a05a00"/>
+  <text x="114" y="417" font-size="11.5" fill="#7a4400" font-weight="700">7　初始化 tick 源，开中断</text>
+  <text x="114" y="431" font-size="9.5" fill="#5c6675">此后 ISR 可参与分配，临界区约定生效</text>
+  <text x="596" y="424" font-size="10" fill="#1d7a54">可分配（含 ISR）</text>
+
+  <circle cx="72" cy="480" r="9" fill="#145c9e"/>
+  <rect x="100" y="462" width="470" height="38" rx="6" fill="#e8f0f9" stroke="#145c9e"/>
+  <text x="114" y="479" font-size="11.5" fill="#123c63" font-weight="700">8　首次调度：进 idle，启动应用任务</text>
+  <text x="114" y="493" font-size="9.5" fill="#5c6675">此后不再有“不可分配”的窗口</text>
+
+  <text x="596" y="480" font-size="10" fill="#1d7a54">正常运行</text>
+</svg>
+<figcaption>图 4　启动顺序。“什么时候内存可用”被明确切在第 4 步之后——第 1~3 步的任何分配都必须失败，这是启动期 bug 最常见的形式。</figcaption>
+</div>
+
+<div class="note">
+<b>为什么第 4 步（填毒）必须在第 5 步（建任务）之前。</b>建任务时要写栈，如果栈区还是上电的随机值，第一次水线扫描会把“历史遗留的垃圾”当成已用深度，得出“栈已用 90%”的假结论。先填毒，第一次测量才是真的。
+</div>
+
+<h3>12.2 三个高频时序的步骤对照</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:6%">步</th><th style="width:30%">创建信号量</th><th style="width:30%">销毁任务</th><th>异常进入</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>校验参数（cnt 范围、owner 非 0）</td><td>句柄三道校验（§4.9）</td><td><code>csrrw sp, mscratch</code> 换异常栈</td></tr>
+<tr><td>2</td><td><code>OSZ_INT_LOCK</code></td><td>判是否自删（是则打标记后 yield）</td><td>压 35 个字（144 B）</td></tr>
+<tr><td>3</td><td>位图取槽 → 校验槽状态</td><td><code>OSZ_INT_LOCK</code>；gen++、state→QUAR</td><td>读 <code>mcause</code> 分类</td></tr>
+<tr><td>4</td><td>写槽表五要素 + <code>used/hwm</code></td><td>摘全局链表、<code>used--</code></td><td>中断 → 调 ISR；异常 → 存档</td></tr>
+<tr><td>5</td><td>布守卫、<code>OSZ_INT_UNLOCK</code></td><td><code>OSZ_INT_UNLOCK</code></td><td>写墓志铭（仅致命）</td></tr>
+<tr><td>6</td><td>写 <code>*out</code>，返回 0</td><td>推入隔离区</td><td>致命则停机；可控则 <code>mret</code></td></tr>
+<tr><td>7</td><td>—</td><td>若自删，由切换钩子完成 2~6</td><td>恢复 33 字、换回栈、<code>mret</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="redline">
+<b>三条路径的共同点：任何一步失败都不得回滚“已写了一半的槽表”。</b>写槽表是最后一步且是单次 32 位写（<code>gen_st</code>），它之前的所有检查都在锁外完成。这是把“原子性”压缩到一个字上的做法，比加事务日志便宜得多。
+</div>
+</section>
+
+<!-- ================= 13 ================= -->
+<section id="d13">
+<h2><span class="no">13</span>接口清单</h2>
+<p class="lead">对外接口按用途分五组。清单里标 ★ 的是本期必须实现，其余可以后续补——但签名要先定，避免二次改 ABI。</p>
+
+<h3>13.1 对象与句柄</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:38%">签名</th><th style="width:10%">本期</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>uint32_t osz_obj_create(uint8_t pool, osz_id_t owner, osz_hdl_t *out)</code></td><td>★</td><td>通用对象创建，type 由 pool 决定</td></tr>
+<tr><td><code>uint32_t osz_obj_destroy(osz_hdl_t h)</code></td><td>★</td><td>等价 <code>sz_obj_destroy</code> 对外版</td></tr>
+<tr><td><code>uint32_t osz_obj_ref(osz_hdl_t h, void **mem, uint8_t *type)</code></td><td>★</td><td>校验并取载荷指针；内部用 <code>sz_hdl_check</code></td></tr>
+<tr><td><code>int osz_obj_alive(osz_hdl_t h)</code></td><td>★</td><td>只判有效性，不取指针；供调试器/断言用</td></tr>
+<tr><td><code>uint32_t osz_obj_foreach(osz_ot_t type, int (*cb)(osz_hdl_t, void*), void *arg)</code></td><td></td><td>遍历某类型全部存活对象</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>13.2 任务与栈</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:38%">签名</th><th style="width:10%">本期</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>uint32_t osz_task_create(osz_hdl_t *out, void (*fn)(void*), void *arg, uint8_t prio, uint32_t stk_bytes)</code></td><td>★</td><td><code>stk_bytes</code> 由系统向上取档，可触发降用</td></tr>
+<tr><td><code>uint32_t osz_task_delete(osz_hdl_t h)</code></td><td>★</td><td>自删走延迟路径（§6.2）</td></tr>
+<tr><td><code>uint32_t osz_task_stack_free(osz_hdl_t h)</code></td><td>★</td><td>水线扫描，返回剩余字节</td></tr>
+<tr><td><code>uint32_t osz_task_stack_reset(osz_hdl_t h)</code></td><td></td><td>重新填毒，用于重复测量</td></tr>
+<tr><td><code>void osz_task_delay(uint32_t ms)</code></td><td>★</td><td>—</td></tr>
+<tr><td><code>uint32_t osz_task_yield(void)</code></td><td>★</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>13.3 内存</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:38%">签名</th><th style="width:10%">本期</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>void *osz_mem_alloc(uint32_t bytes)</code></td><td>★</td><td>先 slab 后 heap；返回值可直接写，但释放需原样传回</td></tr>
+<tr><td><code>uint32_t osz_mem_free(void *p)</code></td><td>★</td><td>按块头判定走 slab 还是 heap</td></tr>
+<tr><td><code>void *osz_heap_alloc(uint32_t bytes)</code></td><td>★</td><td>强制 heap，供明确需要变长的场景</td></tr>
+<tr><td><code>uint32_t osz_heap_free(void *p)</code></td><td>★</td><td>—</td></tr>
+<tr><td><code>void osz_mem_stats(osz_mem_stats_t *out)</code></td><td>★</td><td>每池 used/hwm/demote_cnt + heap 总量</td></tr>
+<tr><td><code>uint32_t osz_mem_leak_scan(void)</code></td><td>★</td><td>返回行数，结果留在 <code>g_leak</code></td></tr>
+<tr><td><code>uint32_t osz_mem_leak_dump(char *buf, uint32_t len)</code></td><td></td><td>格式化成文本，供 shell 直接用</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>13.4 DFX 与日志</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:38%">签名</th><th style="width:10%">本期</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>const osz_err_slot_t *osz_err_get(int idx)</code></td><td>★</td><td><code>idx = -1</code> 取当前上下文</td></tr>
+<tr><td><code>void osz_log(uint8_t level, uint16_t code, uint32_t a, uint32_t b)</code></td><td>★</td><td>等价 <code>sz_log_push</code></td></tr>
+<tr><td><code>uint32_t osz_log_read(sz_log_rec_t *out, uint32_t max)</code></td><td>★</td><td>按时间顺序导出</td></tr>
+<tr><td><code>const sz_epitaph_t *osz_epitaph_get(uint8_t i)</code></td><td>★</td><td>上电后读死机记录</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>13.5 shell 命令（调试构建）</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:22%">命令</th><th style="width:26%">输出</th><th>依赖</th></tr></thead>
+<tbody>
+<tr><td><code>os_mem</code></td><td>每池 used/hwm/demote，heap 总量与碎片</td><td><code>osz_mem_stats</code></td></tr>
+<tr><td><code>os_mem --leak</code></td><td>§5.11 的三张排序表</td><td><code>osz_mem_leak_scan</code></td></tr>
+<tr><td><code>os_mem --slot &lt;pool&gt; &lt;slot&gt;</code></td><td>单槽全字段（含 site）</td><td>debug 槽表</td></tr>
+<tr><td><code>os_stk</code></td><td>每任务水线与余量百分比</td><td><code>osz_task_stack_free</code></td></tr>
+<tr><td><code>os_err</code></td><td>18 个错误槽的最后一次</td><td><code>osz_err_get</code></td></tr>
+<tr><td><code>os_log</code></td><td>环形日志最近 N 条</td><td><code>osz_log_read</code></td></tr>
+<tr><td><code>os_epitaph</code></td><td>5 条死机摘要</td><td><code>osz_epitaph_get</code></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<!-- ================= 14 ================= -->
+<section id="d14">
+<h2><span class="no">14</span>验证点与实施顺序</h2>
+<p class="lead">设计写完不算完，得能回答“我怎么知道它对了”。下面每条都写成一个可执行的检查，不接受“目测正常”。</p>
+
+<h3>14.1 验证点：12 条，分布在 P0~P5</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:8%">态</th><th style="width:30%">验证点</th><th style="width:28%">方法</th><th>判据</th></tr></thead>
+<tbody>
+<tr><td>P0</td><td>结构体尺寸与偏移</td><td><code>BUILD_BUG_ON</code> + <code>nm --size-sort</code></td><td><code>sz_slot_t</code> 12/16、<code>sz_pool_t</code> 16、<code>offsetof(obj)==0</code></td></tr>
+<tr><td>P0</td><td>句柄编解码互逆</td><td>主机侧单测遍历 16×255×样本 gen</td><td><code>OSZ_H_MAKE</code> 后再解，三域全等</td></tr>
+<tr><td>P1</td><td>位图取槽不越界</td><td>把某池填满 255 槽，再取一次</td><td>返回 -1；<code>g_pools[p].used == slot_cnt</code></td></tr>
+<tr><td>P1</td><td>哨兵位有效</td><td>构造全空池，反复取到最后一个</td><td>永不返回 255</td></tr>
+<tr><td>P1</td><td>降用边界</td><td>占满 1K/2K，再申请 1K</td><td>落 4K；<code>task_1k.demote_cnt == 1</code>；若 4K 也满则返回 NOMEM</td></tr>
+<tr><td>P2</td><td>UAF 必被捕获</td><td>释放后立刻用旧句柄调 <code>osz_obj_ref</code></td><td>返回 <code>ERR_DEAD</code>（debug 与 release 都要过）</td></tr>
+<tr><td>P2</td><td>ABA 必被捕获</td><td>释放 → 同槽重新分配 → 用最旧句柄访问</td><td>返回 <code>ERR_DEAD</code>（gen 不符）</td></tr>
+<tr><td>P2</td><td>隔离区到期才回收</td><td>debug 构建下销毁 1 个再分配 8 次</td><td>前 7 次该槽仍不可用，第 8 次后可用</td></tr>
+<tr><td>P3</td><td>栈溢出必被检出</td><td>任务内递归 2000 层，再调 <code>os_stk</code></td><td>守卫被改；<code>stack_free == 0</code></td></tr>
+<tr><td>P3</td><td>水线单调不降</td><td>连续 100 次采样同一任务</td><td>返回值单调不增（剩余只会变少）</td></tr>
+<tr><td>P4</td><td>堆合并正确</td><td>分配 A/B/C，释放 B，释放 A</td><td>释放 A 后总空闲块数回到 1（A+B 已合并）</td></tr>
+<tr><td>P5</td><td>死机留痕可读</td><td>故意触发非法指令，复位后读墓志铭</td><td><code>magic</code> 匹配、<code>mcause</code> 正确、<code>mepc</code> 落在预期函数内</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:30%">最难的三条</th><th>为什么难</th><th>怎么保证真的验了</th></tr></thead>
+<tbody>
+<tr><td>UAF 必被捕获</td><td>release 下没有隔离区，槽立刻可复用</td><td>用“释放后立即访问”而不是“延迟访问”；靠 gen 而非 state 判定</td></tr>
+<tr><td>降用边界</td><td>三档联动，容易只测到一档</td><td>写参数化用例：占 m 个 1K + n 个 2K 的 9 种组合</td></tr>
+<tr><td>堆合并</td><td>需要构造相邻空闲块</td><td>顺序分配再逆序释放，强制产生相邻空闲</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>14.2 实施顺序：P0 不通过不进 P1</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:8%">阶段</th><th style="width:24%">范围</th><th style="width:18%">产出</th><th>门禁（不进下一阶段的条件）</th></tr></thead>
+<tbody>
+<tr><td>P0</td><td>头文件、宏、结构体、段定义、启动骨架</td><td>可编译、<code>sizeof</code> 断言全绿</td><td>14.1 前两条必须过</td></tr>
+<tr><td>P1</td><td>池、位图、<code>sz_obj_create/destroy</code></td><td>能建删对象，句柄可用</td><td>位图与降用相关 3 条必须过</td></tr>
+<tr><td>P2</td><td>槽表全字段、生命周期、隔离区</td><td>UAF/ABA 可检出</td><td>UAF、ABA、隔离区 3 条必须过</td></tr>
+<tr><td>P3</td><td>任务与栈：档位池、守卫、水线</td><td>任务可跑，水线可读</td><td>栈溢出、水线 2 条必须过</td></tr>
+<tr><td>P4</td><td>slab + heap + 泄漏扫描</td><td><code>os_mem --leak</code> 可用</td><td>堆合并必须过</td></tr>
+<tr><td>P5</td><td>trap、墓志铭、错误槽</td><td>故障可留痕</td><td>死机留痕必须过</td></tr>
+<tr><td>P6</td><td>shell 命令、DFX 联调、文档回填</td><td>可交付</td><td>全部 12 条通过</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note">
+<b>P2 排在 P3 之前，是有意的。</b>任务的栈也在槽里，如果槽表的 gen 机制没验透就去做任务，栈溢出与“句柄失效”这两类现象会混在一起，谁都说不清是哪个错了。先把身份机制钉死，再往里装栈。
+</div>
+
+<h3>14.3 仍未闭环的项</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">项</th><th style="width:16%">影响</th><th style="width:14%">阻塞谁</th><th>怎么定</th></tr></thead>
+<tbody>
+<tr><td>应用 slab 四档配额比例</td><td>碎片率与命中率</td><td>P4</td><td>按典型应用的消息尺寸直方图实测后定，初值 3:5:4:3 仅占位</td></tr>
+<tr><td>中断栈 2 KB / 异常栈 1 KB</td><td>深 ISR 链可能溢</td><td>P3</td><td>用 <code>-fstack-usage</code> 扫全部 ISR，取最深链 ×2 级 ×1.3</td></tr>
+<tr><td>位图 416 B 是否接受</td><td>静态开销 +0.4 KB</td><td>P0</td><td>若 minimal 档吃紧，可退化为每池 <code>next_hint</code> 线性扫描（+105 B，牺牲最坏 O(n)）</td></tr>
+<tr><td>多 hart：<code>g_pools</code> 是否需分段锁</td><td>并发正确性</td><td>本期外</td><td>本期单 hart；结构体已留 <code>OSZ_SPIN_LOCK</code> 位置</td></tr>
+<tr><td>PMP 分区（非可信应用域）</td><td>安全边界</td><td>本期外</td><td>明确排在本期之后，不在本文承诺范围</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="warn">
+<b>只有第一条会影响编码结构。</b>其余四条都是“实测后填数”或“明确不做”，P0 可以直接开工。如果配额比例后来要改，改的是初始化表里的一个数组，不动任何算法。
+</div>
+
+<hr class="sep">
+<p class="foot">OSZ 内核详细设计说明 · v1.1-draft · 对应架构 v0.8 · 2026-11-30</p>
+</section>
+
+</div>
+</body>
+</html>
