@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>OSZ 数据结构模块 · 详细设计 v2.0</title>
+<title>OSZ 数据结构模块 · 详细设计 v2.0.1</title>
 <style>
 :root{
   --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
@@ -90,7 +90,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ 数据结构模块 · 详细设计</h1>
 <p class="sub">L1 容器底座：内嵌节点、差值定时、静态 FIFO</p>
 <div class="meta">
-<span>版本：v2.0-draft</span><span>模块：kernel/base/struct</span>
+<span>版本：v2.0.1-draft</span><span>模块：kernel/base/struct</span>
 <span>唯一上游：架构 v0.9 §5.3 / §11.3 / ADR-L</span>
 <span>全局索引：v1.2</span><span>日期：2026-11-30</span>
 </div></div></header>
@@ -314,17 +314,33 @@ BUILD_BUG_ON(sizeof(osz_fifo_t) != 16);</code></pre>
 <section id="m7">
 <h2><span class="no">07</span>算法与流程设计</h2>
 <h3>7.1 相对位置插入</h3>
-<div class="svgbox"><svg viewBox="0 0 900 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="相对位置插入流程">
-<defs><marker id="sa" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#8d97a6"/></marker></defs>
-<rect x="30" y="34" width="180" height="58" rx="8" fill="#e8f0f9" stroke="#145c9e"/><text x="120" y="58" font-size="11" text-anchor="middle" fill="#123c63" font-weight="700">校验 pos 与 node</text><text x="120" y="77" font-size="9.5" text-anchor="middle" fill="#5c6675">node 自环；pos 邻接有效</text>
-<line x1="210" y1="63" x2="264" y2="63" stroke="#8d97a6" marker-end="url(#sa)"/>
-<rect x="266" y="24" width="240" height="78" rx="8" fill="#f6f8fa" stroke="#8d97a6"/><text x="386" y="47" font-size="11" text-anchor="middle" fill="#24313f" font-weight="700">insert_before(pos,node)</text><text x="386" y="67" font-size="10" text-anchor="middle" fill="#3a4454">node.prev = pos.prev</text><text x="386" y="84" font-size="10" text-anchor="middle" fill="#3a4454">node.next = pos；接回两侧</text>
-<rect x="266" y="136" width="240" height="78" rx="8" fill="#f6f8fa" stroke="#8d97a6"/><text x="386" y="159" font-size="11" text-anchor="middle" fill="#24313f" font-weight="700">insert_after(pos,node)</text><text x="386" y="179" font-size="10" text-anchor="middle" fill="#3a4454">node.next = pos.next</text><text x="386" y="196" font-size="10" text-anchor="middle" fill="#3a4454">node.prev = pos；接回两侧</text>
-<line x1="120" y1="92" x2="120" y2="175" x2="260" y2="175" stroke="#8d97a6" marker-end="url(#sa)"/>
-<line x1="506" y1="63" x2="566" y2="63" stroke="#8d97a6" marker-end="url(#sa)"/><line x1="506" y1="175" x2="566" y2="175" stroke="#8d97a6" marker-end="url(#sa)"/>
-<rect x="568" y="64" width="270" height="100" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="703" y="92" font-size="11" text-anchor="middle" fill="#14543a" font-weight="700">统一出口不变量</text><text x="703" y="116" font-size="10" text-anchor="middle" fill="#3a4454">node.next.prev == node</text><text x="703" y="136" font-size="10" text-anchor="middle" fill="#3a4454">node.prev.next == node</text><text x="703" y="153" font-size="9.5" text-anchor="middle" fill="#7a8494">四次指针写，无遍历、无分配</text>
-<text x="32" y="274" font-size="10.5" fill="#7a8494">pos=head 时：before 为尾插，after 为头插；函数本身不知道也不推断调度策略。</text>
-</svg><figcaption>图 1　两种插入共享同一不变量，差异只在相对位置。</figcaption></div>
+<div class="svgbox"><svg viewBox="0 0 900 390" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="相对位置插入流程">
+<defs><marker id="sa" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#6b7788"/></marker></defs>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="300" y="20" width="300" height="62" rx="10" fill="#e8f0f9" stroke="#145c9e" stroke-width="1.5"/>
+<text x="450" y="46" font-size="16" text-anchor="middle" fill="#123c63" font-weight="700">入口校验</text>
+<text x="450" y="68" font-size="13" text-anchor="middle" fill="#4c5b6c">node 自环，pos 邻接有效</text>
+<path d="M450,82 L450,108 L235,108 L235,132" fill="none" stroke="#6b7788" stroke-width="1.6" marker-end="url(#sa)"/>
+<path d="M450,108 L665,108 L665,132" fill="none" stroke="#6b7788" stroke-width="1.6" marker-end="url(#sa)"/>
+
+<rect x="65" y="134" width="340" height="112" rx="10" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/>
+<text x="235" y="163" font-size="16" text-anchor="middle" fill="#173d61" font-weight="700">insert_before(pos, node)</text>
+<text x="235" y="190" font-size="14" text-anchor="middle" fill="#344456">node.prev = pos.prev</text>
+<text x="235" y="214" font-size="14" text-anchor="middle" fill="#344456">node.next = pos，接回两侧</text>
+<text x="235" y="236" font-size="12.5" text-anchor="middle" fill="#667487">pos == head：尾插，形成 FIFO</text>
+
+<rect x="495" y="134" width="340" height="112" rx="10" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/>
+<text x="665" y="163" font-size="16" text-anchor="middle" fill="#173d61" font-weight="700">insert_after(pos, node)</text>
+<text x="665" y="190" font-size="14" text-anchor="middle" fill="#344456">node.next = pos.next</text>
+<text x="665" y="214" font-size="14" text-anchor="middle" fill="#344456">node.prev = pos，接回两侧</text>
+<text x="665" y="236" font-size="12.5" text-anchor="middle" fill="#667487">pos == head：头插，形成 LIFO</text>
+
+<path d="M235,246 L235,280 L420,280 L420,302" fill="none" stroke="#6b7788" stroke-width="1.6" marker-end="url(#sa)"/>
+<path d="M665,246 L665,280 L480,280 L480,302" fill="none" stroke="#6b7788" stroke-width="1.6" marker-end="url(#sa)"/>
+<rect x="210" y="304" width="480" height="66" rx="10" fill="#eef7f2" stroke="#1d7a54" stroke-width="1.5"/>
+<text x="450" y="330" font-size="15" text-anchor="middle" fill="#14543a" font-weight="700">出口：node.next.prev == node.prev.next == node</text>
+<text x="450" y="354" font-size="13" text-anchor="middle" fill="#46685a">固定四次指针写；无遍历、无内存分配</text>
+</g></svg><figcaption>图 1　共同入口与出口，两条插入路径左右对称；队列策略只在调用点选择。</figcaption></div>
 
 <h3>7.2 差值插入：保持绝对到期时刻</h3>
 <pre><code>remaining = delay
@@ -360,20 +376,51 @@ if pos != head:
 <div class="redline"><b>tick 与回调必须分离，到期清空与时间推进必须成对。</b><code>osz_sortlink_tick</code> 只推进时间；消费者在有明确执行上下文的阶段连续调用 <code>pop_expired</code>，直到队首非零或表空，然后才允许下一次 tick/insert。容器不得在中断里隐式调用任意函数指针，也不得带着未弹出的零 delta 队首继续推进时间。</div>
 
 <h3>7.4 FIFO 写入判定</h3>
-<div class="svgbox"><svg viewBox="0 0 900 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="FIFO写入判定">
-<defs><marker id="sb" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#8d97a6"/></marker></defs>
-<rect x="330" y="20" width="240" height="50" rx="8" fill="#e8f0f9" stroke="#145c9e"/><text x="450" y="42" font-size="11" text-anchor="middle" fill="#123c63" font-weight="700">space = size - count</text><text x="450" y="59" font-size="9.5" text-anchor="middle" fill="#5c6675">len==0 已在入口直接成功</text>
-<line x1="450" y1="70" x2="450" y2="96" stroke="#8d97a6" marker-end="url(#sb)"/>
-<polygon points="450,98 560,132 450,166 340,132" fill="#fff" stroke="#145c9e"/><text x="450" y="137" font-size="11" text-anchor="middle">len &lt;= space ?</text>
-<line x1="450" y1="166" x2="450" y2="198" stroke="#1d7a54" marker-end="url(#sb)"/><text x="466" y="187" font-size="10" fill="#1d7a54">是</text>
-<rect x="310" y="200" width="280" height="60" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="450" y="225" font-size="11" text-anchor="middle" fill="#14543a">顺序写入 len 字节，count += len</text><text x="450" y="245" font-size="9.5" text-anchor="middle" fill="#7a8494">written=len，不覆盖旧数据</text>
-<line x1="560" y1="132" x2="650" y2="132" stroke="#a05a00" marker-end="url(#sb)"/><text x="606" y="121" font-size="10" text-anchor="middle" fill="#a05a00">否</text>
-<polygon points="735,98 820,132 735,166 650,132" fill="#fff" stroke="#a05a00"/><text x="735" y="137" font-size="11" text-anchor="middle">OVER ?</text>
-<line x1="735" y1="166" x2="735" y2="198" stroke="#a05a00" marker-end="url(#sb)"/>
-<rect x="625" y="200" width="220" height="78" rx="8" fill="#fdf3e4" stroke="#a05a00"/><text x="735" y="224" font-size="11" text-anchor="middle" fill="#7a4400" font-weight="700">逐字节写入并覆盖最老</text><text x="735" y="245" font-size="9.5" text-anchor="middle" fill="#5c4a2e">count==size 时 head=tail</text><text x="735" y="263" font-size="9.5" text-anchor="middle" fill="#5c4a2e">written=len，只保留最后 size 字节</text>
-<line x1="820" y1="132" x2="870" y2="132" stroke="#c0392b"/><text x="866" y="156" font-size="10" fill="#c0392b" text-anchor="end">STOP：written=0，返回 FULL</text>
-<text x="40" y="326" font-size="10.5" fill="#7a8494">STOP 的失败发生在第一个字节写入之前；OVER 的成功表示输入被消费，不表示所有输入都仍留在缓冲里。</text>
-</svg><figcaption>图 2　STOP 保证整次写入原子性；OVER 保证最新字节优先。</figcaption></div>
+<div class="svgbox"><svg viewBox="0 0 900 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="FIFO写入判定">
+<defs>
+<marker id="sb-gray" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#6b7788"/></marker>
+<marker id="sb-green" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#1d7a54"/></marker>
+<marker id="sb-amber" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#a05a00"/></marker>
+<marker id="sb-red" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#c0392b"/></marker>
+</defs>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="305" y="18" width="290" height="60" rx="10" fill="#e8f0f9" stroke="#145c9e" stroke-width="1.5"/>
+<text x="450" y="44" font-size="16" text-anchor="middle" fill="#123c63" font-weight="700">计算 space = size - count</text>
+<text x="450" y="66" font-size="12.5" text-anchor="middle" fill="#5c6675">len == 0 已在入口直接成功</text>
+<line x1="450" y1="78" x2="450" y2="102" stroke="#6b7788" stroke-width="1.6" marker-end="url(#sb-gray)"/>
+<polygon points="450,104 570,148 450,192 330,148" fill="#fff" stroke="#145c9e" stroke-width="1.5"/>
+<text x="450" y="154" font-size="16" text-anchor="middle" fill="#24313f">len ≤ space ?</text>
+
+<path d="M330,148 L165,148 L165,332" fill="none" stroke="#1d7a54" stroke-width="1.7" marker-end="url(#sb-green)"/>
+<text x="238" y="137" font-size="13" text-anchor="middle" fill="#1d7a54" font-weight="700">是，直接写</text>
+<line x1="450" y1="192" x2="450" y2="226" stroke="#a05a00" stroke-width="1.7" marker-end="url(#sb-amber)"/>
+<text x="470" y="216" font-size="13" fill="#a05a00" font-weight="700">否，空间不足</text>
+
+<polygon points="450,228 555,274 450,320 345,274" fill="#fff" stroke="#a05a00" stroke-width="1.5"/>
+<text x="450" y="270" font-size="14" text-anchor="middle" fill="#7a4400" font-weight="700">写入策略</text>
+<text x="450" y="291" font-size="16" text-anchor="middle" fill="#7a4400">OVER ?</text>
+
+<rect x="35" y="334" width="260" height="104" rx="10" fill="#eef7f2" stroke="#1d7a54" stroke-width="1.5"/>
+<text x="165" y="363" font-size="16" text-anchor="middle" fill="#14543a" font-weight="700">顺序写入 len 字节</text>
+<text x="165" y="390" font-size="13.5" text-anchor="middle" fill="#365e4d">count += len；written = len</text>
+<text x="165" y="416" font-size="12.5" text-anchor="middle" fill="#5b7468">不覆盖旧数据，返回成功</text>
+
+<line x1="450" y1="320" x2="450" y2="332" stroke="#a05a00" stroke-width="1.7" marker-end="url(#sb-amber)"/>
+<text x="468" y="331" font-size="12.5" fill="#a05a00" font-weight="700">是</text>
+<rect x="325" y="334" width="250" height="104" rx="10" fill="#fdf3e4" stroke="#a05a00" stroke-width="1.5"/>
+<text x="450" y="363" font-size="16" text-anchor="middle" fill="#7a4400" font-weight="700">覆盖最老字节</text>
+<text x="450" y="390" font-size="13.5" text-anchor="middle" fill="#6e512c">written = len，输入全消费</text>
+<text x="450" y="416" font-size="12.5" text-anchor="middle" fill="#7b664c">最终只保留最后 size 字节</text>
+
+<path d="M555,274 L735,274 L735,332" fill="none" stroke="#c0392b" stroke-width="1.7" marker-end="url(#sb-red)"/>
+<text x="646" y="262" font-size="13" text-anchor="middle" fill="#c0392b" font-weight="700">否，STOP</text>
+<rect x="610" y="334" width="250" height="104" rx="10" fill="#fdeeec" stroke="#c0392b" stroke-width="1.5"/>
+<text x="735" y="363" font-size="16" text-anchor="middle" fill="#8e2a1f" font-weight="700">拒绝整次写入</text>
+<text x="735" y="390" font-size="13.5" text-anchor="middle" fill="#7c4038">written = 0，返回 FULL</text>
+<text x="735" y="416" font-size="12.5" text-anchor="middle" fill="#865d57">首字节写入前失败，原内容不变</text>
+
+<text x="450" y="474" font-size="13" text-anchor="middle" fill="#667487">OVER 的“成功”表示输入已消费，不表示所有输入仍留在缓冲中。</text>
+</g></svg><figcaption>图 2　容量判断与写满策略分成两级；三个出口都有明确节点，不再用悬空文字表示 STOP。</figcaption></div>
 </section>
 
 <section id="m8">
@@ -505,6 +552,6 @@ if pos != head:
 <div class="ok"><b>设计状态：</b>接口、字段、算法与失败语义均可直接进入编码。尚未实测的只有实现后的 text 尺寸、指令数和主机覆盖率；这些是验收数据，不是待拍板的设计分叉。</div>
 </section>
 
-<hr class="sep"><p class="foot">OSZ 数据结构模块详细设计 · v2.0-draft · 2026-11-30<br>
+<hr class="sep"><p class="foot">OSZ 数据结构模块详细设计 · v2.0.1-draft · 2026-11-30<br>
 唯一上游：<code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.9 §5.3 / §6.2 / §11.3 / ADR-K/L；全局契约索引：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.2。本文仅描述重构目标，不以既有实现作为设计依据。</p>
 </div></body></html>
