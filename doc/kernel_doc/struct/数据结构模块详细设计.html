@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSZ 数据结构模块 · 详细设计</title>
+<style>
+:root{
+  --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
+  --line:#e2e6ec; --accent:#145c9e; --accent-soft:#e8f0f9;
+  --red:#c0392b; --red-soft:#fdeeec; --green:#1d7a54; --green-soft:#e9f5ef;
+  --amber:#a05a00; --amber-soft:#fdf3e4;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px 72px}
+header.hero{background:linear-gradient(135deg,#123c63 0%,#145c9e 55%,#1c7a9c 100%);
+  color:#fff;padding:44px 0 38px;margin-bottom:26px}
+header.hero .wrap{padding-bottom:0}
+.hero h1{font-size:1.9rem;margin:0 0 10px;letter-spacing:.5px;font-weight:650}
+.hero .sub{font-size:1.02rem;opacity:.9;margin:0 0 18px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:.82rem;opacity:.92}
+.meta span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);
+  padding:3px 10px;border-radius:999px}
+.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:26px}
+.toc h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);letter-spacing:.08em;font-weight:600}
+.toc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 18px}
+.toc a{color:var(--accent);text-decoration:none;font-size:.9rem;padding:2px 0;display:block}
+.toc a:hover{text-decoration:underline}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;
+  padding:26px 28px;margin-bottom:22px}
+section h2{font-size:1.18rem;margin:0 0 6px;padding-left:12px;border-left:4px solid var(--accent);line-height:1.5}
+section h2 .no{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:6px}
+section h3{font-size:1.02rem;margin:24px 0 8px;color:#243044}
+section h4{font-size:.95rem;margin:18px 0 6px;color:#2d3a4d}
+section p{margin:10px 0}
+.lead{color:var(--muted);font-size:.94rem;margin:-2px 0 14px;padding-left:12px}
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:#eef2f7;font-weight:600;color:#26313f;white-space:nowrap}
+td code{font-size:.85em}
+code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f3f6;
+  border:1px solid #e4e8ee;border-radius:5px;padding:1px 5px;font-size:.86em;color:#24313f}
+pre{background:#f6f8fa;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:14px 0}
+pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.68}
+.note{background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline{background:var(--red-soft);border-left:4px solid var(--red);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline b{color:var(--red)}
+.ok{background:var(--green-soft);border-left:4px solid var(--green);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.warn{background:var(--amber-soft);border-left:4px solid var(--amber);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.badge{display:inline-block;font-size:.74rem;padding:2px 8px;border-radius:999px;border:1px solid;margin-left:8px;vertical-align:middle;font-weight:600}
+.b-done{color:var(--green);border-color:#b9dfcb;background:#effaf3}
+.b-open{color:var(--amber);border-color:#e8d3ac;background:#fdf8ee}
+.b-risk{color:var(--red);border-color:#f1c6c1;background:#fdf1ef}
+.svgbox{border:1px solid var(--line);border-radius:12px;background:#fbfcfd;padding:12px;margin:18px 0}
+.svgbox figcaption{font-size:.82rem;color:var(--muted);text-align:center;margin-top:6px}
+svg{display:block;width:100%;height:auto}
+ul,ol{margin:10px 0 10px 20px}
+li{margin:5px 0}
+.sig{background:#f6f8fa;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6;white-space:pre-wrap;overflow-x:auto}
+.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:10px}
+hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
+@media (max-width:820px){.toc .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{
+  body{background:#fff}
+  .note,.redline,.ok,.warn,.svgbox,.toc{break-inside:avoid}
+  pre{break-inside:auto;orphans:3;widows:3}
+  tr,td,th{break-inside:avoid}
+  h2,h3,h4{break-after:avoid}
+  section{break-inside:auto;border:none;padding:0 0 10px;margin-bottom:12px}
+  header.hero{padding:20px 0 16px;margin-bottom:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  a{color:inherit;text-decoration:none}
+  table{font-size:.8rem}
+  pre code{font-size:.78rem}
+}
+@media (max-width:640px){
+  body{font-size:15px}.wrap{padding:0 14px 48px}
+  header.hero{padding:30px 0 26px}.hero h1{font-size:1.45rem}
+  section{padding:20px 16px;border-radius:12px}section h2{font-size:1.06rem}
+  table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}
+  pre{padding:11px 12px}
+}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>OSZ 数据结构模块 · 详细设计</h1>
+    <p class="sub">双链表、环形 FIFO、差值定时链表——三个容器原语的契约、代价与已核缺陷</p>
+    <div class="meta">
+      <span>版本：v1.0-draft</span>
+      <span>模块：kernel/struct</span>
+      <span>代码量：287 行（4 子模块）</span>
+      <span>对应架构：v0.8</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.1 §4</span>
+      <span>日期：2026-11-30</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<div class="toc">
+<h3>目录</h3>
+<div class="grid">
+<a href="#s1">01 设计概述</a>
+<a href="#s2">02 数据结构</a>
+<a href="#s3">03 依赖设计</a>
+<a href="#s4">04 内存分配设计</a>
+<a href="#s5">05 内部接口设计</a>
+<a href="#s6">06 对外接口设计</a>
+<a href="#s7">07 算法与流程设计</a>
+<a href="#s8">08 实时性设计</a>
+<a href="#s9">09 小型化设计</a>
+<a href="#s10">10 错误处理与安全性设计</a>
+<a href="#s11">11 可测试性设计</a>
+</div>
+</div>
+
+<!-- ================= 01 ================= -->
+<section id="s1">
+<h2><span class="no">01</span>设计概述</h2>
+<p class="lead">这个模块不认识任务、不认识信号量、不申请内存。它只认指针，做的事只有一件：把节点串起来、按顺序串、串得能 O(1) 摘下来。</p>
+
+<h3>1.1 定位：容器原语，不是业务</h3>
+<p>判断一个模块该不该放在 <code>kernel/struct</code>，标准是：<b>它能不能在不知道调用方是谁的情况下完成工作</b>。双链表不知道节点属于 TCB 还是信号量，FIFO 不知道里面装的是串口字节还是报文，定时链表不知道超时后要唤醒谁——它们都只操作指针和计数。符合这条的才是原语，否则属于调用方的业务逻辑。</p>
+
+<p>由此推出一条直接影响所有上层模块的约定：<b>节点内嵌在被管理的结构体里，容器不负责分配</b>。任务控制块里的 <code>tsk_list_pending</code>、信号量里的 <code>pend_list</code>，都是结构体的成员，不是 new 出来的对象。这条约定省掉了"链表节点的内存从哪来、谁来释放"这一整类问题。</p>
+
+<h3>1.2 四个子模块的实际状态</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:16%">子模块</th><th style="width:10%">代码行数</th><th style="width:12%">接入构建</th><th style="width:26%">实际使用者</th><th>状态</th></tr></thead>
+<tbody>
+<tr><td><code>double_link</code></td><td>66</td><td>是</td><td>task / sem / mutex / event / shell / bestfit</td><td><b>扇入最高</b>，全内核 12 处调用</td></tr>
+<tr><td><code>fifo</code></td><td>124</td><td>是</td><td>shell（串口收包）</td><td>唯一使用者，64 B 缓冲</td></tr>
+<tr><td><code>sortlink</code></td><td>89</td><td>是</td><td>task（延时队列）</td><td>单例 <code>g_task_sortlink</code>，n ≤ 16</td></tr>
+<tr><td><code>single_link</code></td><td>8</td><td><b>否</b></td><td><b>无人使用</b></td><td><b>空实现</b>：头文件只有一个 typedef，<code>.c</code> 为 0 字节</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>第四行是本次核查最重要的发现之一：<code>single_link</code> 没有 <code>OSZ_CFG_STRUCT_SINGLE_LINK</code> 开关（其余三个都有），<code>.c</code> 文件 0 字节，全仓没有任何文件 include 它。但它<b>在头文件里 typedef 了一个也叫 <code>osz_list_t</code> 的类型</b>，与 <code>dlink.h</code> 的类型名相撞——详见 §2.4。</p>
+
+<h3>1.3 三条铁律</h3>
+<div class="redline">
+<b>① 节点内嵌，容器不分配。</b>任何"给链表插入一个新节点"的调用，节点内存必须由调用方（或其所属对象的池）提供。容器内出现 <code>malloc</code>/<code>zalloc</code> 即为设计违规，唯一例外是 FIFO 的缓冲（§4.2）。<br>
+<b>② 表头自环，空表可安全遍历。</b>空表的 <code>next</code> 与 <code>pre</code> 都指向表头自身，因此 <code>for (p = h->next; p != h; p = p->next)</code> 在空表上零次迭代。凡是用 <code>p != NULL</code> 作为终止条件的遍历，都是错的（空表会绕回表头）。<br>
+<b>③ 摘除即断链，不留悬垂。</b><code>dlink_del_node</code> 在摘下节点后把它的 <code>next</code>/<code>pre</code> 置 NULL，使"二次删除"必然崩而不是静默改坏链表。这是有意的：<b>宁可在测试期崩，也不要在现场静默丢节点。</b>
+</div>
+
+<h3>1.4 与内存模块的分工</h3>
+<p>两个模块容易被混为一谈，界线在这里：</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:24%">问题</th><th style="width:38%">struct 负责</th><th>mem 负责</th></tr></thead>
+<tbody>
+<tr><td>节点从哪来</td><td>不负责，由调用方的池提供</td><td>提供池与分配器</td></tr>
+<tr><td>串起来</td><td><b>本模块</b>：指针序、顺序、摘除</td><td>不涉及</td></tr>
+<tr><td>FIFO 的缓冲</td><td>申请与释放（<b>唯一例外</b>）</td><td>提供 <code>osz_zalloc</code> / <code>osz_free</code></td></tr>
+<tr><td>损坏检测</td><td>只做 <code>ASSERT</code> 级的指针非空检查</td><td>守卫、canary、隔离区</td></tr>
+</tbody>
+</table>
+</div>
+<p>这个分工带来一个副作用：<code>fifo.c</code> 是本模块唯一 include <code>mem.h</code> 的文件。它是"容器原语"这条原则的破例，代价在 §3.3 展开。</p>
+</section>
+
+<!-- ================= 02 ================= -->
+<section id="s2">
+<h2><span class="no">02</span>数据结构</h2>
+<p class="lead">四个结构体，最大 16 B。字段数少到可以逐个说清偏移——这正是它们能被高频调用的前提。</p>
+
+<h3>2.1 双链表节点 <code>DLINK_NODE</code></h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:12%">偏移</th><th style="width:16%">字段</th><th style="width:12%">类型</th><th style="width:10%">大小</th><th>含义</th></tr></thead>
+<tbody>
+<tr><td>0</td><td><code>pre</code></td><td><code>DLINK_NODE *</code></td><td>4</td><td>前驱；表头节点的 <code>pre</code> 指向队尾</td></tr>
+<tr><td>4</td><td><code>next</code></td><td><code>DLINK_NODE *</code></td><td>4</td><td>后继；表头节点的 <code>next</code> 指向队首</td></tr>
+<tr><td colspan="4"><b>合计</b></td><td><b>8 B</b>（rv32，4 B 对齐）</td></tr>
+</tbody>
+</table>
+</div>
+
+<pre><code>/* 环形的三种形态（H = 表头，箭头省略 pre 方向） */
+空表:        H ──┐
+             ↑   │
+             └───┘            H.next == H.pre == H
+
+一个元素:    H ──► A ──┐
+             ↑        │
+             └────────┘       H.next == A, H.pre == A
+
+三个元素:    H ──► A ──► B ──► C ──┐
+             ↑                     │
+             └─────────────────────┘
+                              H.pre == C</code></pre>
+
+<p>表头不是一个"哑节点"（dummy），而是<b>环上的一个真实节点</b>，只是内容为空。好处是插入删除不需要为空表写特例分支——空表时 <code>H.next</code> 和 <code>H.pre</code> 都等于 <code>H</code>，插入逻辑照常执行。</p>
+
+<div class="note">
+<b>为什么不用"头指针 + 尾指针"的经典写法。</b>那种写法在空表、单元素、删尾三种情况下各要写一个特例分支，三处特例就是三个可能写错的地方。自环表头把这三种情况吸收进统一的指针序里，代价是每次遍历要在终止条件里多比较一次 <code>p != head</code>。
+</div>
+
+<h3>2.2 环形 FIFO <code>FIFO</code></h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:12%">偏移</th><th style="width:18%">字段</th><th style="width:14%">类型</th><th style="width:8%">大小</th><th>含义</th></tr></thead>
+<tbody>
+<tr><td>0</td><td><code>start_addr</code></td><td><code>UINTPTR</code></td><td>4</td><td>缓冲起始地址，用于回绕判断，不随读写移动</td></tr>
+<tr><td>4</td><td><code>read_ptr</code></td><td><code>CHAR *</code></td><td>4</td><td>读游标，等于 <code>write_ptr</code> 表示空或满</td></tr>
+<tr><td>8</td><td><code>write_ptr</code></td><td><code>CHAR *</code></td><td>4</td><td>写游标</td></tr>
+<tr><td>12</td><td><code>attr</code></td><td><code>UINT32</code>（匿名联合体）</td><td>4</td><td>位域打包的 size / full / empty</td></tr>
+<tr><td colspan="4"><b>合计</b></td><td><b>16 B</b> + 缓冲 <code>size</code> 字节（另分配）</td></tr>
+</tbody>
+</table>
+</div>
+
+<h4>attr 位域布局</h4>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:16%">位段</th><th style="width:14%">字段</th><th style="width:10%">宽度</th><th>作用与判读</th></tr></thead>
+<tbody>
+<tr><td>[15:0]</td><td><code>size</code></td><td>16</td><td>缓冲总字节数，<code>fifo_create</code> 时写入，此后不变</td></tr>
+<tr><td>[16]</td><td><code>full</code></td><td>1</td><td>1 = 满。<code>fifo_is_full</code> 用 <code>(attr &gt;&gt; 16) &amp; 1</code> 取</td></tr>
+<tr><td>[17]</td><td><code>empty</code></td><td>1</td><td>1 = 空。<code>fifo_is_empty</code> 用 <code>(attr &gt;&gt; 17) &amp; 1</code> 取</td></tr>
+<tr><td>[31:18]</td><td><code>reserv</code></td><td>14</td><td>保留，未使用</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>匿名联合体 <code>union { struct {...}; UINT32 attr; }</code> 让位域能整体按 32 位原子读写，这是它能用 <code>atomic_read</code>/<code>atomic_write</code> 的前提。位序依赖编译器的小端位域布局（GCC/Clang 一致），换编译器需 <code>BUILD_BUG_ON</code> 校验。</p>
+
+<div class="redline">
+<b>容量比 <code>size</code> 少 1 字节，且这一点没有任何注释或断言说明。</b>满的判据是 <code>write_ptr == read_ptr</code>，与空完全相同，只能靠 <code>full</code> 标志区分。因此 <code>fifo_create(64)</code> 实际最多存 <b>63 字节</b>。shell 的按键输入够用，但任何人按"64 字节缓冲"去设计分包，边界上会丢一个字节。
+</div>
+
+<h3>2.3 定时链表节点 <code>SORT_LINK</code></h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:12%">偏移</th><th style="width:16%">字段</th><th style="width:14%">类型</th><th style="width:8%">大小</th><th>含义</th></tr></thead>
+<tbody>
+<tr><td>0</td><td><code>list</code></td><td><code>DLINK_NODE</code></td><td>8</td><td>挂在定时链表上的节点</td></tr>
+<tr><td>8</td><td><code>timeout</code></td><td><code>UINT32</code></td><td>4</td><td><b>相对前驱的差值</b>（tick），不是绝对时刻</td></tr>
+<tr><td colspan="4"><b>合计</b></td><td><b>12 B</b>，每任务一个 → 16 × 12 = <b>192 B</b></td></tr>
+</tbody>
+</table>
+</div>
+
+<p><code>timeout</code> 存差值而非绝对超时，是这张表最关键的设计：<b>插入只需比较、到期只需看队首、无需全表重算</b>。代价是删除时必须把差值还给后继（§7.4），且任意一次减法出错都会让后面所有节点的到期时间整体漂移。</p>
+
+<div class="warn">
+<b>表头 <code>timeout</code> 被初始化为 <code>0xFFFFFFFF</code> 作为哨兵，但 <code>sortlink_delete</code> 会往它上面加数。</b>删除最后一个节点时，<code>inner_get_next_sort_link</code> 返回的是表头本身，于是执行 <code>head-&gt;timeout += link-&gt;timeout</code>，哨兵值回绕成一个普通数值。当前无代码读取表头的 <code>timeout</code>，所以不发作；但这是一颗哑弹——任何人日后"顺手用表头 timeout 做最大超时判断"就会读到脏值。详见 §10.2 缺陷 D-07。
+</div>
+
+<h3>2.4 <code>osz_list_t</code> 的双重定义 <span class="badge b-risk">D-01</span></h3>
+<p>两个头文件都 typedef 了同一个名字，类型却不同：</p>
+
+<pre><code>/* single_link.h（8 行，.c 为空，无人使用） */
+typedef struct __osz_list_t {
+    osz_list_t *next;          /* 4 B，单指针 */
+} osz_list_t;
+
+/* dlink.h（实际在用的那个） */
+typedef struct DLINK_NODE {
+    struct DLINK_NODE *pre;    /* 4 B */
+    struct DLINK_NODE *next;   /* 4 B */
+} DLINK_NODE;
+typedef DLINK_NODE osz_list_t; /* 8 B，双指针 */</code></pre>
+
+<p><code>single_link.h</code> 与 <code>dlink.h</code> 的头文件守卫不同名（<code>__SINGLE_LINK_H__</code> 与 <code>__DLINK_H__</code>），所以同时 include 不会被守卫挡住，C99 下报 <code>redefinition of typedef</code>，GCC 老标准下则静默取后一个——<b>若先包含 single_link 再包含 dlink，所有 <code>osz_list_t</code> 变量会按 8 B 分配但按 4 B 语义使用，越界两个字节</b>。</p>
+
+<div class="redline">
+<b>处置：<code>single_link</code> 整个删除（或至少把类型名改掉并加 <code>BUILD_BUG_ON</code>）。</b>它没有构建开关、没有实现、没有使用者，存在的唯一效果是占用了一个危险的名字。删掉不损失任何能力——需要单指针链表的地方，用双链表的 <code>next</code> 一条边即可，代价是多 4 B，换来类型系统里没有第二个 <code>osz_list_t</code>。
+</div>
+
+<h3>2.5 尺寸断言建议</h3>
+<pre><code>/* 建议加入 struct 模块的编译期校验 */
+BUILD_BUG_ON(sizeof(DLINK_NODE) != 8);
+BUILD_BUG_ON(sizeof(FIFO) != 16);
+BUILD_BUG_ON(sizeof(SORT_LINK) != 12);
+
+/* 位域布局校验：full 必须在 bit16、empty 在 bit17 */
+BUILD_BUG_ON(offsetof(FIFO, attr) != 12);</code></pre>
+<p>位域无法直接取偏移，实际做法是在 <code>osz_struct_init</code>（若新增）或单测里构造 <code>attr = 0x00010000</code> 并断言 <code>fifo_is_full</code> 返回真、<code>fifo_is_empty</code> 返回假，以运行时一条用例锁死布局。</p>
+</section>
+
+<!-- ================= 03 ================= -->
+<section id="s3">
+<h2><span class="no">03</span>依赖设计</h2>
+<p class="lead">本模块应当是最底层：只依赖基础类型，不被任何业务模块反向依赖。现状有一条反向依赖需要切断。</p>
+
+<h3>3.1 依赖方向</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:20%">方向</th><th style="width:24%">对象</th><th style="width:16%">头文件</th><th>用途</th></tr></thead>
+<tbody>
+<tr><td rowspan="4">本模块依赖</td><td>基础类型</td><td><code>comm.h</code></td><td><code>VOID</code>/<code>UINT32</code>/<code>BOOL</code>/<code>STATIC</code></td></tr>
+<tr><td>成员偏移</td><td><code>offset.h</code></td><td><code>STRUCT_ENTRY</code> 用于从节点反查宿主结构体</td></tr>
+<tr><td>断言</td><td><code>assert.h</code></td><td><code>ASSERT</code> 做指针非空检查</td></tr>
+<tr><td>内存与原子</td><td><code>mem.h</code> / <code>atomic.h</code></td><td><b>仅 <code>fifo.c</code></b>：申请缓冲、读写游标</td></tr>
+<tr><td rowspan="6">依赖本模块</td><td>task</td><td><code>dlink.h</code> / <code>sortlink.h</code></td><td>空闲表、挂起表、延时队列</td></tr>
+<tr><td>sem / mutex / event</td><td><code>dlink.h</code></td><td>等待队列、对象 used/free 链</td></tr>
+<tr><td>shell</td><td><code>dlink.h</code> / <code>fifo.h</code></td><td>命令表、串口收包缓冲</td></tr>
+<tr><td>bestfit（旧）</td><td><code>dlink.h</code></td><td>空闲块链——<b>新内存模型废弃 bestfit 后此依赖消失</b></td></tr>
+<tr><td>object（comm）</td><td><code>dlink.h</code></td><td>对象静态池的 used/free 链</td></tr>
+<tr><td>init / dfx</td><td><code>dlink.h</code></td><td>初始化段、统计链</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>3.2 允许与禁止</h3>
+<div class="redline">
+<b>禁止：<code>kernel/struct</code> 反向依赖 task / ipc / schedule / trap。</b>一旦 <code>dlink.c</code> 为了"打日志"而 include 任务模块，整个内核的依赖图就从"树"变成"网"，裁剪顺序不再成立——想裁掉 IPC 就必须先解决 struct 对它的引用。当前代码没有这条依赖，但要守住。
+</div>
+
+<p>同样禁止：在本模块内出现 <code>printf</code>。<code>sortlink.c</code> 的 <code>inner_debug_sortlink</code> 目前用 <code>printf</code> 打印节点地址，这是 P4「内核去 printf」清单里的一项，处置见 §10.3。</p>
+
+<h3>3.3 那条唯一的反向耦合：<code>fifo → mem</code></h3>
+<p><code>fifo.c</code> include <code>mem.h</code>，调用 <code>osz_zalloc</code> / <code>osz_free</code>。这是全模块唯一的"自己申请内存"的地方，也是唯一让它依赖内存模块的原因。</p>
+
+<p>问题不在于依赖本身，而在于<b>依赖的是正在被替换的旧接口</b>。新内存模型给出的是 <code>osz_mem_alloc</code> / <code>osz_mem_free</code>（<code>free</code> 改为返回错误码），旧的 <code>osz_malloc</code> / <code>osz_free</code> 会进迁移清单。迁移时这一行要跟着改：</p>
+
+<pre><code>/* 现状（旧接口） */
+FIFO *fifo = (FIFO *)osz_zalloc(sizeof(FIFO));
+fifo->start_addr = (UINTPTR)osz_zalloc(size);
+osz_free((VOID *)fifo->start_addr);
+osz_free((VOID *)fifo);
+
+/* 迁移后（新接口，free 返回错误码，且必须判） */
+FIFO *fifo = (FIFO *)osz_mem_alloc(sizeof(FIFO), OSZ_MEM_ATTR_ZERO);
+UINT32 rc = osz_mem_free((VOID *)fifo->start_addr);
+if (rc != OSZ_OK) { /* 记账失败：至少计数，不能静默 */ }</code></pre>
+
+<div class="note">
+<b>更彻底的做法：把 FIFO 的缓冲改成由调用方提供。</b>即 <code>fifo_init(FIFO *f, CHAR *buf, UINT16 size)</code>，<code>FIFO</code> 结构体自己内嵌在调用方的静态区里。这样 <code>fifo.c</code> 不再 include <code>mem.h</code>，整个 struct 模块<b>零动态分配</b>，依赖图变成纯粹的叶子。shell 只需在它的静态上下文里放一个 64 B 数组。代价是缓冲大小从"运行时决定"变成"编译期决定"，而当前唯一使用者本来就写死 64。
+</div>
+
+<h3>3.4 错误码体系不一致 <span class="badge b-open">D-12</span></h3>
+<p><code>inner_sortlink_err.h</code> 定义 <code>SORTLINK_BASE_ERR = 0x10</code>、<code>SORTLINK_TIMEOUT_INVALID = 0x11</code>。而全局错误码规范（母本 §7）是"子系统号占高位、错误类占低位"，内存模块的子系统号 <code>OSZ_SS_MEM = 8</code>。</p>
+
+<p><code>0x10</code> 作为 base 意味着这个错误码的高位没有子系统语义，与规范冲突：<b>同一个数值 <code>0x11</code>，在本模块是"超时值非法"，在全局规范下会被解读成另一个子系统的第 17 号错误</b>。排序链表要纳入统一错误码，应改为 <code>(OSZ_SS_STRUCT &lt;&lt; 24) | 1</code>，并在全局约定里登记 <code>OSZ_SS_STRUCT</code> 的编号。</p>
+</section>
+
+<!-- ================= 04 ================= -->
+<section id="s4">
+<h2><span class="no">04</span>内存分配设计</h2>
+<p class="lead">三个子模块零分配，一个子模块分配两次。这节的篇幅短，但失败路径一条都不能省。</p>
+
+<h3>4.1 链表：零分配</h3>
+<p><code>dlink_init</code> / <code>insert_head</code> / <code>insert_tail</code> / <code>del_node</code> 四个函数<b>不调用任何分配器</b>。节点内存来自调用方：</p>
+
+<pre><code>/* 任务模块的用法：节点是 TCB 的成员，不是独立对象 */
+typedef struct {
+    ...
+    osz_list_t  tsk_list_free;      /* 内嵌，8 B */
+    osz_list_t  tsk_list_pending;   /* 内嵌，8 B */
+    osz_sortlink_t tsk_list_blocking; /* 内嵌，12 B */
+    ...
+} TCB;
+
+#define TASK_LIST(task_id, list_name) \
+    ((osz_list_t *)&(g_tasks[(task_id)].tsk_list_##list_name))</code></pre>
+
+<p>由此得出一条对上层的要求：<b>一个结构体要挂几条链，就要内嵌几个节点</b>。TCB 内嵌 3 个节点共 28 B，换来的是"同一任务可同时在空闲表、挂起表、延时队列里各占一个位置"而无需额外分配。若改用外部节点池，这 28 B 会变成 3 次分配调用的开销与碎片。</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:22%">结构体</th><th style="width:16%">内嵌节点数</th><th style="width:16%">每实例</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>TCB</td><td>3</td><td>28 B</td><td>free / pending / blocking，可同时在三条链上</td></tr>
+<tr><td>信号量控制块</td><td>2</td><td>16 B</td><td>obj_list + pend_list 表头</td></tr>
+<tr><td>事件控制块</td><td>2</td><td>16 B</td><td>同上</td></tr>
+<tr><td>互斥锁控制块</td><td>2</td><td>16 B</td><td>同上</td></tr>
+<tr><td>shell 命令表项</td><td>1</td><td>8 B</td><td>挂在全局命令链</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>4.2 FIFO：两次分配与三条失败路径</h3>
+<pre><code>FIFO *fifo_create(UINT16 size)
+{
+    if (size == 0) {                 /* 失败路径 1：参数非法 */
+        return NULL;
+    }
+    FIFO *fifo = (FIFO *)osz_zalloc(sizeof(FIFO));   /* 无判空 ← 缺陷 */
+    fifo->start_addr = (UINTPTR)osz_zalloc(size);    /* 失败路径 2 */
+    if (fifo->start_addr == NULL) {
+        osz_free(fifo);              /* 失败路径 3：回滚第 1 次分配 */
+        return NULL;
+    }
+    fifo->size = size;
+    fifo->read_ptr = fifo->write_ptr = (CHAR *)fifo->start_addr;
+    fifo->empty = FIFO_EMPTY;
+    return fifo;
+}</code></pre>
+
+<div class="redline">
+<b>缺陷 D-05：第一次分配没有判空。</b><code>osz_zalloc(sizeof(FIFO))</code> 返回 NULL 时，下一行 <code>fifo-&gt;start_addr = ...</code> 直接解引用空指针。<code>FIFO</code> 是 16 B，在 6 KB 的对象池里几乎不会失败——正因为几乎不会失败，这条路径<b>从来没人测过</b>，一旦内存耗尽就会在 shell 初始化时崩在一个和"内存不足"毫无关系的位置。
+</div>
+
+<p>两次分配的顺序也有讲究：先分配结构体再分配缓冲，回滚时只需释放结构体；若反过来，回滚要释放的是缓冲，而结构体可能已被别处引用，容易漏。当前顺序是对的，缺的只是判空。</p>
+
+<h3>4.3 FSHELL FIFO 的实际开销</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">项</th><th style="width:16%">大小</th><th style="width:16%">数量</th><th>来源</th></tr></thead>
+<tbody>
+<tr><td><code>FIFO</code> 结构体</td><td>16 B</td><td>1</td><td><code>fifo_create</code> 内 <code>osz_zalloc(16)</code></td></tr>
+<tr><td>接收缓冲</td><td>64 B</td><td>1</td><td><code>SHELL_FIFO_MAX_SIZE = 0x40</code></td></tr>
+<tr><td><b>合计（堆/池占用）</b></td><td><b>80 B</b></td><td>—</td><td>可用容量 63 B（§2.2）</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>80 B 从池里出，若改成调用方提供缓冲（§3.3 建议），这 80 B 会从"运行时池占用"变成"shell 模块的静态 BSS"，总量不变但归零了失败路径——<b>静态 80 B 换掉两条 NULL 判空分支和一次回滚逻辑</b>，在小内核里通常是划算的。</p>
+
+<h3>4.4 谁负责释放</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">对象</th><th style="width:26%">创建者</th><th style="width:26%">释放者</th><th>现状</th></tr></thead>
+<tbody>
+<tr><td>链表节点</td><td>宿主结构体</td><td>宿主结构体</td><td>无需处理</td></tr>
+<tr><td>FIFO 及缓冲</td><td><code>shell_init</code></td><td><b>无人调用</b> <code>fifo_delete</code></td><td>生命周期等同内核，实际不释放</td></tr>
+<tr><td><code>SORT_LINK</code></td><td>TCB 内嵌</td><td>TCB 内嵌</td><td><code>sortlink_delete</code> 只摘链不释放</td></tr>
+</tbody>
+</table>
+</div>
+
+<p><code>fifo_delete</code> 在当前系统的调用图里是<b>零调用者</b>的死代码。这不是问题（shell 与内核同生命周期），但意味着它内部的悬垂指针缺陷（D-06）从来没被执行过，属于"看得见但测不到"的隐患。</p>
+</section>
+
+<!-- ================= 05 ================= -->
+<section id="s5">
+<h2><span class="no">05</span>内部接口设计</h2>
+<p class="lead">13 个函数。每个都要回答四件事：前置条件是什么、后置保证什么、最坏几条指令、能不能在中断里调。</p>
+
+<h3>5.1 双链表（4 个）</h3>
+
+<h4><code>dlink_init</code></h4>
+<div class="sig">VOID dlink_init(DLINK_NODE *head);</div>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:14%">项</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>前置</td><td><code>head</code> 非空；表内不得已有节点（否则节点丢失，无告警）</td></tr>
+<tr><td>后置</td><td><code>head-&gt;next == head-&gt;pre == head</code>，表为空</td></tr>
+<tr><td>最坏指令</td><td>2 次 store（忽略 <code>ASSERT</code>）</td></tr>
+<tr><td>可中断</td><td>否。初始化必须在任何并发访问之前完成</td></tr>
+<tr><td>返回值</td><td>无。无法失败，也无法报告"表非空"</td></tr>
+</tbody>
+</table>
+</div>
+
+<h4><code>dlink_insert_head</code> <span class="badge b-risk">语义与名字相反</span></h4>
+<div class="sig">VOID dlink_insert_head(DLINK_NODE *pos, DLINK_NODE *node);</div>
+<p>实际行为：<b>把 <code>node</code> 插到 <code>pos</code> 之前</b>（<code>pos</code> 与 <code>pos-&gt;pre</code> 之间）。</p>
+<pre><code>node->next    = pos;          /* 1. 新节点指向 pos */
+node->pre     = pos->pre;     /* 2. 新节点指向前驱 */
+pos->pre->next = node;        /* 3. 前驱改指新节点（顺序不能与 4 颠倒） */
+pos->pre      = node;         /* 4. pos 回指新节点 */</code></pre>
+<div class="warn">
+<b>命名陷阱：对表头 <code>H</code> 调用 <code>dlink_insert_head(&amp;H, n)</code>，结果是把 <code>n</code> 插到 <code>H</code> 之前——而 <code>H-&gt;pre</code> 是<b>队尾</b>，所以这实际是"追加到尾部"。</b>函数名说的是 <code>insert_head</code>，做的事是"插在 pos 之前"，两者只有在 <code>pos</code> 是队首节点时才重合。全仓 3 处调用都是基于"插到 pos 之前"这个真实语义写的（<code>sortlink_insert</code> 两处、<code>bestfit.c</code> 一处），用法正确，但<b>任何新读者按名字理解都会写错</b>。
+</div>
+
+<h4><code>dlink_insert_tail</code></h4>
+<div class="sig">VOID dlink_insert_tail(DLINK_NODE *pos, DLINK_NODE *node);</div>
+<p>实际行为：<b>把 <code>node</code> 插到 <code>pos</code> 之后</b>（<code>pos</code> 与 <code>pos-&gt;next</code> 之间）。</p>
+<pre><code>pos->next->pre = node;        /* 1. 原后继回指新节点 */
+node->next     = pos->next;   /* 2. 新节点指向原后继 */
+node->pre      = pos;         /* 3. 新节点回指 pos */
+pos->next      = node;        /* 4. pos 改指新节点 */</code></pre>
+
+<div class="redline">
+<b>D-02（影响面最大的一条）：12 处调用 <code>dlink_insert_tail(&amp;head, node)</code> 的意图都是"追加到队尾"，实际效果是"插到队首"。</b>
+<p style="margin-top:8px">对表头 <code>H</code> 而言，<code>H-&gt;next</code> 是队首。把 <code>node</code> 插到 <code>H</code> 之后，<code>node</code> 就<b>成了新的队首</b>——于是"先到的排在前面"变成"后到的排在前面"。</p>
+<p>受影响的队列：任务的 <code>g_freelist</code>（空闲表，无顺序语义，无害）、<code>g_pendlist</code>（挂起表）、信号量/互斥/事件的 <code>pend_list</code>（<b>等待队列，语义上应当是 FIFO</b>）。</p>
+<p><b>后果</b>：等待队列变成 LIFO，最后挂起的任务最先被唤醒。<code>sem_post</code> 唤醒的是"最后一个等待者"，早期等待者在持续负载下可能长期不被选中。这不是崩溃，是<b>公平性缺陷</b>，压测与功能测试都看不出来，只在"高优先级任务反复抢占同一资源"的长跑场景里表现为某些任务饿死。</p>
+<p><b>两条修复路线</b>（择一，不能都不做）：<br>
+① 改函数语义，让名字符合行为：<code>insert_after(pos, node)</code> / <code>insert_before(pos, node)</code>，调用方按需选；<code>sortlink</code> 的两处改为 <code>insert_before</code>，其余 12 处改 <code>insert_after(&amp;head, ...)</code> 保持现有"头插"行为或按队列语义选。<br>
+② 保留名字，改实现：<code>dlink_insert_tail(&amp;H, n)</code> 改为插到 <code>H-&gt;pre</code> 之后（真正的队尾），<code>insert_head</code> 改为插到 <code>H-&gt;next</code> 之前。此方案要同步审查 3 处原有调用是否被改变语义。</p>
+<p><b>建议走 ①</b>：名字改成"前/后"这种描述相对位置的说法，语义就没有歧义空间；再由调用方显式决定 FIFO 还是 LIFO，公平性变成<b>调用点的决策</b>而不是<b>函数实现的黑箱</b>。</p>
+</div>
+
+<h4><code>dlink_del_node</code></h4>
+<div class="sig">DLINK_NODE *dlink_del_node(DLINK_NODE *node);</div>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:14%">项</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>前置</td><td><code>node</code> 在某个环上（不能是已摘下的裸节点）</td></tr>
+<tr><td>后置</td><td>节点已摘链，且 <code>next == pre == NULL</code></td></tr>
+<tr><td>最坏指令</td><td>4 次 store</td></tr>
+<tr><td>二次删除</td><td>必然崩（<code>node-&gt;pre</code> 为 NULL，解引用）——<b>这是有意设计</b></td></tr>
+</tbody>
+</table>
+</div>
+<p>把指针置 NULL 而不是保留旧值，是为了让"二次删除"从"静默把别的节点绕过"变成"崩在 <code>0x0</code>"。后者在测试期立刻暴露，前者要到现场表现为"某个任务再也不被调度"才被发现。</p>
+
+<h3>5.2 FIFO（6 个）</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:24%">函数</th><th style="width:14%">最坏指令</th><th style="width:16%">关中断次数</th><th>关键约束</th></tr></thead>
+<tbody>
+<tr><td><code>fifo_create</code></td><td>2 次分配</td><td>依分配器</td><td>见 D-05：首个分配未判空</td></tr>
+<tr><td><code>fifo_delete</code></td><td>2 次释放</td><td>依分配器</td><td>见 D-06：形参置 NULL 无效</td></tr>
+<tr><td><code>fifo_is_empty</code></td><td>约 8 条</td><td>1</td><td>读 attr，关中断保护</td></tr>
+<tr><td><code>fifo_is_full</code></td><td>约 8 条</td><td>1</td><td>同上</td></tr>
+<tr><td><code>fifo_read</code></td><td><b>4×size</b></td><td><b>4×size</b></td><td>逐字节关中断，见 §8.2</td></tr>
+<tr><td><code>fifo_write</code></td><td><b>4×size</b></td><td><b>4×size</b></td><td>同上；OVER 模式有缺陷 D-04</td></tr>
+</tbody>
+</table>
+</div>
+
+<pre><code>/* fifo_read 的循环体，每处理 1 字节做的事 */
+out[real_cnt] = atomic_read(CHAR, fifo->read_ptr);   /* 关+开中断 */
+atomic_inc(CHAR, &(fifo->read_ptr));                 /* 关+开中断 */
+if (read_ptr >= end) atomic_write(UINT32, ...);      /* 可能再来一次 */
+atomic_write(UINT32, &(fifo->attr), attr & ~FULL);   /* 关+开中断 */
+if (read_ptr == write_ptr) atomic_write(...);        /* 可能再来一次 */</code></pre>
+
+<div class="redline">
+<b>D-03：<code>atomic_inc(CHAR, &amp;ptr)</code> 不是"指针加 1"，而是"把指针变量的第一个字节加 1"。</b>
+<p style="margin-top:8px">宏展开为 <code>*(CHAR *)(&amp;ptr) += 1</code>。在 rv32 小端上，<code>&amp;ptr</code> 指向指针的 4 个字节，<code>(CHAR*)</code> 强转后只加<b>最低字节</b>。</p>
+<p>当指针低字节是 <code>0xFF</code> 时，<code>0xFF + 1 = 0x00</code>（<b>不进位到高位</b>），指针瞬间从 <code>...xxFF</code> 跳到 <code>...xx00</code>，回退到本 256 字节块的开头。这不崩，只是<b>读写游标错位</b>，表现为 FIFO 里的数据被覆盖或读出旧内容。</p>
+<p>触发条件：缓冲区的地址低字节在读写过程中跨过 <code>0xFF</code> 边界。64 B 缓冲恰好很少跨，所以测试期基本不发作；一旦有人调大缓冲或改内存布局，立刻变成偶发数据错乱。</p>
+<p><b>修法</b>：改为 <code>fifo-&gt;read_ptr += 1;</code>（已在关中断区内），或 <code>atomic_add(UINTPTR, &amp;read_ptr, 1)</code>。同理 <code>fifo_write</code> 里的 <code>atomic_inc(CHAR, val)</code> 也要改。</p>
+</div>
+
+<h3>5.3 定时链表（3 个）</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:22%">函数</th><th style="width:12%">复杂度</th><th style="width:16%">最坏（n=16）</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>sortlink_init</code></td><td>O(1)</td><td>2 指令</td><td>初始化表头并把 <code>timeout</code> 设为 <code>0xFFFFFFFF</code></td></tr>
+<tr><td><code>sortlink_insert</code></td><td><b>O(n)</b></td><td>约 16 次比较 + 减法</td><td>遍历累减差值，找到插入点</td></tr>
+<tr><td><code>sortlink_delete</code></td><td>O(1)</td><td>4 指令</td><td>把 <code>timeout</code> 还给后继</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>三个函数都返回 <code>UINT32</code>：<code>OS_OK</code> 或 <code>SORTLINK_TIMEOUT_INVALID</code>（<code>0x11</code>）。后者只在 <code>timeout == 0</code> 时返回——<b>0 被定义为非法超时值</b>，因为你无法区分"超时为 0"与"已到期"。</p>
+
+<div class="note">
+<b><code>sortlink_insert</code> 的遍历终止条件依赖一个微妙的事实：</b>循环变量 <code>iter</code> 在 <code>for</code> 之外声明并初始化为 NULL，循环结束后用 <code>iter == &amp;head-&gt;list</code> 判断"是否走完全表"。若表为空，<code>DLINK_FOREACH</code> 一次不执行，<code>iter</code> 保持 NULL，这个判断会失败——但空表已在第 40 行提前返回，所以不会走到。这是<b>靠前置 return 兜住的正确性</b>，重构时若删掉那个提前返回，尾部节点就会静默丢失。
+</div>
+</section>
+
+<!-- ================= 06 ================= -->
+<section id="s6">
+<h2><span class="no">06</span>对外接口设计</h2>
+<p class="lead">上层真正天天用的是 5 个宏，不是 13 个函数。宏的坑比函数深，因为它们没有类型检查。</p>
+
+<h3>6.1 宏清单</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">宏</th><th style="width:30%">展开</th><th>使用约束</th></tr></thead>
+<tbody>
+<tr><td><code>DLINK_EMPTY(node)</code></td><td><code>next==node &amp;&amp; pre==node</code></td><td>只能对<b>表头</b>用；对普通节点用无意义</td></tr>
+<tr><td><code>DLINK_GET_NEXT(node)</code></td><td><code>(node)-&gt;next</code></td><td><b>空表时返回表头自身，不是 NULL</b></td></tr>
+<tr><td><code>DLINK_GET_PRE(node)</code></td><td><code>(node)-&gt;pre</code></td><td>同上</td></tr>
+<tr><td><code>DLINK_FOREACH(pos, node)</code></td><td><code>for (pos=(node)-&gt;next; pos!=NULL &amp;&amp; pos!=(node); pos=pos-&gt;next)</code></td><td>遍历安全；<b>但循环内删除当前节点必须先取 next</b></td></tr>
+<tr><td><code>STRUCT_ENTRY(type, member, item)</code></td><td><code>((type*)((char*)(item)-OFFSET(type,member)))</code></td><td>用于从节点反查宿主；<code>item</code> 为 NULL 时得到野指针</td></tr>
+<tr><td><code>SORTLINK_LIST / TIMEOUT</code></td><td>结构体成员取址</td><td>仅供 sortlink 内部与 task 读取</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>6.2 三个易错用法</h3>
+
+<h4>错误一：用 NULL 判断遍历结束</h4>
+<pre><code>/* 错：空表时 p = H（非 NULL），循环进入后 p->next 又回到 H，死循环 */
+DLINK_NODE *p = head->next;
+while (p != NULL) { do_something(p); p = p->next; }
+
+/* 对：以表头为终止哨兵 */
+DLINK_NODE *p;
+DLINK_FOREACH(p, head) { do_something(p); }</code></pre>
+
+<h4>错误二：边遍历边删除，不先存 next</h4>
+<pre><code>/* 错：dlink_del_node 会把 p->next 置 NULL，下一步 p = p->next 变成 p = NULL */
+DLINK_FOREACH(p, head) {
+    if (should_drop(p)) dlink_del_node(p);
+}
+
+/* 对：先取后继，再删当前 */
+DLINK_NODE *p = NULL, *n = NULL;
+for (p = head->next, n = p->next; p != head; p = n, n = p->next) {
+    if (should_drop(p)) dlink_del_node(p);
+}</code></pre>
+
+<h4>错误三：把 <code>INSERT_TAIL</code> 当作"追加到队尾"</h4>
+<p>这是 D-02 在调用侧的投影，§5.1 已展开。这里只记一条判据：<b>调用点若写的是 <code>&amp;head</code>，就要问自己"我要的是插在表头之后（成为队首）还是表尾之前（成为队尾）"</b>，再决定用哪个函数名。</p>
+
+<h3>6.3 推荐的使用范式</h3>
+<pre><code>/* 场景：一个对象要在两条链上各占一位 */
+typedef struct {
+    osz_list_t node_free;      /* 链 1 */
+    osz_list_t node_used;      /* 链 2 */
+    UINT32     payload;
+} MY_OBJ;
+
+/* 入链：节点地址由 STRUCT_ENTRY 反查，绝不单独分配 */
+MY_OBJ *o = get_obj(i);
+dlink_insert_tail(&g_used_head, &o->node_used);
+
+/* 出链 + 反查宿主 */
+DLINK_NODE *p;
+DLINK_FOREACH(p, &g_used_head) {
+    MY_OBJ *item = STRUCT_ENTRY(MY_OBJ, node_used, p);
+    if (item->payload == target) {
+        dlink_del_node(p);
+        break;                 /* 已摘链，必须立即跳出 */
+    }
+}</code></pre>
+</section>
+
+<!-- ================= 07 ================= -->
+<section id="s7">
+<h2><span class="no">07</span>算法与流程设计</h2>
+<p class="lead">三套算法，三种不同的难点：链表难在指针序不能颠倒，FIFO 难在满空不可区分，定时链表难在差值必须守恒。</p>
+
+<h3>7.1 双链表插入的指针序</h3>
+<p>四条赋值，<b>顺序错一条就丢节点或成环</b>。下面的图按"新节点先接好、再改旧节点"的顺序展开——这条通则适用于所有链表插入：先让新节点把两侧接好，最后一次才让旧指针指向它。</p>
+
+<div class="svgbox">
+<svg viewBox="0 0 780 240" role="img" aria-label="双链表插入四步指针序">
+  <defs>
+    <marker id="ar" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#145c9e"/>
+    </marker>
+  </defs>
+  <text x="20" y="26" font-size="13" font-weight="700" fill="#24313f">dlink_insert_head(pos, node)：四条赋值的顺序</text>
+
+  <!-- 四个步骤横排 -->
+  <g>
+    <rect x="20" y="48" width="176" height="158" rx="8" fill="#f7f9fc" stroke="#dde3ea"/>
+    <text x="34" y="70" font-size="11" font-weight="700" fill="#145c9e">① 新节点先指 pos</text>
+    <rect x="44" y="86" width="52" height="30" rx="4" fill="#fff" stroke="#94a3b8"/>
+    <text x="70" y="106" font-size="11" text-anchor="middle" fill="#24313f">node</text>
+    <rect x="122" y="86" width="52" height="30" rx="4" fill="#fff" stroke="#94a3b8"/>
+    <text x="148" y="106" font-size="11" text-anchor="middle" fill="#24313f">pos</text>
+    <line x1="96" y1="101" x2="118" y2="101" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar)"/>
+    <text x="34" y="146" font-size="10.5" fill="#4a5464">node-&gt;next = pos;</text>
+    <text x="34" y="170" font-size="10" fill="#7a8494">此刻 pos 还看不到 node</text>
+    <text x="34" y="190" font-size="10" fill="#7a8494">旧链完整，可安全中断</text>
+  </g>
+
+  <g>
+    <rect x="204" y="48" width="176" height="158" rx="8" fill="#f7f9fc" stroke="#dde3ea"/>
+    <text x="218" y="70" font-size="11" font-weight="700" fill="#145c9e">② 新节点指向前驱</text>
+    <rect x="228" y="86" width="52" height="30" rx="4" fill="#fff" stroke="#94a3b8"/>
+    <text x="254" y="106" font-size="11" text-anchor="middle" fill="#24313f">node</text>
+    <rect x="306" y="86" width="52" height="30" rx="4" fill="#fff" stroke="#94a3b8"/>
+    <text x="332" y="106" font-size="11" text-anchor="middle" fill="#24313f">pos</text>
+    <line x1="280" y1="101" x2="302" y2="101" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar)"/>
+    <text x="218" y="146" font-size="10.5" fill="#4a5464">node-&gt;next = pos;</text>
+    <text x="218" y="166" font-size="10.5" fill="#c0392b">node-&gt;pre = pos-&gt;pre;</text>
+    <text x="218" y="182" font-size="9.5" fill="#7a8494">← 指向 pos 的前驱（图外）</text>
+    <text x="218" y="197" font-size="10" fill="#7a8494">新节点两条出边建完</text>
+  </g>
+
+  <g>
+    <rect x="388" y="48" width="176" height="158" rx="8" fill="#f7f9fc" stroke="#dde3ea"/>
+    <text x="402" y="70" font-size="11" font-weight="700" fill="#a05a00">③ 前驱改指新节点</text>
+    <rect x="412" y="86" width="52" height="30" rx="4" fill="#fff" stroke="#94a3b8"/>
+    <text x="438" y="106" font-size="11" text-anchor="middle" fill="#24313f">node</text>
+    <rect x="490" y="86" width="52" height="30" rx="4" fill="#fff" stroke="#94a3b8"/>
+    <text x="516" y="106" font-size="11" text-anchor="middle" fill="#24313f">pos</text>
+    <line x1="464" y1="101" x2="486" y2="101" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar)"/>
+    <text x="402" y="146" font-size="10.5" fill="#4a5464">node-&gt;next = pos;</text>
+    <text x="402" y="166" font-size="10.5" fill="#4a5464">node-&gt;pre = pos-&gt;pre;</text>
+    <text x="402" y="184" font-size="10.5" fill="#a05a00">pos-&gt;pre-&gt;next = node;</text>
+    <text x="402" y="198" font-size="10" fill="#7a8494">此步之后链表已连通</text>
+  </g>
+
+  <g>
+    <rect x="572" y="48" width="188" height="158" rx="8" fill="#f7f9fc" stroke="#dde3ea"/>
+    <text x="586" y="70" font-size="11" font-weight="700" fill="#1d7a54">④ 闭环最后一步</text>
+    <rect x="596" y="86" width="52" height="30" rx="4" fill="#fff" stroke="#94a3b8"/>
+    <text x="622" y="106" font-size="11" text-anchor="middle" fill="#24313f">node</text>
+    <rect x="674" y="86" width="52" height="30" rx="4" fill="#fff" stroke="#94a3b8"/>
+    <text x="700" y="106" font-size="11" text-anchor="middle" fill="#24313f">pos</text>
+    <line x1="648" y1="101" x2="670" y2="101" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar)"/>
+    <text x="586" y="146" font-size="10.5" fill="#4a5464">node-&gt;next = pos;</text>
+    <text x="586" y="166" font-size="10.5" fill="#1d7a54">pos-&gt;pre = node;</text>
+    <text x="586" y="190" font-size="10" fill="#7a8494">此刻 node 正式接入</text>
+    <text x="586" y="206" font-size="10" fill="#7a8494">前一步失序仍可恢复</text>
+  </g>
+
+  <text x="20" y="230" font-size="10.5" fill="#7a8494">通则：① ② 只写新节点自己的字段，不碰旧链；③ ④ 才改旧指针。若把 ③ 提到 ② 之前，pos-&gt;pre 已被覆盖，node-&gt;pre 就取不到正确前驱。</text>
+</svg>
+<figcaption>图 1 双链表插入的指针序。②与③不可交换——先读旧值，再覆盖。</figcaption>
+</div>
+
+<h3>7.2 环形 FIFO 的满空判定</h3>
+<p>读写游标相遇时，"空"和"满"的指针状态完全相同，因此必须靠 <code>attr</code> 里的两个标志位区分。判定与维护的完整规则：</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:18%">时刻</th><th style="width:22%">指针关系</th><th style="width:16%">full</th><th style="width:16%">empty</th><th>读/写是否允许</th></tr></thead>
+<tbody>
+<tr><td>创建后</td><td><code>r == w == start</code></td><td>0</td><td><b>1</b></td><td>只可写</td></tr>
+<tr><td>写入 n 字节（未满）</td><td><code>w != r</code></td><td>0</td><td>0</td><td>可读可写</td></tr>
+<tr><td>写满</td><td><code>w == r</code></td><td><b>1</b></td><td>0</td><td>只可读</td></tr>
+<tr><td>读空</td><td><code>r == w</code></td><td>0</td><td><b>1</b></td><td>只可写</td></tr>
+<tr><td>回绕</td><td><code>ptr &gt;= start+size</code></td><td>不变</td><td>不变</td><td>指针重置为 <code>start</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>每次读/写之后要按顺序做三件事：<b>推进游标 → 对侧标志清零 → 判断是否变成另一侧状态</b>。<code>fifo_read</code> 里对应"清 full、若 <code>r==w</code> 则置 empty"；<code>fifo_write</code> 里对应"清 empty、若 <code>w==r</code> 则置 full"。</p>
+
+<div class="redline">
+<b>D-04：<code>FIFO_WRITE_OVER</code> 模式的覆盖没有推进读游标，语义已错乱。</b>
+<p style="margin-top:8px">覆盖模式下，满了仍继续写，<code>write_ptr</code> 一路追上 <code>read_ptr</code> 后又越过它。<code>read_ptr</code> 却没有跟着前进，于是：</p>
+<p>① <code>w == r</code> 依然成立，<code>full</code> 恒为 1，此后写入全部静默丢弃；② 被"覆盖"的旧数据其实没被覆盖——写入位置是 <code>w</code> 而不是 <code>r</code>，缓冲区里同时存在新旧两段，读出顺序错乱。</p>
+<p><b>正确的覆盖语义</b>是：满时先把 <code>read_ptr</code> 推进一格（丢弃最老字节），再写。当前实现缺这一步，所以 <code>OVER</code> 模式<b>不可用</b>。当前唯一使用者 shell 用的是 <code>FIFO_WRITE_STOP</code>，因此该缺陷未暴露——这属于"死参数"，建议直接删掉 <code>OVER</code> 枚举值，而不是修补它。</p>
+</div>
+
+<h3>7.3 定时链表的差值插入</h3>
+<p><code>timeout</code> 存的是<b>"在我之前还有多少 tick"</b>，不是绝对到期时刻。这样队首的 <code>timeout</code> 就是"距离下一个到期还有多久"，tick 中断只需减队首一个值，O(1)。</p>
+
+<div class="svgbox">
+<svg viewBox="0 0 780 300" role="img" aria-label="差值定时链表插入示意">
+  <defs>
+    <marker id="ar2" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#145c9e"/>
+    </marker>
+    <marker id="ar3" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#1d7a54"/>
+    </marker>
+  </defs>
+
+  <text x="20" y="26" font-size="13" font-weight="700" fill="#24313f">插入前：三个节点，timeout 为相对差值</text>
+
+  <rect x="20" y="44" width="64" height="44" rx="6" fill="#eef2f7" stroke="#94a3b8"/>
+  <text x="52" y="71" font-size="11" text-anchor="middle" fill="#4a5464">head</text>
+
+  <rect x="140" y="44" width="110" height="44" rx="6" fill="#fff" stroke="#145c9e"/>
+  <text x="195" y="62" font-size="11" text-anchor="middle" fill="#24313f">A</text>
+  <text x="195" y="79" font-size="11" text-anchor="middle" fill="#145c9e" font-weight="700">5</text>
+
+  <rect x="306" y="44" width="110" height="44" rx="6" fill="#fff" stroke="#145c9e"/>
+  <text x="361" y="62" font-size="11" text-anchor="middle" fill="#24313f">B</text>
+  <text x="361" y="79" font-size="11" text-anchor="middle" fill="#145c9e" font-weight="700">3</text>
+
+  <rect x="472" y="44" width="110" height="44" rx="6" fill="#fff" stroke="#145c9e"/>
+  <text x="527" y="62" font-size="11" text-anchor="middle" fill="#24313f">C</text>
+  <text x="527" y="79" font-size="11" text-anchor="middle" fill="#145c9e" font-weight="700">7</text>
+
+  <line x1="86" y1="66" x2="136" y2="66" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar2)"/>
+  <line x1="252" y1="66" x2="302" y2="66" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar2)"/>
+  <line x1="418" y1="66" x2="468" y2="66" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar2)"/>
+
+  <text x="620" y="60" font-size="10.5" fill="#5c6675">绝对到期 = 累加</text>
+  <text x="620" y="78" font-size="10.5" fill="#5c6675">A=5  B=8  C=15</text>
+
+  <text x="20" y="122" font-size="12.5" font-weight="700" fill="#1d7a54">插入 D，timeout = 6</text>
+
+  <rect x="20" y="140" width="64" height="44" rx="6" fill="#eef2f7" stroke="#94a3b8"/>
+  <text x="52" y="167" font-size="11" text-anchor="middle" fill="#4a5464">head</text>
+
+  <rect x="120" y="140" width="98" height="44" rx="6" fill="#fff" stroke="#145c9e"/>
+  <text x="169" y="158" font-size="11" text-anchor="middle" fill="#24313f">A</text>
+  <text x="169" y="175" font-size="11" text-anchor="middle" fill="#145c9e" font-weight="700">5</text>
+
+  <rect x="254" y="140" width="98" height="44" rx="6" fill="#e9f5ef" stroke="#1d7a54" stroke-width="1.6"/>
+  <text x="303" y="158" font-size="11" text-anchor="middle" fill="#1d7a54">D（新）</text>
+  <text x="303" y="175" font-size="11" text-anchor="middle" fill="#1d7a54" font-weight="700">1</text>
+
+  <rect x="388" y="140" width="98" height="44" rx="6" fill="#fff" stroke="#145c9e"/>
+  <text x="437" y="158" font-size="11" text-anchor="middle" fill="#24313f">B</text>
+  <text x="437" y="175" font-size="11" text-anchor="middle" fill="#c0392b" font-weight="700">2</text>
+
+  <rect x="522" y="140" width="98" height="44" rx="6" fill="#fff" stroke="#145c9e"/>
+  <text x="571" y="158" font-size="11" text-anchor="middle" fill="#24313f">C</text>
+  <text x="571" y="175" font-size="11" text-anchor="middle" fill="#145c9e" font-weight="700">7</text>
+
+  <line x1="86" y1="162" x2="116" y2="162" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar2)"/>
+  <line x1="220" y1="162" x2="250" y2="162" stroke="#1d7a54" stroke-width="1.8" marker-end="url(#ar3)"/>
+  <line x1="354" y1="162" x2="384" y2="162" stroke="#1d7a54" stroke-width="1.8" marker-end="url(#ar3)"/>
+  <line x1="488" y1="162" x2="518" y2="162" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar2)"/>
+
+  <text x="646" y="158" font-size="10.5" fill="#5c6675">A=5  D=6</text>
+  <text x="646" y="176" font-size="10.5" fill="#5c6675">B=8  C=15</text>
+
+  <text x="20" y="222" font-size="10.5" fill="#4a5464">遍历：A 的 5 ≤ 6 → link 减为 1；B 的 3 &gt; 1 → 停在 B 之前，B 的 3 改成 3−1=2，D 取剩余的 1。</text>
+  <text x="20" y="242" font-size="10.5" fill="#4a5464">只有 B 变了（3→2），A 与 C 不动——因为 A 在插入点之前，C 在 B 之后、其后继关系未变。</text>
+  <text x="20" y="262" font-size="10.5" fill="#c0392b">常见误解：以为"插在 B 前"会让 C 也减 1。不会——差值只对紧邻的后继重新分配。</text>
+  <text x="20" y="282" font-size="10.5" fill="#7a8494">守恒条件：从 head 累加到某节点的值 = 该节点的绝对到期 tick。插入后累计应完全等于插入前。</text>
+</svg>
+<figcaption>图 2 差值定时链表的插入。核心不是"插到哪"，而是"差值怎么重分配"。</figcaption>
+</div>
+
+<h3>7.4 删除时的差值回还</h3>
+<pre><code>UINT32 sortlink_delete(SORT_LINK *link)
+{
+    SORT_LINK *next_sl = inner_get_next_sort_link(link);
+    PSORTLINK_TIMEOUT(next_sl) += PSORTLINK_TIMEOUT(link);
+    dlink_del_node(&(PSORTLINK_LIST(link)));
+    return OS_OK;
+}</code></pre>
+
+<p>摘掉一个节点，必须把它"欠后继的那段路"补给后继，否则后继的到期时刻会整体提前 <code>link-&gt;timeout</code> 个 tick。<b>加而不是减</b>，因为差值表示"还要等多久"，中间少了一个等待者，后继要等的相对时间反而变长。</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:18%">操作</th><th style="width:26%">对后继的影响</th><th>算术</th></tr></thead>
+<tbody>
+<tr><td>插入到中间</td><td>后继的差值<b>变小</b></td><td><code>next-&gt;timeout -= new-&gt;timeout</code></td></tr>
+<tr><td>删除中间节点</td><td>后继的差值<b>变大</b></td><td><code>next-&gt;timeout += node-&gt;timeout</code></td></tr>
+<tr><td>删除尾节点</td><td>无后继（<code>next</code> 是表头）</td><td><b>不应加到表头</b>，见 D-07</td></tr>
+<tr><td>tick 到期</td><td>队首减 1，为 0 则出队</td><td><code>head-&gt;next-&gt;timeout--</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="warn">
+<b>插入与删除的算术必须严格互逆。</b>插 <code>X</code> 到 <code>A</code> 与 <code>B</code> 之间做了两件事：<code>X = 原差 - A</code>、<code>B = 原差 - X</code>。删 <code>X</code> 只做了一件：<code>B += X</code>。两项相加应还原成 <code>B</code> 的原值——这是可以用单测直接验证的<b>不变量</b>（§11.2 用例 T-06）。
+</div>
+</section>
+
+<!-- ================= 08 ================= -->
+<section id="s8">
+<h2><span class="no">08</span>实时性设计</h2>
+<p class="lead">本模块在中断里被调用的频率比在任何地方都高。这里只关心两件事：最坏多少条指令、关中断的窗有多长。</p>
+
+<h3>8.1 指令数与关中断窗</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">操作</th><th style="width:14%">最坏指令</th><th style="width:16%">关中断窗</th><th>调用场景</th></tr></thead>
+<tbody>
+<tr><td><code>dlink_insert_head/tail</code></td><td>4 store</td><td><b>0</b>（不开中断）</td><td>调度、IPC 唤醒，全部在已关中断区内调用</td></tr>
+<tr><td><code>dlink_del_node</code></td><td>4 store</td><td><b>0</b></td><td>同上</td></tr>
+<tr><td><code>sortlink_insert</code></td><td>≈ 5×n（n≤16）</td><td><b>0</b>（由调用方关）</td><td>任务延时、超时等待</td></tr>
+<tr><td><code>sortlink_delete</code></td><td>4 store</td><td><b>0</b></td><td>唤醒时摘除</td></tr>
+<tr><td><code>fifo_read</code>（64 B）</td><td><b>≈ 256</b></td><td><b>4×64 = 256 次开关</b></td><td>shell 取字节</td></tr>
+<tr><td><code>fifo_write</code>（1 B）</td><td>≈ 4</td><td>4 次开关</td><td>串口 ISR 收字节</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="redline">
+<b>D-08：链表操作本身不关中断，正确性完全依赖调用方。</b>
+<p style="margin-top:8px"><code>dlink_*</code> 和 <code>sortlink_*</code> 内部<b>没有任何保护</b>。这是有意的设计——它们要被在已关中断的上下文里调用，自己再关一次是浪费。代价是：<b>任何在开中断状态下调用它们的代码都是错的</b>，而这种错不会崩、不会报错，只会在<code>insert</code> 与 <code>insert</code> 交错时把链表写成环。</p>
+<p>现状检查：task / sem / mutex / event 的调用点都在 <code>OSZ_INT_LOCK</code> 或调度器关中断区内，正确。但<b>没有任何机制防止新增调用点漏关</b>。建议在 debug 构建里加一条断言：<code>ASSERT(!(CSR_READ(mstatus) &amp; MSTATUS_MIE))</code>，让"忘了关中断"在第一次执行时就崩。</p>
+</div>
+
+<h3>8.2 FIFO 的关中断粒度问题</h3>
+<p><code>fifo_read</code> 每处理一个字节要开关中断 4 次（读、推进、回绕判断、标志更新）。读满 64 B 就是 256 次 <code>mstatus</code> 读改写。在 100 MHz 的核上，每次约 10~20 个周期，总计 <b>3000~5000 周期 ≈ 30~50 μs</b>——对 shell 无所谓，但对"串口收包 + 实时任务"并存的场景就是可见的抖动。</p>
+
+<pre><code>/* 现状：逐字节保护 */
+for (i = 0; i &lt; size; i++) {
+    out[i] = atomic_read(CHAR, fifo->read_ptr);   /* 开关×1 */
+    atomic_inc(CHAR, &(fifo->read_ptr));          /* 开关×2 */
+    ...
+    atomic_write(UINT32, &(fifo->attr), ...);     /* 开关×3 */
+    ...
+}
+
+/* 建议：整包一次保护，循环体内全部裸操作 */
+UINT32 save;
+ARCH_INT_LOCK(save);
+n = min(size, avail(fifo));
+for (i = 0; i &lt; n; i++) { out[i] = *fifo->read_ptr++; wrap(fifo); }
+update_attr(fifo);
+ARCH_INT_UNLOCK(save);</code></pre>
+
+<p>改法把 256 次开关压成 1 次，代价是关中断窗从"每字节几十周期"变成"整包几百周期"。<b>对 64 B 缓冲，后者反而更短</b>：单次开关的固定开销（读 CSR、写 CSR 各一次）比逐字节省下的可中断性更值钱。</p>
+
+<h3>8.3 与调度器的时序契约</h3>
+<p><code>sortlink</code> 的队首 <code>timeout</code> 直接被 tick 中断读取：<b>每 tick 把队首减 1，减到 0 就摘下来交给调度器</b>。因此有两条硬约束：</p>
+<ul>
+<li><b>tick 中断里只能改队首，不能遍历。</b>遍历是 O(n)，n=16 也在中断里，但没必要——只有队首会到期。</li>
+<li><b>任何对 <code>g_task_sortlink</code> 的修改都必须在关中断区内完成</b>，否则 tick 中断可能在"节点已摘、<code>timeout</code> 未还"的瞬间读到错值。</li>
+</ul>
+</section>
+
+<!-- ================= 09 ================= -->
+<section id="s9">
+<h2><span class="no">09</span>小型化设计</h2>
+<p class="lead">四个子模块有三个裁剪开关，但缺一个——缺的那个恰好是最该删的。</p>
+
+<h3>9.1 现有开关</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:30%">宏</th><th style="width:12%">默认</th><th style="width:20%">关掉后消失的符号</th><th>影响</th></tr></thead>
+<tbody>
+<tr><td><code>OSZ_CFG_STRUCT</code></td><td>y</td><td>整个模块</td><td>关掉则 task/ipc/shell 全部编译失败——实际不可关</td></tr>
+<tr><td><code>OSZ_CFG_STRUCT_DLINK</code></td><td>y</td><td><code>dlink_*</code> 4 个</td><td>关掉后全内核无链表，等于不可用</td></tr>
+<tr><td><code>OSZ_CFG_STRUCT_FIFO</code></td><td>y</td><td><code>fifo_*</code> 6 个</td><td><b>可关</b>：仅 shell 使用，shell 也关时可省 80 B</td></tr>
+<tr><td><code>OSZ_CFG_STRUCT_SORTLINK</code></td><td>y</td><td><code>sortlink_*</code> 3 个</td><td><b>可关</b>：任务延时会退化，需 task 同步裁剪</td></tr>
+<tr><td><code>OSZ_CFG_STRUCT_SINGLE_LINK</code></td><td><b>不存在</b></td><td>—</td><td><b>幽灵模块</b>，见 §9.2</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>9.2 幽灵模块的处置 <span class="badge b-risk">D-09</span></h3>
+<p><code>single_link</code> 的特殊之处在于它<b>同时具备三种矛盾状态</b>：在源码树里存在、在构建系统里不存在、在类型系统里抢名字。</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:24%">维度</th><th style="width:24%">实际情况</th><th>风险</th></tr></thead>
+<tbody>
+<tr><td>源码</td><td>头文件 8 行（仅 typedef），<code>.c</code> 为 0 字节</td><td>无任何功能，纯占位</td></tr>
+<tr><td>构建</td><td><code>config.mk</code> 里无开关，<code>-I</code> 未加入</td><td>当前不会被编译进来</td></tr>
+<tr><td>类型名</td><td>typedef 了 <code>osz_list_t</code>，与 <code>dlink.h</code> 撞名</td><td><b>一旦有人手动加 <code>-I</code> 就炸</b></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="redline">
+<b>处置建议：删除整个 <code>single_link</code> 目录。</b>
+<p style="margin-top:8px">三条理由：① 零实现、零使用者，删掉不损失能力；② 它占用的 <code>osz_list_t</code> 是全内核最高频的类型名，留着就是给未来的 include 顺序埋雷；③ 真要单链表，用 <code>DLINK_NODE</code> 只用 <code>next</code> 一条边即可，多花 4 B 换类型系统里只有一个 <code>osz_list_t</code>。</p>
+<p>如果坚持保留，最低限度要：改名（如 <code>SLINK_NODE</code>）、加构建开关、在头文件里加 <code>#error</code> 提示"与 dlink 的 osz_list_t 冲突，勿同时包含"。</p>
+</div>
+
+<h3>9.3 裁剪后的体积效果</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:30%">配置</th><th style="width:20%">.text 估算</th><th style="width:20%">静态 RAM</th><th>适用</th></tr></thead>
+<tbody>
+<tr><td>全开（dlink+fifo+sortlink）</td><td>≈ 900 B</td><td>192 B（sortlink 16 个）</td><td>默认</td></tr>
+<tr><td>关 fifo（shell 同关）</td><td>≈ 620 B</td><td>192 B</td><td>无 shell 的 minimal</td></tr>
+<tr><td>关 fifo + sortlink</td><td>≈ 380 B</td><td><b>0 B</b></td><td>只剩调度，无延时/超时</td></tr>
+</tbody>
+</table>
+</div>
+<p>体积数字是估算（按各函数指令数累计），需在 minimal 构建里用 <code>size</code> 实测替换。关键结论是：<b>sortlink 是唯一贡献静态 RAM 的子模块</b>（16 × 12 B），关掉它就是 0 静态占用。</p>
+</section>
+
+<!-- ================= 10 ================= -->
+<section id="s10">
+<h2><span class="no">10</span>错误处理与安全性设计</h2>
+<p class="lead">本次核查共确认 13 项缺陷，其中 3 项会导致静默数据错误（不崩、不报），必须在 P1 修掉。</p>
+
+<h3>10.1 缺陷总表</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:6%">编号</th><th style="width:22%">缺陷</th><th style="width:10%">等级</th><th style="width:26%">后果</th><th>位置</th></tr></thead>
+<tbody>
+<tr><td>D-01</td><td><code>osz_list_t</code> 双重定义</td><td><b>P0</b></td><td>同时包含时按 8 B 分配、4 B 使用，越界 2 字节</td><td><code>single_link.h:5</code> vs <code>dlink.h:10</code></td></tr>
+<tr><td>D-02</td><td><code>insert_tail</code> 实际是头插</td><td><b>P0</b></td><td>等待队列变 LIFO，早期等待者可能饿死</td><td><code>dlink.c:24</code> + 12 处调用</td></tr>
+<tr><td>D-03</td><td><code>atomic_inc(CHAR, &amp;ptr)</code> 只加低字节</td><td><b>P0</b></td><td>指针跨 <code>0xFF</code> 时回退，FIFO 数据错乱</td><td><code>fifo.c:61,81,82</code></td></tr>
+<tr><td>D-04</td><td><code>OVER</code> 模式不推进读游标</td><td>P1</td><td>覆盖后满标志恒真、数据错序；当前无使用者</td><td><code>fifo.c:73</code></td></tr>
+<tr><td>D-05</td><td><code>fifo_create</code> 首个分配未判空</td><td>P1</td><td>池耗尽时崩在 shell 初始化，报错位置误导</td><td><code>fifo.c:29</code></td></tr>
+<tr><td>D-06</td><td><code>fifo_delete</code> 形参置 NULL 无效</td><td>P2</td><td>调用者悬垂指针；当前零调用者</td><td><code>fifo.c:49</code></td></tr>
+<tr><td>D-07</td><td>删尾节点污染表头哨兵</td><td>P1</td><td><code>head-&gt;timeout</code> 被 <code>+=</code> 破坏，哑弹</td><td><code>sortlink.c:65</code></td></tr>
+<tr><td>D-08</td><td>链表操作无内建保护</td><td>P1</td><td>开中断下调用即可能成环，无检测</td><td>全模块</td></tr>
+<tr><td>D-09</td><td><code>single_link</code> 幽灵模块</td><td>P1</td><td>零实现却占用类型名</td><td><code>kernel/struct/single_link/</code></td></tr>
+<tr><td>D-10</td><td><code>attr</code> 更新非原子</td><td>P1</td><td>读-改-写丢更新，标志与实际不符</td><td><code>fifo.c:65,86</code></td></tr>
+<tr><td>D-11</td><td><code>sortlink_delete</code> 重复删除崩</td><td>P2</td><td>解引用 NULL 派生野指针；属"宁可崩"设计</td><td><code>sortlink.c:64</code></td></tr>
+<tr><td>D-12</td><td>错误码 base 不合规范</td><td>P2</td><td><code>0x11</code> 与全局子系统号冲突</td><td><code>inner_sortlink_err.h:4</code></td></tr>
+<tr><td>D-13</td><td>内核内使用 <code>printf</code></td><td>P2</td><td>违反 P4「内核去 printf」，且不可裁剪</td><td><code>sortlink.c:7-15</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>10.2 三条 P0 的详细说明</h3>
+
+<h4>D-01 类型名冲突</h4>
+<p>见 §2.4。<b>修法</b>：删 <code>single_link</code>；或在 <code>dlink.h</code> 与 <code>single_link.h</code> 各自加 <code>BUILD_BUG_ON</code> 互斥检查。</p>
+
+<h4>D-02 等待队列的顺序反转</h4>
+<p>见 §5.1。<b>修法</b>建议把函数改名为 <code>insert_before</code> / <code>insert_after</code>，再由每个调用点显式选择。改完后要重跑 IPC 的公平性用例：<b>三个任务按 A→B→C 顺序 <code>sem_wait</code>，单次 <code>sem_post</code> 必须唤醒 A</b>。当前实现会唤醒 C。</p>
+
+<h4>D-03 指针加一变成字节加一</h4>
+<p>见 §5.2。<b>修法</b>：<code>fifo.c</code> 里 3 处 <code>atomic_inc(CHAR, ...)</code> 改为裸 <code>ptr += 1</code>（已在关中断区）或 <code>atomic_add(UINTPTR, ...)</code>。</p>
+<p>这条的危险性在于<b>它几乎不会在测试里出现</b>：64 B 缓冲落在 256 B 对齐块内部时，读写全程不跨 <code>0xFF</code>，永远正常。触发条件是内存布局变化——换链接脚本、改池大小、加一个全局变量，都可能让 shell 缓冲刚好跨过边界，然后表现为"偶发丢字符"。</p>
+
+<h3>10.3 printf 的处置</h3>
+<p><code>inner_debug_sortlink</code> 是 <code>STATIC</code> 且<b>无调用者</b>，属于死代码。它 include 了 <code>printf</code>，在链接时会被 <code>--gc-sections</code> 回收，但源码层面仍违反 P4 约束。</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:22%">方案</th><th style="width:26%">做法</th><th>评价</th></tr></thead>
+<tbody>
+<tr><td>删除</td><td>整段移除</td><td><b>推荐</b>：无调用者，调试靠 shell 命令 <code>os_mem</code> 那套机制</td></tr>
+<tr><td>包进宏</td><td><code>#ifdef OSZ_CFG_SORTLINK_DUMP</code></td><td>保留现场，但多一个配置项</td></tr>
+<tr><td>改用 DFX</td><td>走记录环输出</td><td>过度设计，不该为死代码引入依赖</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>10.4 断言策略</h3>
+<p>本模块的 <code>ASSERT</code> 全部是"指针非空"检查，共 11 处。问题在于 <b>release 构建下 <code>ASSERT</code> 通常被编译为空</b>，于是这些检查在量产固件里不存在，空指针直接解引用。</p>
+
+<div class="note">
+<b>建议分两档：</b>入口参数检查用 <code>OSZ_ERR_PTR</code> 语义（返回错误码），不进 <code>ASSERT</code>；内部不变量（如"表头的 next 与 pre 互逆"）才用 <code>ASSERT</code>，并接受它在 release 下消失——因为那是"代码写错了"，不是"调用方传错了"。
+</div>
+
+<div class="code"><pre><code>/* 现状：所有检查都是 ASSERT，release 下全空 */
+VOID dlink_insert_tail(DLINK_NODE *pos, DLINK_NODE *node)
+{
+    ASSERT(node);
+    ASSERT(pos);
+    ...
+}
+
+/* 建议：链表操作返回错误码 + debug 断言双轨 */
+UINT32 dlink_insert_after(DLINK_NODE *pos, DLINK_NODE *node)
+{
+    if (pos == NULL || node == NULL) return OSZ_ERR_INVAL;
+    ASSERT(pos->next != NULL &amp;&amp; pos->pre != NULL);
+    ...
+    return OSZ_OK;
+}</code></pre></div>
+
+<h3>10.5 安全边界</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:24%">威胁</th><th style="width:30%">触发方式</th><th>当前防护</th></tr></thead>
+<tbody>
+<tr><td>链表成环</td><td>同一节点插两次，或未关中断并发插入</td><td><b>无</b>。成环后遍历死循环，看门狗可救</td></tr>
+<tr><td>跨链污染</td><td>把一个节点同时插到两条链</td><td><b>无</b>。第二条链写入会覆盖第一条的指针</td></tr>
+<tr><td>FIFO 溢出</td><td>调用方传入 <code>size</code> 大于实际缓冲</td><td><b>无</b>。<code>fifo_write</code> 信任调用方的 <code>size</code></td></tr>
+<tr><td>节点地址伪造</td><td><code>STRUCT_ENTRY</code> 传入非法地址</td><td><b>无</b>。得到的宿主指针为野指针</td></tr>
+</tbody>
+</table>
+</div>
+<p>四条都"无防护"，因为本模块定位是最底层原语，不承担校验成本。<b>补偿措施放在调用方与 debug 构建</b>：debug 下给每个 <code>DLINK_NODE</code> 加 <code>magic</code>（+4 B）并在插入/删除时校验，可把"跨链污染"从静默变成当场崩。</p>
+</section>
+
+<!-- ================= 11 ================= -->
+<section id="s11">
+<h2><span class="no">11</span>可测试性设计</h2>
+<p class="lead">容器原语最适合单测：无依赖、无时序、可穷举。当前 <code>kernel/struct</code> 下没有任何测试文件。</p>
+
+<h3>11.1 测试分层</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:20%">层次</th><th style="width:26%">手段</th><th>覆盖</th></tr></thead>
+<tbody>
+<tr><td>主机单测</td><td>现有 <code>test/</code> + gtest，直接编译 <code>dlink.c</code>/<code>fifo.c</code>/<code>sortlink.c</code></td><td>指针序、差值守恒、满空边界</td></tr>
+<tr><td>QEMU 系统测</td><td>板级框架跑 IPC 公平性用例</td><td>D-02 修复后的唤醒顺序</td></tr>
+<tr><td>故障注入</td><td>分配器返回 NULL、指针低字节设 <code>0xFF</code></td><td>D-03、D-05 的失败路径</td></tr>
+<tr><td>静态检查</td><td><code>nm</code> 查符号、<code>grep</code> 查 include 方向</td><td>裁剪后符号消失、无反向依赖</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>11.2 必须有的用例</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:8%">编号</th><th style="width:26%">用例</th><th style="width:30%">步骤</th><th>判据</th></tr></thead>
+<tbody>
+<tr><td>T-01</td><td>空表遍历零次</td><td><code>init(h)</code>；<code>DLINK_FOREACH</code> 计数</td><td>计数 == 0，且 <code>h.next==h.pre==&amp;h</code></td></tr>
+<tr><td>T-02</td><td>单元素插删</td><td>插 A → 删 A</td><td>删后 <code>A.next==A.pre==NULL</code>；表为空</td></tr>
+<tr><td>T-03</td><td>头插/尾插顺序</td><td>依次插 A、B、C（用 <code>insert_tail(&amp;h)</code>）</td><td><b>遍历结果必须是 C B A</b>（记录当前行为，D-02 修复后改为 A B C）</td></tr>
+<tr><td>T-04</td><td>二次删除必崩</td><td>删 A 两次</td><td>第二次访问 <code>0x0</code>（用死亡测试断言）</td></tr>
+<tr><td>T-05</td><td>FIFO 容量边界</td><td><code>create(64)</code>，连续写 64 次</td><td><b>第 64 次写返回 0</b>（只能存 63），读 63 次后 empty</td></tr>
+<tr><td>T-06</td><td>差值守恒</td><td>插 A(5) B(8) C(15)；插 D(6)；删 D</td><td>删后 A=5 B=3 C=7，与插入前<b>逐值相等</b></td></tr>
+<tr><td>T-07</td><td>指针跨 0xFF</td><td>构造缓冲使 <code>read_ptr</code> 低字节 = <code>0xFF</code>，读 2 字节</td><td>D-03 修复前：指针回跳，数据错；修复后正常回绕</td></tr>
+<tr><td>T-08</td><td>分配失败回滚</td><td>mock <code>osz_zalloc</code> 第二次返回 NULL</td><td><code>fifo_create</code> 返回 NULL 且第一次分配已释放</td></tr>
+<tr><td>T-09</td><td>删尾不污染表头</td><td>插 A(5) B(3)；删 B</td><td><code>head.timeout</code> 仍为 <code>0xFFFFFFFF</code>（D-07 修复后）</td></tr>
+<tr><td>T-10</td><td>IPC 唤醒顺序</td><td>A、B、C 依次 <code>sem_wait</code>，一次 <code>post</code></td><td><b>唤醒 A</b>（D-02 修复后）</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>11.3 度量指标</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:26%">指标</th><th style="width:20%">目标</th><th>测法</th></tr></thead>
+<tbody>
+<tr><td>链表操作最坏周期</td><td>≤ 40 周期</td><td>QEMU 里 <code>mcycle</code> 前后差，10 万次取最大值</td></tr>
+<tr><td>FIFO 单字节写</td><td>≤ 60 周期</td><td>同上；整包改造后应降到 ≤ 20</td></tr>
+<tr><td>sortlink 插入（n=16）</td><td>≤ 400 周期</td><td>满表插入测</td></tr>
+<tr><td>代码体积</td><td>≤ 1 KB</td><td><code>size</code> 查 <code>.text</code> 增量（minimal vs 全开）</td></tr>
+<tr><td>静态 RAM</td><td>192 B</td><td><code>sizeof(SORT_LINK) × 16</code>，可用 <code>nm</code> 校验</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>11.4 与其它模块文档的接口</h3>
+<p>下游模块引用本模块时，只需回指三处，不要重复描述：</p>
+<ul>
+<li><b>节点的内嵌约定</b>：§1.3 铁律 ①、§4.1 —— 决定 TCB / 控制块怎么排布。</li>
+<li><b>插入顺序语义</b>：§5.1 的 D-02 —— 决定等待队列是 FIFO 还是 LIFO，IPC 三份文档都要受它约束。</li>
+<li><b>关中断契约</b>：§8.1 的 D-08 —— 决定所有调用点必须已在关中断区内。</li>
+</ul>
+
+<div class="warn">
+<b>本文的未闭环项（2 条）</b><br>
+① <b>D-02 修复路线未定</b>：改函数名（方案 ①，推荐）还是改实现（方案 ②）。这会影响 12 处调用点与 IPC 三份文档的公平性描述，建议在写 IPC 文档之前定。<br>
+② <b><code>fifo</code> 是否改为调用方提供缓冲</b>：改了可让 struct 零分配、切断对 mem 的依赖，但 shell 要改初始化代码。属"改不改都能跑"的取舍，不阻塞开工。
+</div>
+</section>
+
+<p class="foot">OSZ 数据结构模块详细设计 · v1.0-draft · 2026-11-30 · 源码基线 <code>kernel/struct</code> 287 行 / main @ 78b2b96<br>
+全局约定见 <code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.1 §4；架构决策见 <code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.8</p>
+
+</div>
+</body>
+</html>
