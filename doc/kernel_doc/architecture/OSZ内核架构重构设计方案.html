@@ -98,8 +98,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.8 定稿 · 待复审</span>
-      <span>版本：v0.8</span>
+      <span>状态：v0.9 定稿 · 待复审</span>
+      <span>版本：v0.9</span>
       <span>日期：2026-11-30</span>
       <span>基线：main @ 920bcc5</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
@@ -239,7 +239,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
   <text x="20" y="240" font-size="13" fill="#5c6675" font-weight="600">L1</text>
   <rect x="70" y="212" width="640" height="66" rx="8" fill="#f2fbf6" stroke="#1d7a54"/>
   <text x="90" y="238" font-size="14" fill="#14503a" font-weight="600">底座（所有模块的共同语言）</text>
-  <text x="90" y="260" font-size="12.5" fill="#3a4454">object（身份/生命周期） · err（结构化与通道） · log（记录式） · context（谁在跑）</text>
+  <text x="90" y="260" font-size="12.5" fill="#3a4454">object · container（dlink/sortlink/fifo） · err · log · context</text>
 
   <text x="20" y="328" font-size="13" fill="#5c6675" font-weight="600">L0</text>
   <rect x="70" y="306" width="640" height="56" rx="8" fill="#f7f3e8" stroke="#c8a45a"/>
@@ -287,13 +287,13 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 
   <rect x="26" y="24" width="276" height="120" rx="10" fill="#e8f0f9" stroke="#145c9e"/>
   <text x="46" y="52" font-size="14.5" fill="#123c63" font-weight="700">osz_obj_t　身份 · 生命周期</text>
-  <text x="46" y="76" font-size="12" fill="#3a4454">type / refcnt / owner / state</text>
-  <text x="46" y="96" font-size="12" fill="#3a4454">name（可裁）　gen 在槽表，不在此</text>
+  <text x="46" y="76" font-size="12" fill="#3a4454">type / state / owner / reserved</text>
+  <text x="46" y="96" font-size="12" fill="#3a4454">无 obj_list / refcnt　gen 在槽表</text>
   <text x="46" y="124" font-size="12" fill="#145c9e">访问者：IPC · DFX · 对象管理器</text>
 
   <rect x="322" y="24" width="276" height="120" rx="10" fill="#f2fbf6" stroke="#1d7a54"/>
   <text x="342" y="52" font-size="14.5" fill="#14503a" font-weight="700">osz_task_t　调度属性</text>
-  <text x="342" y="76" font-size="12" fill="#3a4454">priority / sched_state</text>
+  <text x="342" y="76" font-size="12" fill="#3a4454">priority / sched_state / stack_size</text>
   <text x="342" y="96" font-size="12" fill="#3a4454">ready_node / blocking sortlink</text>
   <text x="342" y="124" font-size="12" fill="#1d7a54">访问者：调度器 · 任务管理器</text>
 
@@ -316,31 +316,54 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>5.1 结构与所有权</h3>
+<p>对象体只保存“身份与显式生命周期”，不承担遍历、共享引用或诊断索引。对象已经固定在类型池里，遍历对象就是遍历池槽；<code>obj_list</code> 与运行期 <code>refcnt</code> 均不进入对象体。</p>
 <pre><code>typedef struct osz_obj_t {          /* 身份 + 生命周期，L1 */
-    uint32_t  type;                 /* TASK / SEM / EVT / MUTEX / SWT */
-    uint16_t  refcnt;               /* 仅慢路径使用，热路径不碰 */
-    uint16_t  owner;                /* domain(4) | id(12)：任务 / 中断 / 启动 */
-    uint32_t  state;                /* ALIVE / DEGRADED / DEAD */
-} osz_obj_t;                        /* gen 不在这里：由槽表 sz_slot_t 持有，见 §8.3 红线 */
+    uint8_t   type;                 /* OSZ_OT_*：编译期固定枚举 */
+    uint8_t   state;                /* ALIVE / DEGRADED / DEAD */
+    uint16_t  owner;                /* domain(4) | id(12) */
+    uint32_t  reserved;             /* 置 0；为后续对象标志预留 */
+} osz_obj_t;                        /* 8 B；gen 只在槽表 */
 
-typedef struct osz_task_t {         /* 调度属性，只有调度器关心 */
-    osz_obj_t            obj;       /* 首成员继承 */
-    osz_context_t       *ctx;       /* 非拥有指针，唯一跨段引用 */
-    uint16_t             priority;
-    uint8_t              sched_state;   /* RUNNING/READY/BLOCKING：与对象状态分离 */
-    osz_list_t           ready_node;
-    osz_sortlink_t       blocking;
-} osz_task_t;
+typedef struct osz_task_t {         /* 调度属性与栈需求 */
+    osz_obj_t       obj;            /* 偏移 0，首成员继承 */
+    osz_context_t  *ctx;            /* 非拥有指针，arch 独占上下文 */
+    uint32_t        stack_size;     /* 申请的栈需求，用于选档与水位归一 */
+    uint8_t         priority;       /* 0 = 最高 */
+    uint8_t         sched_state;    /* RUNNING/READY/BLOCKING/... */
+    uint8_t         flags;          /* 自删除等任务标志 */
+    uint8_t         tid;            /* 1..16，0 保留给 idle */
+    osz_list_t      ready_node;     /* 8 B，内嵌就绪/等待节点 */
+    osz_sortlink_t  blocking;       /* 12 B，内嵌差值延时节点 */
+} osz_task_t;                       /* 40 B（rv32，4 B 对齐） */
 
 typedef struct osz_context_t {      /* 执行上下文，arch 独占 */
     uintptr_t sp;
     uintptr_t stack_top;
     uintptr_t stack_bottom;
     uint32_t  magic;                /* 栈水位与越界自检，可裁 */
-} osz_context_t;                    /* 寄存器帧仍在任务栈上，不进结构体 */
-</code></pre>
+} osz_context_t;                    /* 16 B；寄存器帧仍在任务栈 */</code></pre>
 
-<p><b>关键变化是“两个状态机分离”：</b>原来 <code>tsk_state</code> 一个 8 bit 字段既表达 <code>TSK_FLAG_FREE</code>（对象死没死），又表达 <code>RUNNING/READY/BLOCKING</code>（调度状态）。B004 里“状态变成 0xc”的困惑，根源就在这里。拆分后对象状态归 <code>osz_obj_t.state</code>，调度状态归 <code>osz_task_t.sched_state</code>，两者迁移由不同模块负责。</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:12%">偏移</th><th style="width:26%">字段</th><th style="width:12%">大小</th><th>唯一所有者与用途</th></tr></thead>
+<tbody>
+<tr><td>0</td><td><code>obj</code></td><td>8 B</td><td>对象管理器：身份、对象状态、归属</td></tr>
+<tr><td>8</td><td><code>ctx</code></td><td>4 B</td><td>任务持有指针；只有 arch 可解引用上下文内容</td></tr>
+<tr><td>12</td><td><code>stack_size</code></td><td>4 B</td><td>任务管理器：记录申请需求，不复制栈地址</td></tr>
+<tr><td>16</td><td><code>priority / sched_state</code></td><td>2 B</td><td>调度器</td></tr>
+<tr><td>18</td><td><code>flags / tid</code></td><td>2 B</td><td>任务管理器</td></tr>
+<tr><td>20</td><td><code>ready_node</code></td><td>8 B</td><td>容器节点；调度器决定挂接队列</td></tr>
+<tr><td>28</td><td><code>blocking</code></td><td>12 B</td><td>容器节点 + 相对差值；tick 只访问队首</td></tr>
+<tr><td colspan="3"><b>合计</b></td><td><b>40 B</b>；栈顶、栈底只在 <code>osz_context_t</code>，不重复存储</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="redline">
+<b>字段唯一所有权：</b><code>stack_top/stack_bottom</code> 属于 <code>osz_context_t</code>，不得再放进 TCB；<code>gen/type/state/owner</code> 的账本以槽表为准，对象体内的 type/state 用于快速自检，不另生一套生命周期。任何字段需要两个模块共同写入时，先改所有权设计，不靠“注意同步”解决。
+</div>
+
+<p><b>关键变化是“两个状态机分离”：</b>对象状态归 <code>osz_obj_t.state</code>，调度状态归 <code>osz_task_t.sched_state</code>。对象存活与是否可运行是两个维度，状态迁移由不同模块负责；热路径通过句柄 <code>gen</code> 校验存活，不做引用计数原子操作。</p>
 
 <h3>5.2 身份编码修订</h3>
 <div class="tbl-wrap">
@@ -384,6 +407,24 @@ typedef struct osz_context_t {      /* 执行上下文，arch 独占 */
 <div class="note">
 <b>单池 255 槽是硬上限，不是建议值。</b>obj 池现在 48 槽，够用；但如果哪天有人把 <code>OSZ_CFG_OBJ_MAX</code> 调到 300，<code>slot</code> 8 位直接溢出、句柄会把两个不同对象编码成同一个。所以这个上限必须在编译期断言里，不能在文档里说说而已。
 </div>
+<h3>5.3 容器契约：内嵌节点、零动态分配</h3>
+<p>容器属于 L1，只操作指针、索引和差值，不认识任务或 IPC。它不提供对象遍历能力，也不替调用方做并发控制。</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:18%">容器</th><th style="width:18%">目标尺寸</th><th style="width:30%">核心契约</th><th>明确禁止</th></tr></thead>
+<tbody>
+<tr><td>双向循环链表</td><td><code>osz_list_t</code> 8 B</td><td>表头自环；节点内嵌；接口只表达 <code>insert_before/after</code>，FIFO/LIFO 由调用点选择</td><td>不再使用依赖语境的 head/tail 插入命名</td></tr>
+<tr><td>差值定时链表</td><td><code>osz_sortlink_t</code> 12 B</td><td><code>node 8 B + delta 4 B</code>；delta 是相对前驱的 tick；插入与删除保持累加和守恒</td><td>表头 delta 不参与运算；tick 中断不遍历全表</td></tr>
+<tr><td>字节 FIFO</td><td><code>osz_fifo_t</code> 16 B</td><td>缓冲由调用方静态提供；显式 <code>count</code> 区分满空；有效容量等于缓冲大小</td><td>容器内部分配/释放；用指针相遇隐含区分满空</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><b>并发边界：</b>容器内部不关中断、不加锁。跨任务/中断共享时，调用方必须在外层临界区中完成整次操作；临界区长度必须可按节点数或字节数静态推界。</li>
+<li><b>生命周期边界：</b>链表节点随宿主对象存在；FIFO 描述符和缓冲都由调用方持有。容器模块对内存分配器零依赖。</li>
+<li><b>诊断边界：</b>按类型遍历对象走“池描述符 + 位图 + 槽表”，不得为调试链路在每个对象里增加 <code>obj_list</code>。</li>
+</ul>
+
 </section>
 
 <!-- ================= 06 ================= -->
@@ -422,7 +463,8 @@ typedef struct {
 #define OSZ_SS_LOG     11u
 #define OSZ_SS_DFX     12u
 #define OSZ_SS_SHELL   13u
-#define OSZ_SS_DRV     14u</code></pre>
+#define OSZ_SS_DRV     14u
+#define OSZ_SS_STRUCT  15u   /* L1 容器：参数、满空与结构不变量错误 */</code></pre>
 
 <h3>6.3 双通道</h3>
 <div class="tbl-wrap">
@@ -697,7 +739,7 @@ tx = pkt_alloc(128);                     /* site = "uart_drv.c:412" */</code></p
 </div>
 
 <div class="note">
-<b>精度取舍：</b>为什么不是“分配序号”而是时间戳？序号能排序但说不出“3 小时”，而现场判断“这块活了 3 小时”比“这块跨了 12 万次分配”有用得多。<b>代价是 4 B/槽</b>，按 105 槽算 420 B，换一个能直接写进报告的数值，值。
+<b>精度取舍：</b>为什么不是“分配序号”而是时间戳？序号能排序但说不出“3 小时”，而现场判断“这块活了 3 小时”比“这块跨了 12 万次分配”有用得多。<b>代价是 4 B/槽</b>，按 107 槽算 428 B，换一个能直接写进报告的数值，值。
 </div>
 </section>
 
@@ -828,7 +870,7 @@ OSZ 两者都要：<b>槽内无头（元数据健壮）+ 槽表记 type/owner/si
 <li><b>四区不跨片。</b>跨片意味着同一份布局有两个访问延迟，§9.1 里“确定性”这条目标立刻失效，而收益只是省下一点片内 RAM。</li>
 </ul>
 
-<p><b>四区之外还有一段：静态元数据段。</b>池描述符（9 个内核池 + 应用 slab 的尺寸类）、<b>槽表数组（105 × 12 B = 1260 B，debug 16 B/条 = 1680 B，§8.5）</b>、<code>osz_err_slot_t</code>（18 个）、日志环形区、墓志铭环、隔离区记录，<b>都不在四区里</b>，它们放在 <code>.bss</code>，编译期定大小、运行期不增长。</p>
+<p><b>四区之外还有一段：静态元数据段。</b>池描述符（9 个内核池 + 应用 slab 的尺寸类）、<b>槽表数组（107 × 12 B = 1284 B，debug 16 B/条 = 1712 B，§8.5）</b>、<code>osz_err_slot_t</code>（18 个）、日志环形区、墓志铭环、隔离区记录，<b>都不在四区里</b>，它们放在 <code>.bss</code>，编译期定大小、运行期不增长。</p>
 
 <div class="note">
 <b>为什么必须搬出去：</b>这些是“管理内存的元数据”。如果描述符寄生在它管理的区里，一次越界就能同时打掉数据和管理数据的能力——那时连“第几号槽坏了”都说不出来，§9.1 推出来的“可定位”当场作废。元数据与被管理内存物理分离，是这套模型能自证的前提，不是实现方便。
@@ -841,16 +883,16 @@ OSZ 两者都要：<b>槽内无头（元数据健壮）+ 槽表记 type/owner/si
 <table>
 <thead><tr><th style="width:22%">子池</th><th style="width:16%">槽尺寸</th><th style="width:20%">槽数来源</th><th>超过上限时</th></tr></thead>
 <tbody>
-<tr><td><code>obj</code></td><td>16 B</td><td>派生 = 所有对象槽之和</td><td>不可超（派生值）</td></tr>
-<tr><td><code>task_1k / 2k / 4k / 8k</code></td><td>56 B + 栈 + 守卫</td><td>Kconfig，按档位</td><td>该档位返回 <code>POOL_EMPTY</code>，不跨档降级</td></tr>
-<tr><td><code>sem / evt / mtx</code></td><td>40 B</td><td>Kconfig，逐类型</td><td>返回 <code>POOL_EMPTY</code></td></tr>
-<tr><td><code>swt</code></td><td>28 B</td><td>Kconfig（唯一有弹性需求）</td><td>返回 <code>POOL_EMPTY</code></td></tr>
+<tr><td><code>obj</code></td><td><b>12 B</b>（8 B 载荷 + 4 B 守卫）</td><td>派生 = 所有对象槽之和</td><td>不可超（派生值）</td></tr>
+<tr><td><code>task_1k / 2k / 4k / 8k</code></td><td><b>40 B 任务头 + 4 B 填充 + 4 B 守卫 + 栈</b></td><td>Kconfig，按档位</td><td>该档位返回 <code>POOL_EMPTY</code>，不跨档降级</td></tr>
+<tr><td><code>sem / evt / mtx</code></td><td><b>32 B</b>（28 B 载荷 + 4 B 守卫）</td><td>Kconfig，逐类型</td><td>返回 <code>POOL_EMPTY</code></td></tr>
+<tr><td><code>swt</code></td><td><b>20 B</b>（16 B 载荷 + 4 B 守卫）</td><td>Kconfig（唯一有弹性需求）</td><td>返回 <code>POOL_EMPTY</code></td></tr>
 </tbody>
 </table>
 </div>
 
 <div class="redline">
-<b>红线：区内不许合成一个大池。</b>一个大池、n 个通用槽，意味着：①按最大对象对齐，28 B 的定时器白占 56 B；②没有每类型上限，一个模块能吃掉所有槽，饿死其他类型；③槽表里的 <code>type</code> 变成运行期字段，归因时多一层判断。<br/>
+<b>红线：区内不许合成一个大池。</b>一个大池、n 个通用槽，意味着：①按最大对象对齐，20 B 的定时器白占任务槽；②没有每类型上限，一个模块能吃掉所有槽，饿死其他类型；③槽表里的 <code>type</code> 变成运行期字段，归因时多一层判断。<br/>
 分子池只是“一个区内的若干段”，对外仍是一个区——隔离强度不变，容量可解释性完全不同。
 </div>
 
@@ -1171,13 +1213,26 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <div class="warn">
 <b>两个坑：</b><code>-Wl,--gc-sections</code> 配弱符号要确认 fallback 段未被回收；开 LTO 时弱符号覆盖行为要实测一遍再信。
 </div>
+
+<h3>11.3 容器派生口</h3>
+<p>容器是 L1 原语，不另设自由组合的总开关。所有派生集中在 <code>struct_feature.h</code>：双链表是对象与调度底座，始终保留；其余能力由消费者派生，配置缺失在编译期报错，不靠运行期弱符号伪装成功。</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:30%">派生宏</th><th style="width:30%">来源</th><th>验收</th></tr></thead>
+<tbody>
+<tr><td><code>OSZ_FEATURE_DLINK</code></td><td>固定 1</td><td>对象、任务或 IPC 的最低配置可链接</td></tr>
+<tr><td><code>OSZ_FEATURE_SORTLINK</code></td><td>任务延时或 IPC 超时等待</td><td>两者全关时符号与静态节点用户一并消失</td></tr>
+<tr><td><code>OSZ_FEATURE_FIFO</code></td><td>shell 或其他显式消费者</td><td>无消费者时 FIFO 符号消失，无动态分配依赖</td></tr>
+</tbody>
+</table>
+</div>
 </section>
 
 <!-- ================= 12 ================= -->
 <section id="s12">
 <h2><span class="no">12</span>静态元数据与 flash 开销</h2>
 <p class="lead">按 typical 预设估算（8K×1 + 4K×2 + 2K×6 + 1K×4 = 32 KB，另加中断栈 2 K、异常栈 1 K）。<b>只算四区之外的静态元数据</b>——四区容量就是预算本身，不在这里重复计。</p>
-<div class="note"><b>32 KB 是初版标称，不是复算结果。</b>四区改为 4 B 堆对齐、栈独立成定长槽区之后，按 typical 预设重算实需 45.4 KB（内核对象 2608 + 栈区 36672 + 应用 slab 6144 B）——标称值不足约 1.4 倍。本章只讨论“四区之外”的元数据，容量口径本身仍挂“待定”，精算与三档化解办法见《内存管理模块详细设计》§4.6 / §14.3。下表两列与它无关，不随容量口径变动。</div>
+<div class="note"><b>32 KB 是初版标称，不是复算结果。</b>按 v0.9 对象尺寸与 typical 槽数逐项复算，实需 <b>41.4 KB</b>（内核对象 1856 + 栈区 33392 + 应用 slab 6144 B）——标称值不足约 1.29 倍。本章只讨论“四区之外”的元数据，容量口径本身仍挂“待定”，精算与三档化解办法见《内存管理模块详细设计》§4.6 / §14.3。下表两列与它无关，不随容量口径变动。</div>
 
 <div class="tbl-wrap">
 <table class="s12tbl">
@@ -1185,9 +1240,9 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tbody>
 <tr><td>内核池描述符</td><td>16 × 16 B</td><td>256 B</td><td>256 B</td><td>16 池全预留（9 内核 + 4 slab + 3 保留）；每池含 <code>base</code> 与槽表基址两个指针。<b>原按 9×8+4×8 估算，漏了槽表基址</b></td></tr>
 <tr><td>空闲位图</td><td>13 × 32 B</td><td>416 B</td><td>416 B</td><td>每池 256 位（255 槽 + 1 哨兵），换 O(1) 取槽；<b>原按线性扫描估，记 0，此项为补记</b></td></tr>
-<tr><td><b>内核槽表数组</b></td><td>105 槽 × 12 / 16 B</td><td><b>1260 B</b></td><td>1680 B</td><td><code>gen/type/state/owner/caller/alloc_ts</code>；debug 再加 <code>site</code>。这是最大一块</td></tr>
+<tr><td><b>内核槽表数组</b></td><td>107 槽 × 12 / 16 B</td><td><b>1284 B</b></td><td>1712 B</td><td><code>gen/type/state/owner/caller/alloc_ts</code>；debug 再加 <code>site</code>。这是最大一块</td></tr>
 <tr><td>应用 slab 槽表</td><td>138 槽 × 0 / 12 B</td><td><b>0</b></td><td>1656 B</td><td><code>OSZ_CFG_SLAB_TRACK</code>：debug 默认 y、release 默认 n；槽数按容量定</td></tr>
-<tr><td>槽守卫</td><td>105 槽 × 4 B</td><td>420 B</td><td>420 B</td><td>槽尾单侧 4 B 魔数；双侧 canary 只用在堆块上，不按槽加倍</td></tr>
+<tr><td>对象槽守卫</td><td>94 槽 × 4 B</td><td>376 B</td><td>376 B</td><td>只算对象区 48+30+16 槽；13 个任务栈守卫在下一行单列，不重复</td></tr>
 <tr><td>栈守卫</td><td>13 槽 × 4 B</td><td>52 B</td><td>52 B</td><td>每槽 1 个，紧贴栈底 4 B 处（§9.4）</td></tr>
 <tr><td>错误槽</td><td>18 × 16 B</td><td>288 B</td><td>288 B</td><td>16 任务 + 1 中断 + 1 系统（§6.3）</td></tr>
 <tr><td>隔离区记录</td><td>13 × 8 × 8 B</td><td><b>0</b></td><td>832 B</td><td>每条 <code>{ts, gen+slot 打包}</code>；<b>release 编译为空宏</b></td></tr>
@@ -1197,22 +1252,23 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>区段对齐取整</td><td>6 区 × ≤31 B</td><td>≤110 B</td><td>≤110 B</td><td>32 B 边界填充，非守卫带</td></tr>
 <tr><td><code>min_sp</code> 字段</td><td>16 × 4 B</td><td>64 B</td><td>64 B</td><td>任务模块所有，非内存模块</td></tr>
 <tr><td>墓志铭环</td><td>5 × 16 B</td><td>80 B</td><td>80 B</td><td>DFX 模块所有，非内存模块；release 可裁到 0</td></tr>
-<tr><td colspan="2"><b>合计</b></td><td><b>≈3.1 KB</b></td><td><b>≈5.9 KB</b></td><td>其中内存模块 3010 / 5944 B，其余 144 B 属任务与 DFX</td></tr>
+<tr><td colspan="2"><b>合计</b></td><td><b>≈3.1 KB</b></td><td><b>≈5.9 KB</b></td><td>其中内存模块 2990 / 5932 B，其余 144 B 属任务与 DFX</td></tr>
 <tr><td>flash（代码 + 表 + 字符串）</td><td>校验 / 池表 / 解码表；debug 另加 site 字面量</td><td>1.5~3 KB</td><td>3~5 KB</td><td>debug 的 site 串按 50 个分配点估 1.5~2 KB；<code>-ffile-prefix-map</code> 可再压</td></tr>
 </tbody>
 </table>
 </div>
 
-<p><b>这笔账要诚实算：是净增，不是持平。</b>当前 bestfit 每个块 8 B 块头，105 个对象约 840 B；新模型 ≈3.1 KB，<b>净增约 2.3 KB</b>。差额主要来自两笔：槽表数组 1260 B，与详细设计阶段才补记的空闲位图 416 B。</p>
-<p><b>debug 那 5.9 KB 不该进产品预算。</b>它是开发期成本：多为 <code>site</code>（+420 B）、应用 slab 槽表（+1656 B）与隔离区（+858 B）三笔。<b>体积门禁、发布评审、BOM 估算一律看 release 列（3.1 KB）</b>；debug 列只用来回答“开发板够不够”。混着看会得出“这套模型要 6 KB”的错误结论，然后在评审里被砍掉。</p>
+<p><b>这笔账要诚实算：是净增，不是持平。</b>当前 bestfit 每个块 8 B 块头，107 个对象约 856 B；新模型 ≈3.1 KB，<b>净增约 2.3 KB</b>。差额主要来自两笔：槽表数组 1284 B，与详细设计阶段才补记的空闲位图 416 B。</p>
+<p><b>debug 那 5.9 KB 不该进产品预算。</b>它是开发期成本：多为 <code>site</code>（+428 B）、应用 slab 槽表（+1656 B）与隔离区（+858 B）三笔。<b>体积门禁、发布评审、BOM 估算一律看 release 列（3.1 KB）</b>；debug 列只用来回答“开发板够不够”。混着看会得出“这套模型要 6 KB”的错误结论，然后在评审里被砍掉。</p>
 <p>2.3 KB 买三件事：①块头被踩不失联（描述符在 <code>.bss</code>，越界打不到）；②泄漏不用日志（按 <code>alloc_ts</code> 排序）；③<code>caller</code> 可查（owner ≠ caller 时能分清谁申请的）。typical 板子按 512 KB RAM 算是 <b>0.6%</b>——要不要付这笔钱，取决于产品愿不愿意用 2.3 KB 换“现场能自己说清楚”，而不必回来抓 dump 猜。</p>
 
 <div class="note">
-<b>从 2.6 / 5.9 修正到 3.1 / 5.9，每一笔差额都指得出处。</b>①<b>池描述符 72 → 256 B</b>：原按“9 内核池 × 8 B + 4 slab × 8 B”估算，漏了每池的槽表基址指针，正确口径是 16 池 × 16 B。②<b>位图 0 → 416 B</b>：架构阶段按线性扫描估 0，详细设计改为位图换 O(1) 取槽。③<b>隔离区 64 → 858 B</b>：原只按一个池的 8 条 × 8 B 估，漏了“13 个池各一份”。④三笔反向修正：栈守卫 224 → 52 B（原按 14 槽 × 16 B 估，实际每槽 4 B）、debug 槽守卫 840 → 420 B（原以为双侧 canary，实际槽尾单侧）、应用 slab 槽表 2048 → 1656 B（槽数按 6 KB 与四档尺寸联立解出 138）。⑤补记两笔早期漏项：泄漏报表工作区 192 B、堆边界哨兵 16 B。这五类就是全部差异来源，不再逐笔加总——旧表连项都没有对齐，硬加出来的数只会让下一个人更难核。内存模块自身的逐项精算见《内存管理模块详细设计》v2.2 §4.6，本表与其差额 144 B 正是末两行（任务模块与 DFX 模块）。
+<b>从 2.6 / 5.9 修正到 3.1 / 5.9，每一笔差额都指得出处。</b>①<b>池描述符 72 → 256 B</b>：原按“9 内核池 × 8 B + 4 slab × 8 B”估算，漏了每池的槽表基址指针，正确口径是 16 池 × 16 B。②<b>位图 0 → 416 B</b>：架构阶段按线性扫描估 0，详细设计改为位图换 O(1) 取槽。③<b>隔离区 64 → 858 B</b>：原只按一个池的 8 条 × 8 B 估，漏了“13 个池各一份”。④三笔反向修正：栈守卫 224 → 52 B（原按 14 槽 × 16 B 估，实际每槽 4 B）、debug 槽守卫 840 → 420 B（原以为双侧 canary，实际槽尾单侧）、应用 slab 槽表 2048 → 1656 B（槽数按 6 KB 与四档尺寸联立解出 138）。⑤补记两笔早期漏项：泄漏报表工作区 192 B、堆边界哨兵 16 B。这五类就是全部差异来源，不再逐笔加总——旧表连项都没有对齐，硬加出来的数只会让下一个人更难核。内存模块自身的逐项精算见《内存管理模块详细设计》§4.6，本表与其差额 144 B 正是末两行（任务模块与 DFX 模块）。
 </div>
+<div class="note"><b>v0.9 精确合计：内存模块 2990 / 5932 B，全内核 3134 / 6076 B，四舍五入仍是 3.1 / 5.9 KB。</b>typical 槽数逐项相加为 107（48+13+30+16），不是 105；同时把 94 个对象槽守卫与 13 个栈槽守卫拆开，消除重复记账。两处修正必须一起看，不能只改槽表。</div>
 
 <div class="redline">
-<b>真正的开销是“档位错配”，不是这些字节。</b>零外部碎片的代价是“8K 槽装不下 2K 任务”：一个空着的 8K 槽，不能拆给两个 2K 任务用。typical 预设下若每档各空 1 槽，闲置 ≈ 1K+2K+4K+8K = 15 KB，按 32 KB 标称算占 47%（按复算的 45.4 KB 算是 33%——两个口径结论一样：闲置比元数据贵一个量级）。<br/>
+<b>真正的开销是“档位错配”，不是这些字节。</b>零外部碎片的代价是“8K 槽装不下 2K 任务”：一个空着的 8K 槽，不能拆给两个 2K 任务用。typical 预设下若每档各空 1 槽，闲置 ≈ 1K+2K+4K+8K = 15 KB，按 32 KB 标称算占 47%（按复算的 41.4 KB 算是 36%——两个口径结论一样：闲置比元数据贵一个量级）。<br/>
 三条缓解，按优先级：①档位越少越好，四档是上限；②用 <code>hwm</code> 实测把空档挪到紧张的档位；③<b>“大槽降用”已默认开启</b>（最多降 2 档、运行期允许、配 <code>demote_cnt</code> 留痕），这一条从“缓解”升级为“已落地机制”。
 </div>
 
@@ -1248,7 +1304,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 
 <!-- ================= 14 ================= -->
 <section id="s14">
-<h2><span class="no">14</span>决策清单（ADR 十条）</h2>
+<h2><span class="no">14</span>决策清单（ADR 十二条）</h2>
 <p class="lead">以下是本次讨论锁定的内容，后续每个模块设计文档引用本节即可。</p>
 
 <div class="tbl-wrap">
@@ -1265,6 +1321,8 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>H</td><td>否决运行期跨区租借与内核共享 slab 缓冲池</td><td>跨时刻轮换；专用池不足时共享池溢出</td><td>租借的“可撤销”依赖不可移植的最大临界区测量；共享池把对象级隔离降为池级</td><td>代码里无 <code>revoke</code>/<code>lease</code> 符号；<code>memmap</code> 无“共享池”行</td></tr>
 <tr><td>I</td><td>大槽降用<b>默认开启</b>：最多降 2 档、运行期允许、每池记 <code>demote_cnt</code></td><td>只在启动期允许；默认关闭；不限档位；全局共享大池</td><td>档位错配下空着的大槽毫无价值，这是唯一的结构性补丁；限启动期会让动态建任务失效；不限档位则退化成一个大池</td><td><code>mempool</code> 有 <code>demote</code> 列；8K 空槽能被 2K 任务吃下</td></tr>
 <tr><td>J</td><td>对象句柄 <code>pool(4) | slot(8) | gen(20)</code>；槽表 gen 与 type/state 共用一个 32 位字</td><td><code>pool(6)|slot(10)|gen(16)</code>；gen 用 16 位独立字段</td><td>单池实际最多 48 槽、实际只有 13 类池，多给的 slot/pool 位用不上；把这 8 位给 gen，回绕从 6.5 万次提到 104.8 万次</td><td>槽表仍 12 B；<code>OSZ_H_GEN</code> 掩码 0xFFFFF；单池上限 255 有编译期断言</td></tr>
+<tr><td>K</td><td>对象体 8 B、TCB 40 B；取消 <code>obj_list</code> 与运行期 <code>refcnt</code>；对象遍历走池与槽表</td><td>对象内嵌全局诊断链；对象体保存引用计数；TCB 重复保存栈边界</td><td>对象固定在类型池中，池本身已是可遍历集合；gen 管句柄存活；字段唯一所有权消除同步副本</td><td><code>sizeof(obj)==8</code>、<code>sizeof(task)==40</code>；按类型 dump 不需对象链</td></tr>
+<tr><td>L</td><td>L1 容器零动态分配；链表接口用 before/after；FIFO 静态缓冲 + 显式 count；sortlink 存差值</td><td>容器自行 malloc；head/tail 插入命名；指针相遇区分满空</td><td>满足 C2/C3：热路径无不确定分配，队列顺序在调用点显式选择，满空语义无歧义</td><td>容器模块无分配器符号；FIFO 容量等于 size；差值增删守恒单测通过</td></tr>
 </tbody>
 </table>
 </div>
@@ -1316,7 +1374,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.8 · 2026-11-30 · 内存模型四区布局 + 三类统计；v0.4 大槽降用默认开（ADR-I）+ 槽表四问（§8.5）；v0.5 debug 观测默认全开；v0.6 申请位置改用 "file:line" 字面量并定下“site 必须逐层透传”的硬规则（§8.5.1）；v0.7 定句柄位宽 pool(4)|slot(8)|gen(20)（ADR-J），阻断项清零；v0.8 按详细设计精算修正静态开销（2.6/5.9 → 3.1/5.9 KB），并补记位图与池描述符基址 · 后续每个模块详细设计文档引用 §14 决策清单</p>
+<p class="foot">OSZ 内核架构重构设计方案 v0.9 · 2026-11-30 · v0.8 精算静态元数据；v0.9 明确模块详细设计只能以本架构为上游基线，定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器零分配契约（ADR-K/L），并按同一槽数修正 typical 四区容量为 41.4 KB · 后续模块文档引用 §14 决策清单，不得以旧实现反推目标设计</p>
 
 </div>
 </body>
