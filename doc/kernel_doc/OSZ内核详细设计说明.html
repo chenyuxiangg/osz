@@ -900,7 +900,7 @@ static uint8_t   g_qn[OSZ_POOL_NR];   /* 条数；写位 = (qh + qn) % D */</cod
 </table>
 </div>
 
-<p>四档的<b>配额不是等分</b>。6 KB 总量按实测分布切，初始给 16:32:64:128 ≈ 3:5:4:3 的槽数比，运行期不调整——定长池一旦允许动态调比例，就退化成堆了，碎片问题原样回来。</p>
+<p>四档的<b>配额不是等分</b>。6 KB 总量按实测分布切，初始按 36:60:36:6 的槽数比（约 6:10:6:1）试配，运行期不调整——定长池一旦允许动态调比例，就退化成堆了，碎片问题原样回来。</p>
 
 <pre><code>/* 选档：向上取最小够用的档，超过 128 转 heap */
 static int sz_slab_class(uint32_t bytes)
@@ -1113,7 +1113,7 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 <tr><td>池描述符 <code>g_pools[]</code></td><td>16 × 16 B</td><td>256</td><td>256</td><td>16 池全预留（9 内核 + 4 slab + 3 保留）；每池 <code>base</code> 与槽表基址两个指针</td></tr>
 <tr><td>空闲位图 <code>g_bm[]</code></td><td>13 × 32 B</td><td>416</td><td>416</td><td>每池 256 位（255 槽 + 1 哨兵）；换 O(1) 取槽</td></tr>
 <tr><td>内核槽表</td><td>105 × 12 / 16 B</td><td>1260</td><td>1680</td><td>9 个子池合计 105 槽；debug 再加 <code>site</code></td></tr>
-<tr><td>应用 slab 槽表</td><td>~151 × 0 / 12 B</td><td>0</td><td>1812</td><td><code>OSZ_CFG_SLAB_TRACK</code>：debug 默认 y、release 默认 n</td></tr>
+<tr><td>应用 slab 槽表</td><td>138 × 0 / 12 B</td><td>0</td><td>1656</td><td><code>OSZ_CFG_SLAB_TRACK</code>：debug 默认 y、release 默认 n</td></tr>
 <tr><td>槽守卫（数据段内）</td><td>105 × 4 B</td><td>420</td><td>420</td><td>落在 <code>.osz_kobj</code>，槽尾单侧 4 B</td></tr>
 <tr><td>栈守卫（数据段内）</td><td>13 × 4 B</td><td>52</td><td>52</td><td>落在 <code>.osz_stk</code>，紧贴栈底</td></tr>
 <tr><td>错误槽</td><td>18 × 16 B</td><td>288</td><td>288</td><td>16 任务 + 1 中断 + 1 系统</td></tr>
@@ -1121,17 +1121,17 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 <tr><td>泄漏报表工作区</td><td>16 × 12 B</td><td>192</td><td>192</td><td>扫描时一次遍历的中间结果，不常驻聚合</td></tr>
 <tr><td>堆边界与哨兵</td><td>2 指针 + 2 哨兵</td><td>16</td><td>16</td><td>首尾 <code>0xDEADBEEF</code>，挡野指针</td></tr>
 <tr><td>区段对齐取整</td><td>6 区 × ≤31 B</td><td>~110</td><td>~110</td><td>32 B 边界填充，非守卫带</td></tr>
-<tr><td><b>小计（内存模块）</b></td><td>—</td><td><b>3010</b></td><td><b>6100</b></td><td>与《内存管理模块详细设计》§4.6 同数</td></tr>
+<tr><td><b>小计（内存模块）</b></td><td>—</td><td><b>3010</b></td><td><b>5944</b></td><td>与《内存管理模块详细设计》§4.6 同数</td></tr>
 <tr><td><code>min_sp</code> 记录</td><td>16 × 4 B</td><td>64</td><td>64</td><td>任务模块所有，不属本模块</td></tr>
 <tr><td>墓志铭（死因留痕）</td><td>5 × 16 B</td><td>80</td><td>80</td><td>DFX 模块所有，release 可裁到 0</td></tr>
-<tr><td><b>合计</b></td><td>—</td><td><b>~3.1 KB</b></td><td><b>~6.1 KB</b></td><td>内存模块 3010 / 6100 + 其余 144 B</td></tr>
+<tr><td><b>合计</b></td><td>—</td><td><b>~3.1 KB</b></td><td><b>~5.9 KB</b></td><td>内存模块 3010 / 5944 + 其余 144 B</td></tr>
 </tbody>
 </tbody>
 </table>
 </div>
 
 <div class="warn">
-<b>表内 3010 / 6100 B 属内存模块，另 144 B 属任务与 DFX。</b>三者相加恰好 3154 / 6244 B，与架构 §12 同表同数（v0.8 已同步），也与《内存管理模块详细设计》§4.6 对得上——那份按模块口径只列到 3010 / 6100，往上的 144 B 不在它的责任范围。<b>先前两表差 0.4 / 0.1 KB，根子不在算法，而在两笔漏记</b>：空闲位图 416 B（架构按“只有 9 池、每池线性扫描”估成 0）、池描述符里的槽表基址指针（按 9 池 × 8 B 估成 72 B，实为 16 池 × 16 B）。隔离区那笔 1664 → 858 B 的压缩也一并反映在这张表里。
+<b>表内 3010 / 5944 B 属内存模块，另 144 B 属任务与 DFX。</b>三者相加恰好 3154 / 6088 B，与架构 §12 同表同数（v0.8 已同步），也与《内存管理模块详细设计》§4.6 对得上——那份按模块口径只列到 3010 / 5944，往上的 144 B 不在它的责任范围。<b>先前两表差 0.4 / 0.1 KB，根子不在算法，而在两笔漏记</b>：空闲位图 416 B（架构按“只有 9 池、每池线性扫描”估成 0）、池描述符里的槽表基址指针（按 9 池 × 8 B 估成 72 B，实为 16 池 × 16 B）。隔离区那笔 1664 → 858 B 的压缩也一并反映在这张表里。
 </div>
 <!-- ================= 06 ================= -->
 <section id="d6">
@@ -1966,7 +1966,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 <table>
 <thead><tr><th style="width:26%">项</th><th style="width:16%">影响</th><th style="width:14%">阻塞谁</th><th>怎么定</th></tr></thead>
 <tbody>
-<tr><td>应用 slab 四档配额比例</td><td>碎片率与命中率</td><td>P4</td><td>按典型应用的消息尺寸直方图实测后定，初值 3:5:4:3 仅占位</td></tr>
+<tr><td>应用 slab 四档配额比例</td><td>碎片率与命中率</td><td>P4</td><td>按典型应用的消息尺寸直方图实测后定，初值 36:60:36:6（138 槽）仅占位</td></tr>
 <tr><td>中断栈 2 KB / 异常栈 1 KB</td><td>深 ISR 链可能溢</td><td>P3</td><td>用 <code>-fstack-usage</code> 扫全部 ISR，取最深链 ×2 级 ×1.3</td></tr>
 <tr><td>位图 416 B 是否接受</td><td>静态开销 +0.4 KB</td><td>P0</td><td>若 minimal 档吃紧，可退化为每池 <code>next_hint</code> 线性扫描（+105 B，牺牲最坏 O(n)）</td></tr>
 <tr><td>多 hart：<code>g_pools</code> 是否需分段锁</td><td>并发正确性</td><td>本期外</td><td>本期单 hart；结构体已留 <code>OSZ_SPIN_LOCK</code> 位置</td></tr>
