@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OSZ 内核详细设计说明 · 对应架构 v0.10.1</title>
+<title>OSZ 内核详细设计说明 · 对应架构 v0.10.2</title>
 <style>
 :root{
   --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
@@ -92,8 +92,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核详细设计说明</h1>
     <p class="sub">从架构决策落到可编码的字段、函数、算法与顺序</p>
     <div class="meta">
-      <span>版本：v1.3.1-draft</span>
-      <span>对应架构：v0.10.1</span>
+      <span>版本：v1.3.2-draft</span>
+      <span>对应架构：v0.10.2</span>
       <span>日期：2026-12-01</span>
       <span>基线：main @ cfad5fa</span>
       <span>范围：kernel 全部子系统</span>
@@ -130,7 +130,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h3>1.1 两份文档的分工</h3>
 <div class="tbl-wrap">
 <table>
-<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.10.1）</th><th>本文（v1.3.1-draft）</th></tr></thead>
+<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.10.2）</th><th>本文（v1.3.2-draft）</th></tr></thead>
 <tbody>
 <tr><td>决策与理由</td><td>ADR A~M，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
 <tr><td>数据结构</td><td>字段清单、语义、为什么必须在这</td><td><b>完整定义</b>：类型、顺序、大小、对齐、所在段</td></tr>
@@ -366,8 +366,8 @@ osz_hdl_t osz_sem_create(uint16_t cnt, int *err);</code></pre>
 <p class="lead">对象是内核里唯一“有身份”的东西。这一章定四件事：对象长什么样、句柄怎么编、池和槽怎么摆、创建与销毁各走几步。</p>
 
 <h3>4.1 对象本体</h3>
-<p>本章服从架构 v0.10.1 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
-<pre><code>/* kernel/comm/include/object.h —— 架构 v0.10.1 目标定义 */
+<p>本章服从架构 v0.10.2 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
+<pre><code>/* kernel/comm/include/object.h —— 架构 v0.10.2 目标定义 */
 typedef struct osz_obj {
     uint8_t             type;       /* OSZ_OT_* 枚举，见 §4.3 */
     uint8_t             state;      /* 与槽表 gen_st[31:24] 同源，可交叉校验 */
@@ -380,9 +380,9 @@ typedef struct osz_task {
     osz_context_t      *ctx;        /* arch 独占上下文，非拥有指针 */
     uint32_t            stack_size; /* 申请需求，用于选档与水位归一 */
     uint8_t             prio;       /* 0 = 最高 */
-    uint8_t             sched_state;/* READY/RUN/DELAY/SUSP/DEAD */
+    uint8_t             sched_state;/* NEW/READY/RUNNING/BLOCKED/SUSPENDED/EXITING */
     uint8_t             flags;      /* 自删除请求等 */
-    uint8_t             tid;        /* 1..16，0 保留给 idle */
+    uint8_t             tid;        /* 0..OSZ_TASK_MAX-1，0 保留给 idle */
     osz_list_t          ready_node; /* 8 B，内嵌就绪/等待节点 */
     osz_sortlink_t      blocking;   /* 12 B，内嵌差值延时节点 */
 } osz_task_t;                       /* 40 B（rv32） */
@@ -607,10 +607,10 @@ typedef struct sz_slot {
     uint32_t rc = sz_hdl_check(h, &amp;p, &amp;sl, &amp;mem);   /* 三道校验，见 §4.9 */
     if (rc) return rc;
 
-    OSZ_INT_LOCK(flags);                       /* ① 摘除：先让句柄失效 */
+    OSZ_INT_LOCK(flags);                       /* ① 先摘除全部子类队列 */
+    sz_obj_detach(h, mem);                     /*    调度器已不可能再选中它 */
     sl-&gt;gen_st = (SZ_ST_QUAR &lt;&lt; 24) | (sl-&gt;gen_st &amp; 0x0FFFFFFFu);
-    sl-&gt;gen_st += 1;                           /* gen++，旧句柄立即对不上 */
-    sz_obj_detach(h, mem);                     /* ② 子类摘出调度/等待/定时队列 */
+    sl-&gt;gen_st += 1;                           /* ② gen++，旧句柄立即失效 */
     p-&gt;used--;
     OSZ_INT_UNLOCK(flags);
 
@@ -840,11 +840,12 @@ int sz_stack_alloc(uint8_t pool_id, uint8_t *slot_out)
 <div class="note"><b>量产不扩栈也是安全边界。</b>运行中的栈可能保存指向自身的局部变量地址，改变执行基址无法修复这些指针。BRINGUP_STACK_SWAP 的例外只允许“同一运行基址 ↔ 后备区”复制，不把执行中的栈搬到不同地址，详见下节。</div>
 
 <h3>5.6.1 BRINGUP_STACK_SWAP：标定模式契约</h3>
-<p>架构 v0.10.1 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
+<p>架构 v0.10.2 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">跨模块契约</th><th>硬约束</th></tr></thead><tbody>
 <tr><td>容量配置</td><td><code>OSZ_BRINGUP_RUN_STACK_BYTES</code> 默认 8192；<code>OSZ_BRINGUP_BACKING_BYTES</code> 默认 32768；<code>BRINGUP_TASK_MAX</code> 按板卡显式配置。三者依赖 BRINGUP 模式，量产不可见</td></tr>
-<tr><td>任务对象</td><td>池 14 提供独立 44 B TCB 槽，<code>BRINGUP_TASK_MAX</code> 是线程数上限；池 1~4 在本模式为空</td></tr>
+<tr><td>任务对象</td><td>池 14 提供独立 44 B TCB 槽，<code>BRINGUP_TASK_MAX</code> 是含 idle 的线程对象上限；池 1~4 在本模式为空</td></tr>
+<tr><td>NEW 入口保存</td><td>换栈记录额外保存 <code>entry/arg</code> 各 4 B，记录由 24 B 调整为 32 B；首次调度交给 arch 构造首帧，禁止创建时写正在使用的公共栈</td></tr>
 <tr><td>调度钩子</td><td>完整寄存器保存且切到独立调度/异常栈后调用；先换出 prev，再填毒并恢复 next，最后恢复寄存器</td></tr>
 <tr><td>镜像范围</td><td>连续保存 <code>[saved_sp, stack_top)</code>；填充值只做高水位统计，不逐字跳过有效区</td></tr>
 <tr><td>后备区失败</td><td>先紧凑化；仍不足触发 <code>OSZ_ERR_SWAP_EXHAUST</code> 系统异常，记录 needed/free/largest_hole，不返回普通 NOMEM</td></tr>
@@ -1036,7 +1037,7 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 </svg><figcaption>图 2　分配路径。池号在入口确定，位图取槽失败就是该池耗尽；没有换池回边。</figcaption></div>
 
 <h3>5.12 静态开销：逐项核对</h3>
-<p>下面这张表是 <code>.bss</code> 与两个槽区数据段里所有为内存管理付出的静态成本，按 <b>release / debug</b> 两列分开。它能被逐行核对，是因为每一项都对应一个具名结构或数组。表末另列两行<b>不属本模块</b>的项（<code>min_sp</code> 属任务、墓志铭属 DFX），只为让总数与架构 §12 对得齐。</p>
+<p>下面这张表是 <code>.bss</code> 与两个槽区数据段里所有为内存管理付出的静态成本，按 <b>release / debug</b> 两列分开。它能被逐行核对，是因为每一项都对应一个具名结构或数组。表末另列任务控制块、context、<code>min_sp</code> 与 DFX 墓志铭等非内存模块项，只为让总数与架构 §12 对得齐。</p>
 
 <div class="tbl-wrap">
 <table>
@@ -1054,15 +1055,17 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 <tr><td>堆边界与哨兵</td><td>2 指针 + 2 哨兵</td><td>16</td><td>16</td><td>首尾 <code>0xDEADBEEF</code>，挡野指针</td></tr>
 <tr><td>区段对齐取整</td><td>6 区 × ≤31 B</td><td>~110</td><td>~110</td><td>32 B 边界填充，非守卫带</td></tr>
 <tr><td><b>小计（内存模块）</b></td><td>—</td><td><b>2990</b></td><td><b>5932</b></td><td>与《内存管理模块详细设计》§4.6 同数</td></tr>
-<tr><td><code>min_sp</code> 记录</td><td>16 × 4 B</td><td>64</td><td>64</td><td>任务模块所有，不属本模块</td></tr>
+<tr><td>任务控制块</td><td>32×8 + 其他固定字段</td><td>320</td><td>320</td><td>task 所有；32 级 FIFO、delay、tid_map 与当前项</td></tr>
+<tr><td>任务 context 实体</td><td>16 × 16 B</td><td>256</td><td>256</td><td>arch 静态数组，含 idle；两种构建都需要</td></tr>
+<tr><td><code>min_sp</code> 记录</td><td>16 × 4 B</td><td>64</td><td>64</td><td>仅量产由任务模块所有；BRINGUP 由 mem 换栈记录承载</td></tr>
 <tr><td>墓志铭（死因留痕）</td><td>5 × 16 B</td><td>80</td><td>80</td><td>DFX 模块所有，release 可裁到 0</td></tr>
-<tr><td><b>合计</b></td><td>—</td><td><b>~3.1 KB</b></td><td><b>~5.9 KB</b></td><td>内存模块 2990 / 5932 + 其余 144 B</td></tr>
+<tr><td><b>合计</b></td><td>—</td><td><b>3710（~3.6 KB）</b></td><td><b>6652（~6.5 KB）</b></td><td>内存模块 2990 / 5932 + 任务控制块/context/水位 640 + DFX 80</td></tr>
 </tbody>
 </table>
 </div>
 
 <div class="warn">
-<b>表内 2990 / 5932 B 属内存模块，另 144 B 属任务与 DFX。</b>三者相加为 3134 / 6076 B，与架构 v0.10.1 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，不改变本表量产口径。
+<b>表内 2990 / 5932 B 属内存模块，另 720 B 属 task、arch 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、量产任务水位 64 B、DFX 墓志铭 80 B；合计 3710 / 6652 B，与架构 v0.10.2 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，不改变本表量产口径。
 </div>
 <!-- ================= 06 ================= -->
 <section id="d6">
@@ -1127,7 +1130,7 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 <tbody>
 <tr><td>FREE</td><td>create</td><td>ALLOC</td><td>写槽表、置位、布守卫</td><td>位图有空位</td></tr>
 <tr><td>DEAD</td><td>create</td><td>ALLOC</td><td>同上，gen 沿用</td><td>位图有空位（DEAD 已被清位）</td></tr>
-<tr><td>ALLOC</td><td>destroy</td><td>QUAR</td><td>gen++、摘链表、used--</td><td>句柄三道校验通过；<b>任务不能销毁自己</b></td></tr>
+<tr><td>ALLOC</td><td>destroy</td><td>QUAR</td><td>gen++、摘链表、used--</td><td>句柄三道校验通过；<b>任务不能直接销毁自己，须走自删除延迟路径</b></td></tr>
 <tr><td>QUAR</td><td>到期</td><td>DEAD</td><td>清位图、毒值填充载荷</td><td>该池已发生 D 次分配，或 D=0</td></tr>
 <tr><td>QUAR / DEAD</td><td>create</td><td>—</td><td><b>拒绝</b></td><td>QUAR 不可复用，只等到期</td></tr>
 <tr><td>ALLOC</td><td>destroy（重复）</td><td>—</td><td><b>拒绝</b></td><td>gen 已变，道 3 拦下，返回 <code>ERR_DEAD</code></td></tr>
@@ -1138,25 +1141,28 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 <h3>6.2 自删除：任务不能在自己的栈上把自己拆了</h3>
 <p>任务销毁要把自己的槽（含栈）还回池，但 CPU 正在用这个栈。标准解法是<b>延迟到切换之后</b>：</p>
 
-<pre><code>void osz_task_delete(osz_hdl_t self)
+<pre><code>uint32_t osz_task_delete(osz_hdl_t self)
 {
-    osz_task_t *t = (osz_task_t *)sz_hdl2mem(self);
+    osz_task_t *t;
+    uint32_t rc = sz_task_resolve(self, &amp;t);
+    if (rc) return rc;
 
-    /* 直接销毁 = 在即将归还的内存上继续跑 → 下一刻必崩 */
     if (t == sz_cur_task()) {
-        t-&gt;flags |= OSZ_TF_SELF_DEL;      /* 只打标记 */
-        sz_sched_yield();                  /* 让出去，永不返回 */
+        OSZ_INT_LOCK(flags);
+        rc = sz_task_mark_exiting(t);       /* 摘全部队列 + SELF_DEL + EXITING */
+        OSZ_INT_UNLOCK(flags);
+        if (rc) return rc;
+        sz_sched_switch();                   /* 成功路径永不返回 */
+        return OSZ_E(OSZ_SS_TASK, OSZ_ERR_CORRUPT);
     }
-    sz_obj_destroy(self, OSZ_SITE);
+    return sz_task_destroy(self);            /* 他删：已离开目标栈 */
 }
 
-/* 切换器内部：切走之后，由下一个上下文完成清理 */
+/* 切换器：prev 寄存器已保存，且 SP 已切到独立调度栈 */
 void sz_sched_switch_hook(osz_task_t *prev)
 {
-    if (prev &amp;&amp; (prev-&gt;flags &amp; OSZ_TF_SELF_DEL)) {
-        prev-&gt;flags &amp;= ~OSZ_TF_SELF_DEL;
-        sz_obj_destroy(OSZ_H_OF(prev), OSZ_SITE);   /* 此时已不在 prev 栈上 */
-    }
+    if (prev &amp;&amp; (prev-&gt;flags &amp; OSZ_TF_SELF_DEL))
+        sz_task_destroy(OSZ_H_OF(prev));     /* 此时不再使用 prev 的任务栈 */
 }</code></pre>
 
 <div class="redline">
@@ -1169,8 +1175,8 @@ void sz_sched_switch_hook(osz_task_t *prev)
 <table>
 <thead><tr><th style="width:8%">序</th><th style="width:22%">动作</th><th>为什么必须在这</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>gen++、state→QUAR</td><td>让所有旧句柄立刻失效，后续任何访问都在入口被挡</td></tr>
-<tr><td>2</td><td>从全局链表摘除</td><td>遍历者拿不到它了；若先清位，遍历者会拿到已归零的槽</td></tr>
+<tr><td>1</td><td>从 ready/block/pend/delay 全部摘除，sched_state→EXITING</td><td>先切断调度与等待可达性；若先失效句柄，摘除阶段就无法安全解析目标</td></tr>
+<tr><td>2</td><td>gen++、对象 state→DEAD/QUAR</td><td>让所有旧句柄立刻失效，后续任何访问都在入口被挡</td></tr>
 <tr><td>3</td><td>清位图 / 填毒</td><td>只有在确认无人可达之后，才能把内存交给别人</td></tr>
 </tbody>
 </table>
@@ -1238,7 +1244,7 @@ uint32_t osz_task_delete(osz_hdl_t h)
 </div>
 
 <h3>7.3 错误槽：按上下文分配，不按任务</h3>
-<p>18 个槽：16 个任务 + 1 个中断 + 1 个系统。每个 16 B，共 288 B。</p>
+<p>18 个槽是 typical 示例：16 个任务索引位 + 1 个中断 + 1 个系统。通用配置为 <code>OSZ_ERR_SLOTS = OSZ_TASK_MAX + 2</code>，每个 16 B；<code>OSZ_TASK_MAX</code> 含 idle，普通任务 tid 从 1 开始，最高序号槽作为配置余量保留，不能因 typical=16 写死数组或索引。</p>
 
 <pre><code>typedef struct {
     uint32_t err;        /* 完整错误码 */
@@ -1263,9 +1269,9 @@ static inline int sz_err_idx(void)
 <table>
 <thead><tr><th style="width:22%">上下文</th><th style="width:16%">索引</th><th>为什么这样分</th></tr></thead>
 <tbody>
-<tr><td>任务 tid 1~16</td><td>0~15</td><td>一个任务一个槽，互不覆盖，能同时看到多个任务的最后错误</td></tr>
-<tr><td>中断（所有 ISR 共用）</td><td>16</td><td>ISR 里出错通常只关心“最近一次”，且 ISR 数量远多于 1，逐个分配不值</td></tr>
-<tr><td>系统 / idle / 定时器</td><td>17</td><td>tid=0 的上下文没有任务归属</td></tr>
+<tr><td>任务 tid 1~OSZ_TASK_MAX-1</td><td>0~OSZ_TASK_MAX-2</td><td>一个普通任务一个槽；typical 末位保留，系统/idle 仍走系统槽</td></tr>
+<tr><td>中断（所有 ISR 共用）</td><td><code>OSZ_ERR_SLOTS-1</code></td><td>ISR 里出错通常只关心“最近一次”，且 ISR 数量远多于 1，逐个分配不值</td></tr>
+<tr><td>系统 / idle / 定时器</td><td><code>OSZ_ERR_SLOTS-2</code></td><td>tid=0 的上下文没有普通任务归属</td></tr>
 </tbody>
 </table>
 </div>
@@ -1342,6 +1348,7 @@ sz_ctx_restore:
 </tbody>
 </table>
 </div>
+<p><b>实体存储不进 TCB，也不走第二次池分配。</b>arch 常驻 <code>static osz_context_t g_task_ctx[OSZ_TASK_MAX]</code>（16 B × 上限，含 idle），task 创建时绑定 <code>&amp;g_task_ctx[tid]</code>，销毁只解绑指针。typical 增加并显式记账 256 B；BRINGUP 同样保留该数组。</p>
 
 <div class="warn">
 <b><code>sp</code> 声明 <code>volatile</code> 不是为了硬件，是为了编译器。</b>它只在汇编里被写，C 编译器不知道这件事；不加 <code>volatile</code>，优化后可能把 <code>ctx-&gt;sp</code> 缓存进寄存器，切换回来时读到旧值。
@@ -1371,10 +1378,10 @@ static osz_task_t   *g_rdy_head[OSZ_PRIO_NR];      /* 每优先级一条链表 *
 
 static inline int sz_sched_pick(void)
 {
-    return g_rdy_map ? (31 - __builtin_clz(g_rdy_map)) : -1;
+    return g_rdy_map ? __builtin_ctz(g_rdy_map) : -1;
 }</code></pre>
 
-<p>用位图而不是“按优先级顺序遍历链表”：32 个优先级时，遍历最坏 32 次比较；位图 + <code>clz</code> 是常数 3 条指令。这与内存池用位图的理由完全一致——<b>凡是“找第一个满足条件的”，都用位图，不用扫描</b>。</p>
+<p>用位图而不是“按优先级顺序遍历链表”：32 个优先级时，遍历最坏 32 次比较；位图 + <code>ctz</code> 取最低置位是常数 3 条指令，且与 <code>priority=0</code> 为最高优先级一致。这与内存池用位图的理由完全一致——<b>凡是“找第一个满足条件的”，都用位图，不用扫描</b>。</p>
 
 <h3>8.4 当前身份：从混装位域改成两个独立字段</h3>
 <p>现仓库的 <code>osz_rt_context_t</code> 是 <code>is_on_int:1 | tid:8 | hwi:8 | reserv:15</code>。问题在于 <code>tid</code> 与 <code>hwi</code> 语义不同却共享一个 32 位字，读的时候必须知道“现在该信哪个”，而这恰恰是中断嵌套时最容易搞错的地方。</p>
@@ -1410,6 +1417,15 @@ static inline int sz_sched_pick(void)
 <div class="note">
 <b>这个函数是</b> <code>caller</code> <b>字段的唯一来源。</b>槽表里所有 <code>caller</code> 都由它写入，绝不允许各模块自己拼。拼错的后果不是崩溃，而是“泄漏报表指向一个不存在的任务”，比崩溃更难查。
 </div>
+
+<h3>8.5 任务状态与索引容量</h3>
+<p>服从架构 §5.4 / ADR-N：调度状态只取 <code>NEW / READY / RUNNING / BLOCKED / SUSPENDED / EXITING</code>，对象 DEAD 不进入该枚举。延时属于 BLOCKED，队列成员关系表达等待原因；EXITING 已摘除全部节点，不能重新入就绪队列。</p>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:24%">构建</th><th style="width:30%">任务容量</th><th>水位唯一写入者</th></tr></thead><tbody>
+<tr><td>量产固定池</td><td><code>OSZ_TASK_MAX ≥ Σ四个任务池槽数</code>，含 idle；typical=16</td><td>task 的 <code>g_task_min_sp[OSZ_TASK_MAX]</code>，按 tid 索引</td></tr>
+<tr><td>BRINGUP_STACK_SWAP</td><td><code>OSZ_TASK_MAX = BRINGUP_TASK_MAX</code>，含 idle；池 14 槽数相同</td><td>mem 的 <code>g_swap_tasks[pool_slot].min_sp</code>，task 不建第二份数组</td></tr>
+</tbody></table></div>
+<p>合法 <code>tid</code> 为 <code>0..OSZ_TASK_MAX-1</code>，0 为 idle；idle 占普通任务池槽，不能额外隐藏分配。跨 API 仍只信对象句柄，tid 仅用于运行身份、错误槽与报告索引。任务字段、双状态机和接口的完整展开见 <code>doc/kernel_doc/task/任务管理模块详细设计.html</code>。</p>
 </section>
 
 <!-- ================= 09 ================= -->
@@ -1742,8 +1758,8 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 <tbody>
 <tr><td>1</td><td>校验参数（cnt 范围、owner 非 0）</td><td>句柄三道校验（§4.9）</td><td><code>csrrw sp, mscratch</code> 换异常栈</td></tr>
 <tr><td>2</td><td><code>OSZ_INT_LOCK</code></td><td>判是否自删（是则打标记后 yield）</td><td>压 35 个字（144 B）</td></tr>
-<tr><td>3</td><td>位图取槽 → 校验槽状态</td><td><code>OSZ_INT_LOCK</code>；gen++、state→QUAR</td><td>读 <code>mcause</code> 分类</td></tr>
-<tr><td>4</td><td>写槽表五要素 + <code>used/hwm</code></td><td>摘全局链表、<code>used--</code></td><td>中断 → 调 ISR；异常 → 存档</td></tr>
+<tr><td>3</td><td>位图取槽 → 校验槽状态</td><td><code>OSZ_INT_LOCK</code>；摘除 ready/block/pend/delay，sched_state→EXITING</td><td>读 <code>mcause</code> 分类</td></tr>
+<tr><td>4</td><td>写槽表五要素 + <code>used/hwm</code></td><td>gen++、对象 state→DEAD/QUAR、<code>used--</code></td><td>中断 → 调 ISR；异常 → 存档</td></tr>
 <tr><td>5</td><td>布守卫、<code>OSZ_INT_UNLOCK</code></td><td><code>OSZ_INT_UNLOCK</code></td><td>写墓志铭（仅致命）</td></tr>
 <tr><td>6</td><td>写 <code>*out</code>，返回 0</td><td>推入隔离区</td><td>致命则停机；可控则 <code>mret</code></td></tr>
 <tr><td>7</td><td>—</td><td>若自删，由切换钩子完成 2~6</td><td>恢复 33 字、换回栈、<code>mret</code></td></tr>
@@ -1782,7 +1798,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 <tbody>
 <tr><td><code>uint32_t osz_task_create(osz_hdl_t *out, void (*fn)(void*), void *arg, uint8_t prio, uint32_t stk_bytes)</code></td><td>★</td><td><code>stk_bytes</code> 由系统向上取档；该档耗尽则创建失败</td></tr>
 <tr><td><code>uint32_t osz_task_delete(osz_hdl_t h)</code></td><td>★</td><td>自删走延迟路径（§6.2）</td></tr>
-<tr><td><code>uint32_t osz_task_stack_free(osz_hdl_t h)</code></td><td>★</td><td>水线扫描，返回剩余字节</td></tr>
+<tr><td><code>uint32_t osz_task_stack_free(osz_hdl_t h)</code></td><td>★</td><td>返回历史最小剩余字节；量产扫描固定槽，BRINGUP 读 mem 唯一换栈记录</td></tr>
 <tr><td><code>uint32_t osz_task_stack_reset(osz_hdl_t h)</code></td><td></td><td>重新填毒，用于重复测量</td></tr>
 <tr><td><code>void osz_task_delay(uint32_t ms)</code></td><td>★</td><td>—</td></tr>
 <tr><td><code>uint32_t osz_task_yield(void)</code></td><td>★</td><td>—</td></tr>
@@ -1911,7 +1927,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内核详细设计说明 · v1.3.1-draft · 对应架构 v0.10.1 · 2026-12-01<br>新增 BRINGUP_STACK_SWAP 跨模块契约；运行栈、后备区与任务上限均为独立 Kconfig 项；后备块、紧凑化、异常与验收细节由内存管理模块详细设计承载</p>
+<p class="foot">OSZ 内核详细设计说明 · v1.3.2-draft · 对应架构 v0.10.2 · 2026-12-01<br>同步任务调度状态、含 idle 的容量/tid 口径、静态 context 存储与水位单写者；BRINGUP NEW 任务入口/参数存入 32 B 换栈记录；任务字段、双状态机与验收由 task 模块详细设计承载</p>
 </section>
 
 </div>

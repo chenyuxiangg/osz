@@ -92,10 +92,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.4.1-draft</span>
+      <span>版本：v2.4.2-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.10.1</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.3.1 §4 / §5</span>
+      <span>对应架构：v0.10.2</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.3.2 §4 / §5</span>
       <span>日期：2026-12-01</span>
     </div>
   </div>
@@ -155,8 +155,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <table>
 <thead><tr><th style="width:22%">文档</th><th style="width:26%">回答什么</th><th style="width:22%">改它的触发条件</th><th>本模块怎么用它</th></tr></thead>
 <tbody>
-<tr><td>架构 v0.10.1</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
-<tr><td>全局约定 v1.3.1</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
+<tr><td>架构 v0.10.2</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
+<tr><td>全局约定 v1.3.2</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
 <tr><td>本文</td><td>本模块每个函数、每个字段、每条顺序</td><td>实现变更</td><td>—</td></tr>
 </tbody>
 </table>
@@ -167,7 +167,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.3 目标模型：从架构约束展开</h3>
-<p>本文不从现有实现反推设计。架构 v0.10.1 已确定四区模型、固定池号、对象槽表、量产档位边界和 BRINGUP 换栈 ADR-M，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
+<p>本文不从现有实现反推设计。架构 v0.10.2 已确定四区模型、固定池号、对象槽表、量产档位边界和 BRINGUP 换栈 ADR-M，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">架构输入</th><th style="width:30%">本模块展开</th><th>不可回退的结果</th></tr></thead><tbody>
 <tr><td>C2 确定性 / C3 可证明</td><td>池 + 位图，分配与释放按固定步骤执行</td><td>对象路径不依赖变长堆搜索</td></tr>
@@ -500,7 +500,7 @@ BUILD_BUG_ON(sizeof(sz_bitmap_t) != 32);</code></pre>
 
 <pre><code>#define SZ_SWAP_NONE  0xFFFFFFFFu
 
-typedef struct {                    /* 24 B / 任务 */
+typedef struct {                    /* 32 B / 任务，rv32 */
     uint32_t back_off;              /* 后备块相对基址；NONE=无镜像 */
     uint16_t saved_len;             /* 当前镜像有效载荷，0..RUN_STACK_BYTES */
     uint16_t peak_saved;            /* 各次换出长度的最大值 */
@@ -509,7 +509,11 @@ typedef struct {                    /* 24 B / 任务 */
     uint32_t swap_out_cnt;          /* 饱和或异常时也不回绕 */
     uint32_t min_sp;                /* 切换点观察到的最低 SP（绝对地址） */
     uint32_t last_ts;               /* 最近换出时刻，供报告排序 */
+    void   (*entry)(void *);        /* 仅 NEW：入口函数；创建时登记，首次构造后清零 */
+    void    *arg;                   /* 仅 NEW：入口参数；解决无独立栈时的首帧输入保存 */
 } sz_swap_task_t;
+
+<div class="note"><b>BRINGUP 水位的唯一写者是 mem。</b><code>g_swap_tasks[].min_sp</code> 只在完整寄存器现场保存后由 <code>sz_swap_measure</code> 更新；task 通过只读投影构造统一报告，不再分配或写 <code>g_task_min_sp</code>。量产恰好相反：task 持有按 tid 索引的水位数组，mem 只提供栈边界与填毒扫描原语。两种构建互斥，因此不存在双写副本。</div>
 
 typedef struct {                    /* 16 B / 后备物理块 */
     uint32_t size;                  /* 含本块头，16 B 对齐，不得为 0 */
@@ -522,7 +526,7 @@ typedef struct {                    /* 16 B / 后备物理块 */
 <thead><tr><th style="width:24%">区域/变量</th><th style="width:24%">尺寸口径</th><th>说明</th></tr></thead><tbody>
 <tr><td>公共运行区</td><td><code>16 + OSZ_BRINGUP_RUN_STACK_BYTES</code> B；默认 16 + 8192 = <b>8208 B</b></td><td>16 B 为默认 4 B 守卫 + 12 B 对齐；栈体起址和 stack_top 均 16 B 对齐</td></tr>
 <tr><td>后备区</td><td><code>OSZ_BRINGUP_BACKING_BYTES</code> B，默认 <b>32768 B</b></td><td>含全部 16 B 块头与碎片；不是可用净载荷</td></tr>
-<tr><td><code>g_swap_tasks[N]</code></td><td><code>24 × BRINGUP_TASK_MAX</code> B</td><td>按任务槽索引；ACTIVE 记录无后备镜像</td></tr>
+<tr><td><code>g_swap_tasks[N]</code></td><td><code>32 × BRINGUP_TASK_MAX</code> B</td><td>按任务槽索引；含 NEW 首帧 entry/arg；ACTIVE 记录无后备镜像</td></tr>
 <tr><td>任务对象池 14</td><td><code>44 × BRINGUP_TASK_MAX</code> B，槽表另计</td><td>换栈不提供无限 TCB；达到上限仍按任务对象耗尽处理</td></tr>
 <tr><td>BRINGUP 位图/槽表</td><td>位图共 15×32 = 480 B；池 14 槽表 N×12/16 B</td><td>量产仍为 13×32 = 416 B；池 14 随模式裁掉</td></tr>
 <tr><td>中断/异常栈</td><td>2K / 1K，与量产一致</td><td>切换、紧凑化和异常记录不得使用公共任务栈</td></tr>
@@ -530,7 +534,7 @@ typedef struct {                    /* 16 B / 后备物理块 */
 
 <div class="warn"><b>镜像目的地由长度推导。</b>镜像总是覆盖栈的高端连续区间，恢复地址为 <code>stack_top - saved_len</code>；<code>back_off</code> 只指向后备存储，绝不成为任务执行 SP。块头随紧凑化移动，任务记录通过 owner 句柄更新，外部不得缓存后备载荷指针。</div>
 
-<pre><code>BUILD_BUG_ON(sizeof(sz_swap_task_t) != 24);
+<pre><code>BUILD_BUG_ON(sizeof(sz_swap_task_t) != 32);
 BUILD_BUG_ON(sizeof(sz_swap_blk_t)  != 16);
 BUILD_BUG_ON(OSZ_BRINGUP_RUN_STACK_BYTES == 0);
 BUILD_BUG_ON((OSZ_BRINGUP_RUN_STACK_BYTES &amp; 15u) != 0);
@@ -875,7 +879,7 @@ static inline int sz_heap_ptr_ok(void *p)
 </div>
 
 <div class="warn">
-<b>精确合计与架构 v0.10.1 §12 对齐。</b>本表只统计量产固定池，内存模块为 2990 / 5932 B；加上任务 <code>min_sp</code> 64 B 与 DFX 墓志铭环 80 B，全内核为 3134 / 6076 B，四舍五入仍是 3.1 / 5.9 KB。typical 槽数仍为 107（48+13+30+16），对象区 94 槽与栈区 13 槽的守卫不重复记账。BRINGUP 的 TCB、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
+<b>精确合计与架构 v0.10.2 §12 对齐。</b>本表只统计量产固定池，内存模块为 2990 / 5932 B；加上任务控制块 320 B、arch context 256 B、任务 <code>min_sp</code> 64 B 与 DFX 墓志铭环 80 B，全内核为 3710 / 6652 B，四舍五入为 3.6 / 6.5 KB。typical 槽数仍为 107（48+13+30+16），对象区 94 槽与栈区 13 槽的守卫不重复记账。BRINGUP 的 TCB、context、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
 </div>
 
 <h3>4.7 链接脚本要提供的段</h3>
@@ -914,7 +918,7 @@ static inline int sz_heap_ptr_ok(void *p)
 </div>
 
 <h3>4.8 BRINGUP 容量口径与标定报告</h3>
-<p>BRINGUP 不复用 §4.6 的量产 typical 账本。其任务相关 RAM 按 <code>44×N（TCB）+ 12/16×N（池14槽表）+ 24×N（换栈记录）+ 480（15池位图）+ 16+RUN_STACK_BYTES（运行区）+ BACKING_BYTES（后备区）</code> 单独计算，其他非任务池描述符与槽表仍按实际配置另计；后备块头已含在后备区内。默认 8K + 32K 的目的只是提供测量起点，不声称比固定池省 RAM。</p>
+<p>BRINGUP 不复用 §4.6 的量产 typical 账本。其任务相关 RAM 按 <code>44×N（TCB）+ 16×N（arch context）+ 12/16×N（池14槽表）+ 32×N（换栈记录，含 NEW 入口与参数）+ 480（15池位图）+ 16+RUN_STACK_BYTES（运行区）+ BACKING_BYTES（后备区）</code> 单独计算，其他非任务池描述符与槽表仍按实际配置另计；后备块头已含在后备区内。默认 8K + 32K 的目的只是提供测量起点，不声称比固定池省 RAM。</p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:28%">报告字段</th><th style="width:30%">采集方式</th><th>量产用途</th></tr></thead><tbody>
 <tr><td><code>run_stack_bytes / backing_bytes / task_max</code></td><td>报告头回显三个实际 Kconfig 值</td><td>保证测量结果能与具体构建配置一一对应</td></tr>
@@ -939,7 +943,7 @@ NOTE suggested_tier 仅由 BRINGUP 数据初筛；量产仍须叠加静态调用
 <!-- ================= 05 ================= -->
 <section id="m5">
 <h2><span class="no">05</span>内部接口设计</h2>
-<p class="lead">14 个内部函数。每个都标了它在哪个上下文里被调用、能不能关中断、最坏几条指令。这一章是「照着写就能写对」的依据。</p>
+<p class="lead">20 个内部函数。每个都标了它在哪个上下文里被调用、能不能关中断、最坏几条指令。BRINGUP 的 NEW 登记、自删除废弃和水位投影也只认这里的唯一入口。</p>
 
 <h3>5.1 接口总表</h3>
 <div class="tbl-wrap">
@@ -960,6 +964,9 @@ NOTE suggested_tier 仅由 BRINGUP 数据初筛；量产仍须叠加静态调用
 <tr><td><code>sz_quarantine_expire</code></td><td>到期归还</td><td>任务 / ISR</td><td>随 alloc</td><td>最多 8 次检查</td></tr>
 <tr><td><code>sz_leak_find_or_add</code></td><td>按 owner 聚合</td><td>仅 shell</td><td>不需要</td><td>16 次线性查</td></tr>
 <tr><td><code>sz_slot_guard_arm / check</code></td><td>布守卫 / 校验守卫</td><td>创建 / 销毁</td><td>随槽操作</td><td>2 条</td></tr>
+<tr><td><code>sz_swap_register / unregister</code></td><td>登记 / 回滚 NEW 任务与 entry/arg</td><td>task 创建</td><td>随对象槽临界区</td><td>O(1)</td></tr>
+<tr><td><code>sz_swap_discard_active</code></td><td>ACTIVE EXITING 直接废弃现场</td><td>仅 post_switch</td><td>调度临界区</td><td>O(1)</td></tr>
+<tr><td><code>sz_swap_watermark_read</code></td><td>向 task 投影唯一水位记录</td><td>查询，关调度</td><td>锁外读稳定镜像</td><td>O(saved_len/4)</td></tr>
 <tr><td><code>sz_swap_out / sz_swap_in</code></td><td>BRINGUP 镜像保存 / 同基址恢复</td><td>仅切换钩子</td><td>调度临界区</td><td>O(len)</td></tr>
 <tr><td><code>sz_swap_compact</code></td><td>后备区紧凑化并更新任务记录</td><td>仅换出分配失败时</td><td>调度临界区</td><td>O(后备区)</td></tr>
 <tr><td><code>sz_swap_free_coalesce</code></td><td>释放后备块并物理相邻合并</td><td>换入后 / 销毁</td><td>调度临界区</td><td>O(物理块数)</td></tr>
@@ -1257,7 +1264,7 @@ static inline int sz_slot_guard_ok(void *slot_mem, uint16_t sz)
 <tr><td><code>osz_mem_alloc()</code></td><td>应用分配（slab → heap）</td><td>任务</td><td>init 之后</td></tr>
 <tr><td><code>osz_mem_free()</code></td><td>应用释放</td><td>任务</td><td>init 之后</td></tr>
 <tr><td><code>osz_task_stack_free()</code></td><td>查某任务栈剩余</td><td>任务（只读）</td><td>任务创建后</td></tr>
-<tr><td><code>osz_task_stack_reset()</code></td><td>重置水线（重新填毒）</td><td>任务（该任务须挂起）</td><td>任务创建后</td></tr>
+<tr><td><code>osz_task_stack_reset()</code></td><td>重置水线（重新填毒）</td><td>任务；量产须 SUSPENDED，BRINGUP 仅稳定 NEW/BACKED，禁止 ACTIVE</td><td>任务创建后</td></tr>
 <tr><td><code>osz_mem_leak_scan()</code></td><td>泄漏扫描</td><td>任务（长耗时）</td><td>init 之后</td></tr>
 <tr><td><code>osz_mem_pool_stat()</code></td><td>读单池 used/hwm/exhaust</td><td>任意</td><td>init 之后</td></tr>
 <tr><td><code>osz_mem_heap_stat()</code></td><td>堆用量与最大连续块</td><td>任务</td><td>init 之后</td></tr>
@@ -1356,6 +1363,7 @@ uint32_t osz_mem_free(void *p);            /* 0 成功，非 0 为错误码 */</
 <h3>6.5 栈查询与重置</h3>
 <div class="sig">uint32_t osz_task_stack_free(osz_hdl_t h);
 uint32_t osz_task_stack_reset(osz_hdl_t h);</div>
+<div class="note"><b>公开 API 的唯一实现归 task 模块。</b>本节伪码只定义 mem 提供的量产扫描/填毒原语，不再由 mem 重复导出同名强符号。量产 task 在解析句柄后调用这些原语并更新自己的 <code>g_task_min_sp[tid]</code>；BRINGUP task 改为读取 mem 的换栈记录与后备镜像，由 mem 完成测量。重置必须保持同一构建、同一数据源。</div>
 
 <pre><code>uint32_t osz_task_stack_free(osz_hdl_t h)
 {
@@ -1660,7 +1668,7 @@ sz_leak_sort(g_leak, n);
 </div>
 
 <h3>7.6 BRINGUP 换出、换入与耗尽</h3>
-<p>该流程只在完整寄存器现场已经保存、CPU 已切到独立调度/异常栈之后进入。prev 可以为空（首次调度），next 必须是 NEW 或 BACKED；不得出现两个 ACTIVE 任务。池 14 创建成功时将记录从 FREE 改为 NEW；销毁 BACKED 任务时释放后备块并回到 FREE，销毁 ACTIVE 任务则先由切换钩子完成换出。</p>
+<p>该流程只在完整寄存器现场已经保存、CPU 已切到独立调度/异常栈之后进入。prev 可以为空（首次调度），next 必须是 NEW 或 BACKED；不得出现两个 ACTIVE 任务。池 14 创建成功时登记 <code>entry/arg</code> 并将记录从 FREE 改为 NEW；销毁 BACKED 任务时释放后备块并回到 FREE。ACTIVE 的 EXITING 自删除不保存即将废弃的现场，离开公共运行栈后直接丢弃记录，避免无谓的后备分配；其他 ACTIVE 切换仍必须先换出。</p>
 
 <div class="svgbox"><svg viewBox="0 0 900 700" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="BRINGUP换栈流程">
 <defs><marker id="swap-arrow" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#6b7788"/></marker><marker id="swap-red-arrow" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#c0392b"/></marker></defs>
@@ -1716,14 +1724,17 @@ sz_leak_sort(g_leak, n);
                blk + 1, next-&gt;swap.saved_len);
         sz_swap_free_coalesce(blk);      /* 复制完成之后才释放 */
     } else if (next-&gt;swap.state == SZ_SWAP_NEW) {
-        arch_task_init_frame(next, g_run_top);
+        arch_task_init_frame(next, g_run_top,
+                             next-&gt;swap.entry, next-&gt;swap.arg);
+        next-&gt;swap.entry = 0;
+        next-&gt;swap.arg = 0;
     } else {
         sz_swap_panic(OSZ_ERR_CORRUPT, next);
     }
     next-&gt;swap.back_off = SZ_SWAP_NONE;
     next-&gt;swap.state = SZ_SWAP_ACTIVE;
 }</code></pre>
-<div class="warn"><b>任务销毁也走同一所有权。</b>BACKED 任务可直接释放后备块；ACTIVE 任务必须先完成换出，不能在公共栈仍被使用时销毁其镜像或记录。任何异步等待节点、DMA 或延迟 IPC 引用都必须放 TCB/静态对象，禁止指向将被另一任务覆盖的公共栈。</div>
+<div class="warn"><b>任务销毁也走同一所有权。</b>BACKED 任务可直接释放后备块；ACTIVE 的普通切换必须先换出，ACTIVE 的 EXITING 自删除则在离开公共栈后直接废弃现场，不为将死任务分配后备块。任何异步等待节点、DMA 或延迟 IPC 引用都必须放 TCB/静态对象，禁止指向将被另一任务覆盖的公共栈。</div>
 
 <h3>7.7 复杂度汇总</h3>
 <div class="tbl-wrap">
@@ -1843,7 +1854,7 @@ sz_leak_sort(g_leak, n);
 <tr><td><code>OSZ_CFG_MEM_DEBUG</code></td><td>n</td><td>仅 debug</td><td>仅 debug</td><td>858 + 槽表 ×4/槽</td><td>无 <code>site</code>、无隔离区、无堆校验</td></tr>
 <tr><td><code>OSZ_CFG_LEAK_SCAN</code></td><td>n</td><td>y</td><td>y</td><td>192</td><td>无泄漏报表（<code>os_mem --leak</code> 不可用）</td></tr>
 <tr><td><code>OSZ_CFG_STACK_WATERMARK</code></td><td>n</td><td>y</td><td>y</td><td>0（只省代码）</td><td>无剩余栈查询</td></tr>
-<tr><td><code>OSZ_CFG_BRINGUP_STACK_SWAP</code></td><td>n</td><td>n（独立构建 y）</td><td>n</td><td>8208 + 后备区 + 24×N + 换栈代码</td><td>关闭即固定四档；无换栈报告</td></tr>
+<tr><td><code>OSZ_CFG_BRINGUP_STACK_SWAP</code></td><td>n</td><td>n（独立构建 y）</td><td>n</td><td>8208 + 后备区 + 32×N + 换栈代码</td><td>关闭即固定四档；无换栈报告</td></tr>
 </tbody>
 </table>
 </div>
@@ -2186,8 +2197,8 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块详细设计 · v2.4.1-draft · 2026-12-01<br>
-全局约定见 <code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.3.1 §4 / §5；<br>架构决策见 <code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.10.1 ADR-M；BRINGUP 运行栈/后备区/任务上限均为独立 Kconfig 项，换栈仅用于标定，量产固定四档语义不变</p>
+<p class="foot">OSZ 内存管理模块详细设计 · v2.4.2-draft · 2026-12-01<br>
+全局约定见 <code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.3.2 §4 / §5；<br>架构决策见 <code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.10.2 ADR-M/N；BRINGUP 运行栈/后备区/任务上限均为独立 Kconfig 项，NEW 入口与参数包含在 32 B 换栈记录中；水位按构建单写者，换栈仅用于标定，量产固定四档语义不变</p>
 </section>
 
 </div>

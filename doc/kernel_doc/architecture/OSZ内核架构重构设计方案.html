@@ -98,8 +98,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.10.1 定稿 · 待复审</span>
-      <span>版本：v0.10.1</span>
+      <span>状态：v0.10.2 定稿 · 待复审</span>
+      <span>版本：v0.10.2</span>
       <span>日期：2026-12-01</span>
       <span>基线：main @ cfad5fa</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
@@ -331,7 +331,7 @@ typedef struct osz_task_t {         /* 调度属性与栈需求 */
     uint8_t         priority;       /* 0 = 最高 */
     uint8_t         sched_state;    /* RUNNING/READY/BLOCKING/... */
     uint8_t         flags;          /* 自删除等任务标志 */
-    uint8_t         tid;            /* 1..16，0 保留给 idle */
+    uint8_t         tid;            /* 0..OSZ_TASK_MAX-1，0 保留给 idle */
     osz_list_t      ready_node;     /* 8 B，内嵌就绪/等待节点 */
     osz_sortlink_t  blocking;       /* 12 B，内嵌差值延时节点 */
 } osz_task_t;                       /* 40 B（rv32，4 B 对齐） */
@@ -362,6 +362,7 @@ typedef struct osz_context_t {      /* 执行上下文，arch 独占 */
 <div class="redline">
 <b>字段唯一所有权：</b><code>stack_top/stack_bottom</code> 属于 <code>osz_context_t</code>，不得再放进 TCB；<code>gen/type/state/owner</code> 的账本以槽表为准，对象体内的 type/state 用于快速自检，不另生一套生命周期。任何字段需要两个模块共同写入时，先改所有权设计，不靠“注意同步”解决。
 </div>
+<p><b>context 实体由 arch 以 <code>static osz_context_t g_task_ctx[OSZ_TASK_MAX]</code> 常驻 <code>.bss</code>，按 tid 索引，量产与 BRINGUP 均如此。</b>创建时 task 只把 <code>&amp;g_task_ctx[tid]</code> 绑定到 TCB 的非拥有指针；销毁只解绑，不单独 free。这样上下文地址稳定、无第二次池分配，40 B TCB 与 44 B BRINGUP 任务槽均不变；其 <code>16 × OSZ_TASK_MAX</code> B 开销计入 §12。</p>
 
 <p><b>关键变化是“两个状态机分离”：</b>对象状态归 <code>osz_obj_t.state</code>，调度状态归 <code>osz_task_t.sched_state</code>。对象存活与是否可运行是两个维度，状态迁移由不同模块负责；热路径通过句柄 <code>gen</code> 校验存活，不做引用计数原子操作。</p>
 
@@ -424,6 +425,20 @@ typedef struct osz_context_t {      /* 执行上下文，arch 独占 */
 <li><b>生命周期边界：</b>链表节点随宿主对象存在；FIFO 描述符和缓冲都由调用方持有。容器模块对内存分配器零依赖。</li>
 <li><b>诊断边界：</b>按类型遍历对象走“池描述符 + 位图 + 槽表”，不得为调试链路在每个对象里增加 <code>obj_list</code>。</li>
 </ul>
+
+<h3>5.4 任务调度状态与容量口径</h3>
+<p>任务调度状态只描述“能否参与调度”，对象状态只描述“身份是否存活”。调度状态固定为 <code>NEW / READY / RUNNING / BLOCKED / SUSPENDED / EXITING</code>；<code>DEAD</code> 只属于对象生命周期，不再作为调度状态。延时是 <code>BLOCKED</code> 的一种等待原因，由 <code>blocking</code> 是否挂在差值链表区分，不另设 DELAY 状态。</p>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:16%">调度状态</th><th style="width:28%">队列不变量</th><th>允许迁移</th></tr></thead><tbody>
+<tr><td><code>NEW</code></td><td>两个内嵌节点均游离</td><td>初始化完整后 → READY；创建失败走对象回滚</td></tr>
+<tr><td><code>READY</code></td><td><code>ready_node</code> 在对应优先级就绪队列</td><td>→ RUNNING / BLOCKED / SUSPENDED / EXITING</td></tr>
+<tr><td><code>RUNNING</code></td><td>两个节点均游离；单 hart 仅一个</td><td>→ READY / BLOCKED / SUSPENDED / EXITING</td></tr>
+<tr><td><code>BLOCKED</code></td><td>至少在等待或延时队列；带超时等待可同时挂两类节点</td><td>事件/到期 → READY；删除 → EXITING</td></tr>
+<tr><td><code>SUSPENDED</code></td><td>两个节点均游离，不参与选择</td><td>恢复 → READY；删除 → EXITING</td></tr>
+<tr><td><code>EXITING</code></td><td>已从所有调度/等待/延时队列摘除</td><td>只进对象销毁；禁止重新 READY/RUNNING</td></tr>
+</tbody></table></div>
+<p><b><code>OSZ_TASK_MAX</code> 是包含 idle 的任务对象与诊断索引上限，范围 1..255。</b>合法 <code>tid</code> 为 <code>0..OSZ_TASK_MAX-1</code>，0 固定给 idle，普通任务为 1..上限-1；idle 同样占用一个任务池槽，不存在隐藏的第 256 个任务。量产要求 <code>OSZ_TASK_MAX</code> 不小于四个任务池槽数之和，typical 仍取 16，因此现有 16 个任务错误槽与 64 B <code>min_sp</code> 预算不变；BRINGUP 强制 <code>OSZ_TASK_MAX = BRINGUP_TASK_MAX</code>。句柄才是跨 API 身份，<code>tid</code> 只用于运行上下文、错误槽和水线索引，不能代替句柄做存活校验。</p>
+<div class="note"><b>栈水位按构建单写者。</b>量产由 task 模块持有 <code>g_task_min_sp[OSZ_TASK_MAX]</code>，通过只读扫描更新；BRINGUP 由 mem 的 <code>g_swap_tasks[].min_sp</code> 在完整保存上下文后更新，task 不再分配或写第二份数组。两种构建互斥，任务查询接口负责选择唯一数据源并输出统一视图。BRINGUP 换栈记录增加 <code>entry/arg</code> 各 4 B，rv32 尺寸为 32 B，保证 NEW 任务首次调度前无需写公共栈。BRINGUP 自删除的 ACTIVE→EXITING 是例外：离开公共运行栈后直接废弃该任务现场，不为即将销毁的任务分配后备块。</div>
 
 </section>
 
@@ -1014,7 +1029,7 @@ OSZ 两者都要：<b>槽内无头（元数据健壮）+ 槽表记 type/owner/si
 <li><b>校验公共栈。</b>检查保存 SP 范围和低位守卫；越界立即报 <code>OSZ_ERR_OVERFLOW</code>，不得继续复制。</li>
 <li><b>计算有效镜像。</b>只保存连续区间 <code>[saved_sp, stack_top)</code>，长度按 16 B 对齐；填充值只用于高水位统计，不能逐字跳过有效区中的同值数据。</li>
 <li><b>换出当前任务。</b>后备区找不到足够大的连续块时先紧凑化；仍不足则触发 <code>OSZ_ERR_SWAP_EXHAUST</code> 系统异常。当前运行栈尚未被覆盖，异常现场必须可读。</li>
-<li><b>恢复下一任务。</b>公共运行区整段填毒后，将下一任务镜像复制回原来的 <code>[stack_top-len, stack_top)</code>；首次调度的新任务直接构造初始帧。</li>
+<li><b>恢复下一任务。</b>公共运行区整段填毒后，将下一任务镜像复制回原来的 <code>[stack_top-len, stack_top)</code>；首次调度的 NEW 任务由 mem 换栈记录保存创建时的 <code>entry/arg</code>，再交给 arch 构造初始帧，不向仍在使用的公共栈提前写入。</li>
 <li><b>释放并合并。</b>换入完成后释放下一任务的后备块，与物理相邻空闲块合并；紧凑化时更新所有任务的后备偏移。</li>
 <li><b>恢复寄存器并返回。</b>运行基址不变，因此任务内部合法栈指针无需修复。</li>
 </ol>
@@ -1282,22 +1297,24 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>泄漏报表工作区</td><td>16 × 12 B</td><td>192 B</td><td>192 B</td><td>扫描时一次遍历的中间结果，不常驻聚合</td></tr>
 <tr><td>堆边界与哨兵</td><td>2 指针 + 2 哨兵</td><td>16 B</td><td>16 B</td><td>首尾 <code>0xDEADBEEF</code>，挡野指针</td></tr>
 <tr><td>区段对齐取整</td><td>6 区 × ≤31 B</td><td>≤110 B</td><td>≤110 B</td><td>32 B 边界填充，非守卫带</td></tr>
-<tr><td><code>min_sp</code> 字段</td><td>16 × 4 B</td><td>64 B</td><td>64 B</td><td>任务模块所有，非内存模块</td></tr>
+<tr><td>任务调度控制块</td><td>32×8 B 就绪头 + 12 B 延时头 + 位图/当前项/计数</td><td>320 B</td><td>320 B</td><td>task 静态控制块；含 32 级 FIFO、256 位 tid 位图，不随任务数动态增长</td></tr>
+<tr><td>任务 context 实体</td><td><code>OSZ_TASK_MAX</code> × 16 B</td><td>256 B</td><td>256 B</td><td>arch 静态数组，含 idle；task 仅保存非拥有指针，两种构建都需要</td></tr>
+<tr><td><code>min_sp</code> 字段</td><td><code>OSZ_TASK_MAX</code> × 4 B</td><td>64 B</td><td>64 B</td><td>仅量产由任务模块所有；typical 上限 16（含 idle）；BRINGUP 水位并入 mem 换栈记录，不重复分配</td></tr>
 <tr><td>墓志铭环</td><td>5 × 16 B</td><td>80 B</td><td>80 B</td><td>DFX 模块所有，非内存模块；release 可裁到 0</td></tr>
-<tr><td colspan="2"><b>合计</b></td><td><b>≈3.1 KB</b></td><td><b>≈5.9 KB</b></td><td>其中内存模块 2990 / 5932 B，其余 144 B 属任务与 DFX</td></tr>
+<tr><td colspan="2"><b>合计</b></td><td><b>≈3.6 KB</b></td><td><b>≈6.5 KB</b></td><td>内存模块 2990 / 5932 B；任务控制块+context+水位 640 B；DFX 80 B</td></tr>
 <tr><td>flash（代码 + 表 + 字符串）</td><td>校验 / 池表 / 解码表；debug 另加 site 字面量</td><td>1.5~3 KB</td><td>3~5 KB</td><td>debug 的 site 串按 50 个分配点估 1.5~2 KB；<code>-ffile-prefix-map</code> 可再压</td></tr>
 </tbody>
 </table>
 </div>
 
-<p><b>这笔账要诚实算：是净增，不是持平。</b>当前 bestfit 每个块 8 B 块头，107 个对象约 856 B；新模型 ≈3.1 KB，<b>净增约 2.3 KB</b>。差额主要来自两笔：槽表数组 1284 B，与详细设计阶段才补记的空闲位图 416 B。</p>
-<p><b>debug 那 5.9 KB 不该进产品预算。</b>它是开发期成本：多为 <code>site</code>（+428 B）、应用 slab 槽表（+1656 B）与隔离区（+858 B）三笔。<b>体积门禁、发布评审、BOM 估算一律看 release 列（3.1 KB）</b>；debug 列只用来回答“开发板够不够”。混着看会得出“这套模型要 6 KB”的错误结论，然后在评审里被砍掉。</p>
-<p>2.3 KB 买三件事：①块头被踩不失联（描述符在 <code>.bss</code>，越界打不到）；②泄漏不用日志（按 <code>alloc_ts</code> 排序）；③<code>caller</code> 可查（owner ≠ caller 时能分清谁申请的）。typical 板子按 512 KB RAM 算是 <b>0.6%</b>——要不要付这笔钱，取决于产品愿不愿意用 2.3 KB 换“现场能自己说清楚”，而不必回来抓 dump 猜。</p>
+<p><b>这笔账要诚实算：是净增，不是持平。</b>当前 bestfit 每个块 8 B 块头，107 个对象约 856 B；新模型 3710 B（≈3.6 KB），<b>净增约 2.8 KB</b>。差额主要来自槽表数组 1284 B、空闲位图 416 B、任务调度控制块 320 B，以及 arch 的 16 个静态 context 共 256 B。</p>
+<p><b>debug 那 6.5 KB 不该进产品预算。</b>它是开发期成本：多为 <code>site</code>（+428 B）、应用 slab 槽表（+1656 B）与隔离区（+858 B）三笔。<b>体积门禁、发布评审、BOM 估算一律看 release 列（3.6 KB）</b>；debug 列只用来回答“开发板够不够”。混着看会得出“这套模型要 6 KB”的错误结论，然后在评审里被砍掉。</p>
+<p>2.8 KB 买四件事：①块头被踩不失联（描述符在 <code>.bss</code>，越界打不到）；②泄漏不用日志（按 <code>alloc_ts</code> 排序）；③<code>caller</code> 可查（owner ≠ caller 时能分清谁申请的）；④上下文实体有稳定地址且不进入第二次池分配。typical 板子按 512 KB RAM 算约 <b>0.7%</b>——要不要付这笔钱，取决于产品愿不愿意用它换“现场能自己说清楚”和确定性的任务创建，而不必回来抓 dump 猜。</p>
 
 <div class="note">
 <b>从 2.6 / 5.9 修正到 3.1 / 5.9，每一笔差额都指得出处。</b>①<b>池描述符 72 → 256 B</b>：原按“9 内核池 × 8 B + 4 slab × 8 B”估算，漏了每池的槽表基址指针，正确口径是 16 池 × 16 B。②<b>位图 0 → 416 B</b>：架构阶段按线性扫描估 0，详细设计改为位图换 O(1) 取槽。③<b>隔离区 64 → 858 B</b>：原只按一个池的 8 条 × 8 B 估，漏了“13 个池各一份”。④三笔反向修正：栈守卫 224 → 52 B（原按 14 槽 × 16 B 估，实际每槽 4 B）、debug 槽守卫 840 → 420 B（原以为双侧 canary，实际槽尾单侧）、应用 slab 槽表 2048 → 1656 B（槽数按 6 KB 与四档尺寸联立解出 138）。⑤补记两笔早期漏项：泄漏报表工作区 192 B、堆边界哨兵 16 B。这五类就是全部差异来源，不再逐笔加总——旧表连项都没有对齐，硬加出来的数只会让下一个人更难核。内存模块自身的逐项精算见《内存管理模块详细设计》§4.6，本表与其差额 144 B 正是末两行（任务模块与 DFX 模块）。
 </div>
-<div class="note"><b>v0.9 精确合计：内存模块 2990 / 5932 B，全内核 3134 / 6076 B，四舍五入仍是 3.1 / 5.9 KB。</b>typical 槽数逐项相加为 107（48+13+30+16），不是 105；同时把 94 个对象槽守卫与 13 个栈槽守卫拆开，消除重复记账。两处修正必须一起看，不能只改槽表。</div>
+<div class="note"><b>v0.10.2 精确合计：内存模块 2990 / 5932 B，全内核 3710 / 6652 B，四舍五入为 3.6 / 6.5 KB。</b>相较 v0.9 增加任务调度控制块 320 / 320 B 与 arch 静态 context 数组 256 / 256 B；typical 槽数逐项相加仍为 107（48+13+30+16），94 个对象槽守卫与 13 个栈槽守卫不重复记账。任务水位仍只在量产计入 64 B，BRINGUP 改由 mem 换栈记录承载。</div>
 
 <div class="redline">
 <b>真正的开销是“档位错配”，不是这些字节。</b>零外部碎片的代价是“8K 槽装不下 2K 任务”：一个空着的 8K 槽，不能拆给两个 2K 任务用。typical 预设下若每档各空 1 槽，闲置 ≈ 1K+2K+4K+8K = 15 KB，按 32 KB 标称算占 47%（按复算的 41.4 KB 算是 36%——两个口径结论一样：闲置比元数据贵一个量级）。<br/>
@@ -1336,7 +1353,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 
 <!-- ================= 14 ================= -->
 <section id="s14">
-<h2><span class="no">14</span>决策清单（ADR 十二条）</h2>
+<h2><span class="no">14</span>决策清单（ADR 十四条）</h2>
 <p class="lead">以下是本次讨论锁定的内容，后续每个模块设计文档引用本节即可。</p>
 
 <div class="tbl-wrap">
@@ -1356,6 +1373,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>K</td><td>对象体 8 B、TCB 40 B；取消 <code>obj_list</code> 与运行期 <code>refcnt</code>；对象遍历走池与槽表</td><td>对象内嵌全局诊断链；对象体保存引用计数；TCB 重复保存栈边界</td><td>对象固定在类型池中，池本身已是可遍历集合；gen 管句柄存活；字段唯一所有权消除同步副本</td><td><code>sizeof(obj)==8</code>、<code>sizeof(task)==40</code>；按类型 dump 不需对象链</td></tr>
 <tr><td>L</td><td>L1 容器零动态分配；链表接口用 before/after；FIFO 静态缓冲 + 显式 count；sortlink 存差值</td><td>容器自行 malloc；head/tail 插入命名；指针相遇区分满空</td><td>满足 C2/C3：热路径无不确定分配，队列顺序在调用点显式选择，满空语义无歧义</td><td>容器模块无分配器符号；FIFO 容量等于 size；差值增删守恒单测通过</td></tr>
 <tr><td>M</td><td>新增独立 <code>BRINGUP_STACK_SWAP</code>：单 hart 公共运行栈 + 变长后备区；容量分别由 <code>OSZ_BRINGUP_RUN_STACK_BYTES</code>（默认 8192）与 <code>OSZ_BRINGUP_BACKING_BYTES</code>（默认 32768）配置；同基址换入换出、紧凑化、容量耗尽系统异常、逐任务标定</td><td>量产默认启用换栈；把 8K/32K 写成算法常量；把换栈伪装成跨档借用；改变任务执行基址；容量不足继续调度</td><td>未知业务线程先跑通并取得分档证据；变长复制与碎片只留在 BRINGUP，不污染量产确定性</td><td>量产符号归零；非默认容量可构建；随机换入换出后栈字节一致；紧凑化元数据一致；耗尽现场完整；报告可生成四档配置</td></tr>
+<tr><td>N</td><td>任务调度状态与对象状态分离；<code>OSZ_TASK_MAX</code> 含 idle 且限制 1..255；量产水位由 task 持有，BRINGUP 水位只由 mem 换栈记录持有</td><td>把 DEAD 当调度态；tid 写死 1..16；两种构建同时写两份 min_sp</td><td>删除后不可再调度；不同预设与 BRINGUP 共用一套容量语义；字段唯一写者消除同步副本</td><td>状态迁移模型检查；各预设编译期容量断言；旧句柄不可唤醒；两种构建水位报告同源</td></tr>
 </tbody>
 </table>
 </div>
@@ -1408,7 +1426,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.10.1 · 2026-12-01 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10 新增 ADR-M：BRINGUP 公共运行栈 + 变长后备区，用于未知线程与栈需求标定，并统一量产固定档耗尽语义；v0.10.1 显式化运行栈、后备区与任务上限的 Kconfig 契约 · 后续模块文档引用 §14 决策清单，不得以旧实现反推目标设计</p>
+<p class="foot">OSZ 内核架构重构设计方案 v0.10.2 · 2026-12-01 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10 新增 ADR-M：BRINGUP 公共运行栈 + 变长后备区，用于未知线程与栈需求标定，并统一量产固定档耗尽语义；v0.10.2 显式化运行栈、后备区与任务上限的 Kconfig 契约 · v0.10.2 统一任务调度状态、含 idle 的 OSZ_TASK_MAX/tid 口径与两种构建的栈水位单写者 · 后续模块文档引用 §14 决策清单，不得以旧实现反推目标设计</p>
 
 </div>
 </body>
