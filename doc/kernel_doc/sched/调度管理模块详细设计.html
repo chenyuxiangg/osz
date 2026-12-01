@@ -5,28 +5,121 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OSZ 调度管理模块 · 详细设计</title>
 <style>
-:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2027;--muted:#5c6675;--line:#e2e6ec;--accent:#145c9e;--soft:#e8f0f9;--green:#1d7a54;--amber:#a05a00;--red:#c0392b;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:18px}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
-.hero{color:#fff;background:linear-gradient(120deg,#0d2e4e,#145c9e 65%,#2582bc);padding:44px 24px 36px}.hero-inner,main,.footer-inner{max-width:1180px;margin:auto}.eyebrow{font:700 12px var(--mono);letter-spacing:2px;color:#a9d4f4;text-transform:uppercase}.hero h1{margin:8px 0 4px;font-size:34px;line-height:1.25}.subtitle{margin:0;color:#d5e8f7;font-size:17px}.meta{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:18px;font-size:12.5px;color:#d5e8f7}.meta span{padding:3px 9px;border:1px solid #ffffff35;border-radius:5px;background:#ffffff0c}
-nav.toc{max-width:1180px;margin:-14px auto 24px;padding:0 20px;display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.toc a{display:block;background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 10px;color:#344454;text-decoration:none;font-size:12px;box-shadow:0 4px 15px #163a5a0a}.toc a:hover{border-color:var(--accent);color:var(--accent)}.toc b{display:block;color:var(--accent);font:700 11px var(--mono)}
-main{padding:0 20px 36px}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px 32px;margin:0 0 22px;box-shadow:0 3px 14px #173b5a06}h2{margin:0 0 18px;padding-bottom:12px;border-bottom:1px solid var(--line);font-size:25px;line-height:1.35}h2 .no{display:inline-block;margin-right:12px;color:var(--accent);font:700 20px var(--mono)}h3{margin:28px 0 10px;color:#123c63;font-size:19px}h4{margin:20px 0 8px;font-size:16px}.lead{margin-top:-5px;color:#415166;font-size:16px}p{margin:10px 0}ul,ol{padding-left:24px}li{margin:5px 0}code{font-family:var(--mono);font-size:.9em;background:#f0f3f6;border-radius:4px;padding:1px 4px;color:#194f78}pre{margin:12px 0;padding:17px 19px;background:#14212d;color:#dbe8f2;border-radius:8px;overflow:auto;font:12.5px/1.65 var(--mono)}pre code{padding:0;background:none;color:inherit;font-size:inherit}.sig{padding:12px 15px;border-left:4px solid var(--accent);background:#f3f7fb;font:13px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
-.tbl-wrap{overflow:auto;margin:12px 0 18px;border:1px solid var(--line);border-radius:8px}table{width:100%;border-collapse:collapse;min-width:650px}th,td{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}th{background:#f1f5f8;color:#2c445b;font-size:13px;font-weight:700}td{font-size:13.5px}tr:last-child td{border-bottom:0}tbody tr:nth-child(even){background:#fafbfc}.note,.warn,.redline,.ok{margin:14px 0;padding:13px 16px;border-radius:7px;border-left:4px solid}.note{background:#edf5fb;border-color:var(--accent)}.warn{background:#fdf6e8;border-color:var(--amber)}.redline{background:#fdeeec;border-color:var(--red)}.ok{background:#eef7f2;border-color:var(--green)}.badge{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:4px;background:#e7eef4;color:#3d566d;font-size:11px;vertical-align:2px}.svgbox{margin:16px 0;padding:14px;background:#fff;border:1px solid var(--line);border-radius:9px;overflow:auto}.svgbox svg{display:block;width:100%;height:auto;min-width:660px}figcaption{text-align:center;color:var(--muted);font-size:12.5px;margin-top:8px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.test-id{font:700 12px var(--mono);color:var(--accent);white-space:nowrap}.footer{border-top:1px solid var(--line);color:var(--muted);font-size:12px}.footer-inner{padding:20px 22px 34px}a{color:var(--accent)}
-@media(max-width:850px){nav.toc{grid-template-columns:repeat(3,1fr)}.grid2{grid-template-columns:1fr}section{padding:22px 20px}.hero h1{font-size:29px}}
-@media(max-width:480px){body{font-size:14px}.hero{padding:30px 18px}.hero h1{font-size:25px}.subtitle{font-size:15px}nav.toc{grid-template-columns:repeat(2,1fr);padding:0 12px}main{padding:0 10px 25px}section{padding:18px 14px;border-radius:9px}h2{font-size:22px}h3{font-size:17px}.meta{gap:6px}.meta span{padding:2px 6px}}
-@page{size:A4;margin:12mm 11mm 13mm}@media print{body{background:#fff;font-size:10.2pt;line-height:1.55;-webkit-print-color-adjust:exact;print-color-adjust:exact}.hero{padding:20px 22px;background:#145c9e!important}.hero h1{font-size:25px}.subtitle{font-size:13px}.meta{margin-top:10px}nav.toc{display:none}main{max-width:none;padding:12px 0 0}section{padding:14px 0;margin:0 0 12px;border:0;border-top:1px solid #ccd5de;border-radius:0;box-shadow:none}h2{font-size:19px;break-after:avoid}h3{font-size:15px;break-after:avoid}h4{break-after:avoid}p,li{orphans:3;widows:3}.tbl-wrap{overflow:visible;break-inside:avoid}table{min-width:0}th,td{padding:5px 6px;font-size:8.4pt;line-height:1.42}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:8pt;line-height:1.45;break-inside:avoid}.svgbox{break-inside:avoid;padding:6px;overflow:visible}.svgbox svg{min-width:0;max-height:245mm}.note,.warn,.redline,.ok{break-inside:avoid}.footer-inner{padding:10px 0}.grid2{gap:8px}a{color:inherit;text-decoration:none}}
+:root{
+  --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
+  --line:#e2e6ec; --accent:#145c9e; --accent-soft:#e8f0f9;
+  --red:#c0392b; --red-soft:#fdeeec; --green:#1d7a54; --green-soft:#e9f5ef;
+  --amber:#a05a00; --amber-soft:#fdf3e4;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px 72px}
+header.hero{background:linear-gradient(135deg,#123c63 0%,#145c9e 55%,#1c7a9c 100%);
+  color:#fff;padding:44px 0 38px;margin-bottom:26px}
+header.hero .wrap{padding-bottom:0}
+.hero h1{font-size:1.9rem;margin:0 0 10px;letter-spacing:.5px;font-weight:650}
+.hero .sub{font-size:1.02rem;opacity:.9;margin:0 0 18px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:.82rem;opacity:.92}
+.meta span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);
+  padding:3px 10px;border-radius:999px}
+.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:26px}
+.toc h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);letter-spacing:.08em;font-weight:600}
+.toc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 18px}
+.toc a{color:var(--accent);text-decoration:none;font-size:.9rem;padding:2px 0;display:block}
+.toc a:hover{text-decoration:underline}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;
+  padding:26px 28px;margin-bottom:22px}
+section h2{font-size:1.18rem;margin:0 0 6px;padding-left:12px;border-left:4px solid var(--accent);line-height:1.5}
+section h2 .no{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:6px}
+section h3{font-size:1.02rem;margin:24px 0 8px;color:#243044}
+section h4{font-size:.95rem;margin:18px 0 6px;color:#2d3a4d}
+section p{margin:10px 0}
+.lead{color:var(--muted);font-size:.94rem;margin:-2px 0 14px;padding-left:12px}
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:#eef2f7;font-weight:600;color:#26313f;white-space:nowrap}
+td code{font-size:.85em}
+code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f3f6;
+  border:1px solid #e4e8ee;border-radius:5px;padding:1px 5px;font-size:.86em;color:#24313f}
+pre{background:#f6f8fa;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:14px 0}
+pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.68}
+.note{background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline{background:var(--red-soft);border-left:4px solid var(--red);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline b{color:var(--red)}
+.ok{background:var(--green-soft);border-left:4px solid var(--green);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.warn{background:var(--amber-soft);border-left:4px solid var(--amber);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.badge{display:inline-block;font-size:.74rem;padding:2px 8px;border-radius:999px;border:1px solid;margin-left:8px;vertical-align:middle;font-weight:600}
+.b-done{color:var(--green);border-color:#b9dfcb;background:#effaf3}
+.b-open{color:var(--amber);border-color:#e8d3ac;background:#fdf8ee}
+.b-risk{color:var(--red);border-color:#f1c6c1;background:#fdf1ef}
+.svgbox{border:1px solid var(--line);border-radius:12px;background:#fbfcfd;padding:12px;margin:18px 0}
+.svgbox figcaption{font-size:.82rem;color:var(--muted);text-align:center;margin-top:6px}
+svg{display:block;width:100%;height:auto}
+ul,ol{margin:10px 0 10px 20px}
+li{margin:5px 0}
+.sig{background:#f6f8fa;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6;white-space:pre-wrap;overflow-x:auto}
+.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:10px}
+hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
+@media (max-width:820px){.toc .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{
+  body{background:#fff}
+  .note,.redline,.ok,.warn,.svgbox,.toc{break-inside:avoid}
+  pre{break-inside:auto;orphans:3;widows:3}
+  tr,td,th{break-inside:avoid}
+  h2,h3,h4{break-after:avoid}
+  section{break-inside:auto;border:none;padding:0 0 10px;margin-bottom:12px}
+  header.hero{padding:20px 0 16px;margin-bottom:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  a{color:inherit;text-decoration:none}
+  table{font-size:.8rem}
+  pre code{font-size:.78rem}
+}
+@media (max-width:640px){
+  body{font-size:15px}.wrap{padding:0 14px 48px}
+  header.hero{padding:30px 0 26px}.hero h1{font-size:1.45rem}
+  section{padding:20px 16px;border-radius:12px}section h2{font-size:1.06rem}
+  table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}
+  pre{padding:11px 12px}
+}
 </style>
 </head>
 <body>
-<header class="hero"><div class="hero-inner">
-<div class="eyebrow">OSZ KERNEL REFACTOR · MODULE DESIGN</div>
-<h1>调度管理模块详细设计</h1>
-<p class="subtitle">固定优先级选择 · 显式调度点 · 调度锁 · 上下文切换编排 · BRINGUP 换栈衔接</p>
-<div class="meta"><span>版本：v1.0.0-draft</span><span>模块：kernel/sched</span><span>对应架构：v0.10.3</span><span>全局约定：v1.3.3</span><span>日期：2026-12-01</span><span>基线：main @ 374bfc3</span></div>
-</div></header>
-<nav class="toc" aria-label="目录">
-<a href="#s1"><b>01</b>模块概述</a><a href="#s2"><b>02</b>数据结构</a><a href="#s3"><b>03</b>依赖设计</a><a href="#s4"><b>04</b>内存布局</a><a href="#s5"><b>05</b>内部接口</a><a href="#s6"><b>06</b>对外接口</a><a href="#s7"><b>07</b>核心算法</a><a href="#s8"><b>08</b>实时性设计</a><a href="#s9"><b>09</b>配置裁剪</a><a href="#s10"><b>10</b>异常防护</a><a href="#s11"><b>11</b>测试验收</a><a href="#appa"><b>A</b>接口速查</a>
-</nav>
-<main>
+<header class="hero">
+  <div class="wrap">
+    <h1>OSZ 调度管理模块 · 详细设计</h1>
+    <p class="sub">固定优先级选择 · 显式调度点 · 调度锁 · 上下文切换编排 · BRINGUP 换栈衔接</p>
+    <div class="meta">
+      <span>版本：v1.0.0-draft</span>
+      <span>模块：kernel/sched</span>
+      <span>对应架构：v0.10.3</span>
+      <span>全局约定：v1.3.3</span>
+      <span>日期：2026-12-01</span>
+      <span>基线：main @ 374bfc3</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+<div class="toc">
+<h3>目录</h3>
+<div class="grid">
+<a href="#s1">01 模块概述</a>
+<a href="#s2">02 数据结构</a>
+<a href="#s3">03 依赖设计</a>
+<a href="#s4">04 内存布局</a>
+<a href="#s5">05 内部接口设计</a>
+<a href="#s6">06 对外接口设计</a>
+<a href="#s7">07 核心算法</a>
+<a href="#s8">08 实时性设计</a>
+<a href="#s9">09 配置与裁剪</a>
+<a href="#s10">10 异常与防护</a>
+<a href="#s11">11 测试与验收</a>
+<a href="#appa">A 接口速查与落地清单</a>
+</div>
+</div>
+
 <section id="s1">
 <h2><span class="no">01</span>模块概述</h2>
 <p class="lead">sched 是单 hart 的调度决策与切换编排模块：它决定“下一个是哪个任务、何时真正切换、切换中谁先谁后”，但不拥有任务对象、寄存器帧或后备块。</p>
@@ -306,19 +399,20 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <rect x="110" y="490" width="760" height="46" rx="8" fill="#fdeeec" stroke="#c0392b"/><text x="490" y="518" text-anchor="middle" font-size="13" font-weight="700" fill="#8e2a1f">保存 prev → 离开旧栈 → post-switch 清理 → 提交 next → 恢复 next</text>
 </g></svg><figcaption>图 3　量产切换时序。对象清理不能发生在 CPU 仍使用旧任务栈时。</figcaption></div>
 <h3>7.3 自删除与首次调度</h3>
-<div class="grid2"><div>
-<h4>自删除</h4><ol>
+<h4>自删除</h4>
+<ol>
 <li>task 在切换前摘除 ready/wait/delay，置 EXITING 和 SELF_DEL。</li>
 <li>sched 选 next；EXITING prev 不得成为 next。</li>
 <li>arch 保存并离开 prev 栈；量产 task post-switch 释放对象与固定槽。</li>
 <li>task 提交 next，arch 恢复；自删除成功路径永不返回。</li>
-</ol></div><div>
-<h4>首次调度</h4><ol>
+</ol>
+<h4>首次调度</h4>
+<ol>
 <li>prev=NULL，arch 跳过保存，task 不执行 post-switch。</li>
 <li>量产 next 的首帧已在创建时准备；BRINGUP 由 mem/arch 在公共区构造。</li>
 <li>current 从启动上下文提交给 next；switch_cnt 记一次实际切换。</li>
 <li>无可运行 idle 或 next 非法是启动 CORRUPT，不允许返回到无主 RA。</li>
-</ol></div></div>
+</ol>
 <h3>7.4 BRINGUP 换栈编排</h3>
 <div class="svgbox"><svg viewBox="0 0 960 790" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="BRINGUP调度换栈时序">
 <defs><marker id="sc4a" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#65798c"/></marker><marker id="sc4r" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#c0392b"/></marker></defs>
@@ -444,58 +538,58 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <p class="lead">以下 40 条是验收要求，不代表已经执行。主机模型验证选择与状态，QEMU 验证 arch/ISR/BRINGUP，时序结论必须来自目标板。</p>
 <h3>11.1 选择与同级 FIFO（S01～S08）</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
-<tr><td class="test-id">S01</td><td>ready_map 仅 bit0</td><td>选择 prio0，不误选最低优先级</td></tr>
-<tr><td class="test-id">S02</td><td>bit0 与 bit31 同时置位</td><td>ctz 选择 bit0；对照模型一致</td></tr>
-<tr><td class="test-id">S03</td><td>每个 bit 单独置位</td><td>32 次均选对应优先级队首</td></tr>
-<tr><td class="test-id">S04</td><td>同级 A/B/C yield</td><td>顺序 B/C/A，严格尾插 FIFO</td></tr>
-<tr><td class="test-id">S05</td><td>唯一任务 yield</td><td>next==current 快速返回，switch_cnt 不变</td></tr>
-<tr><td class="test-id">S06</td><td>高优先级 READY 请求</td><td>合法调度点抢占当前，低优先级回 READY</td></tr>
-<tr><td class="test-id">S07</td><td>仅同级 READY 请求</td><td>不强制抢占；yield 后才轮转</td></tr>
-<tr><td class="test-id">S08</td><td>连续多个 tick 无到期</td><td>不发生隐式时间片轮转</td></tr>
+<tr><td>S01</td><td>ready_map 仅 bit0</td><td>选择 prio0，不误选最低优先级</td></tr>
+<tr><td>S02</td><td>bit0 与 bit31 同时置位</td><td>ctz 选择 bit0；对照模型一致</td></tr>
+<tr><td>S03</td><td>每个 bit 单独置位</td><td>32 次均选对应优先级队首</td></tr>
+<tr><td>S04</td><td>同级 A/B/C yield</td><td>顺序 B/C/A，严格尾插 FIFO</td></tr>
+<tr><td>S05</td><td>唯一任务 yield</td><td>next==current 快速返回，switch_cnt 不变</td></tr>
+<tr><td>S06</td><td>高优先级 READY 请求</td><td>合法调度点抢占当前，低优先级回 READY</td></tr>
+<tr><td>S07</td><td>仅同级 READY 请求</td><td>不强制抢占；yield 后才轮转</td></tr>
+<tr><td>S08</td><td>连续多个 tick 无到期</td><td>不发生隐式时间片轮转</td></tr>
 </tbody></table></div>
 <h3>11.2 请求、锁与 ISR（S09～S16）</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
-<tr><td class="test-id">S09</td><td>关中断内连续请求</td><td>只合并 pending，临界区内不切</td></tr>
-<tr><td class="test-id">S10</td><td>先唤醒 A 再唤醒更高优先级 B</td><td>最终选 B，不缓存 A</td></tr>
-<tr><td class="test-id">S11</td><td>两层调度锁中唤醒高优先级</td><td>ISR 可执行但任务不切；第一次 unlock 不切</td></tr>
-<tr><td class="test-id">S12</td><td>末级 unlock 且 pending</td><td>锁外补调度，选择最新最高优先级</td></tr>
-<tr><td class="test-id">S13</td><td>nest=0 unlock</td><td>SCHED/STATE，无 uint8 回绕</td></tr>
-<tr><td class="test-id">S14</td><td>第 256 次嵌套 lock</td><td>CORRUPT，nest 不回绕为 0</td></tr>
-<tr><td class="test-id">S15</td><td>嵌套 ISR 内唤醒</td><td>仅最外层退出评估一次；ISR 正文不切换</td></tr>
-<tr><td class="test-id">S16</td><td>ISR 返回 next==current，或 map=0 且 current 独占 RUNNING</td><td>清请求并快速返回，无冗余切换；空表不报错</td></tr>
+<tr><td>S09</td><td>关中断内连续请求</td><td>只合并 pending，临界区内不切</td></tr>
+<tr><td>S10</td><td>先唤醒 A 再唤醒更高优先级 B</td><td>最终选 B，不缓存 A</td></tr>
+<tr><td>S11</td><td>两层调度锁中唤醒高优先级</td><td>ISR 可执行但任务不切；第一次 unlock 不切</td></tr>
+<tr><td>S12</td><td>末级 unlock 且 pending</td><td>锁外补调度，选择最新最高优先级</td></tr>
+<tr><td>S13</td><td>nest=0 unlock</td><td>SCHED/STATE，无 uint8 回绕</td></tr>
+<tr><td>S14</td><td>第 256 次嵌套 lock</td><td>CORRUPT，nest 不回绕为 0</td></tr>
+<tr><td>S15</td><td>嵌套 ISR 内唤醒</td><td>仅最外层退出评估一次；ISR 正文不切换</td></tr>
+<tr><td>S16</td><td>ISR 返回 next==current，或 map=0 且 current 独占 RUNNING</td><td>清请求并快速返回，无冗余切换；空表不报错</td></tr>
 </tbody></table></div>
 <h3>11.3 量产切换与生命周期（S17～S24）</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
-<tr><td class="test-id">S17</td><td>首次 sched_start</td><td>prev=NULL 不保存；首任务入口参数正确，不返回启动 RA</td></tr>
-<tr><td class="test-id">S18</td><td>普通 RUNNING→READY 切换</td><td>prev 完整保存，next 恢复，current/hdl 与 RUNNING 一致</td></tr>
-<tr><td class="test-id">S19</td><td>delay 触发 BLOCKED 切换</td><td>prev 在 delay 队列且不在 ready，next 合法</td></tr>
-<tr><td class="test-id">S20</td><td>自删除</td><td>摘链→离栈→回收；成功不返回，旧固定槽可安全复用</td></tr>
-<tr><td class="test-id">S21</td><td>他删 READY/BLOCKED</td><td>sched 不选 DEAD/EXITING，节点无残留</td></tr>
-<tr><td class="test-id">S22</td><td>恢复后错误槽归属</td><td>恢复 next 前 current 已提交，后续错误记 next</td></tr>
-<tr><td class="test-id">S23</td><td>寄存器破坏图样</td><td>s0～s11/ra/gp/tp 跨 1000 次切换保持，C 侧未写 ctx-&gt;sp</td></tr>
-<tr><td class="test-id">S24</td><td>切换时 post-switch 钩子断言</td><td>钩子入口 SP 在独立调度栈，绝不在 prev 栈</td></tr>
+<tr><td>S17</td><td>首次 sched_start</td><td>prev=NULL 不保存；首任务入口参数正确，不返回启动 RA</td></tr>
+<tr><td>S18</td><td>普通 RUNNING→READY 切换</td><td>prev 完整保存，next 恢复，current/hdl 与 RUNNING 一致</td></tr>
+<tr><td>S19</td><td>delay 触发 BLOCKED 切换</td><td>prev 在 delay 队列且不在 ready，next 合法</td></tr>
+<tr><td>S20</td><td>自删除</td><td>摘链→离栈→回收；成功不返回，旧固定槽可安全复用</td></tr>
+<tr><td>S21</td><td>他删 READY/BLOCKED</td><td>sched 不选 DEAD/EXITING，节点无残留</td></tr>
+<tr><td>S22</td><td>恢复后错误槽归属</td><td>恢复 next 前 current 已提交，后续错误记 next</td></tr>
+<tr><td>S23</td><td>寄存器破坏图样</td><td>s0～s11/ra/gp/tp 跨 1000 次切换保持，C 侧未写 ctx-&gt;sp</td></tr>
+<tr><td>S24</td><td>切换时 post-switch 钩子断言</td><td>钩子入口 SP 在独立调度栈，绝不在 prev 栈</td></tr>
 </tbody></table></div>
 <h3>11.4 BRINGUP 换栈（S25～S32）</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
-<tr><td class="test-id">S25</td><td>NEW 首次调度</td><td>entry/arg 只在公共区可写后消费并清零</td></tr>
-<tr><td class="test-id">S26</td><td>ACTIVE→BACKED→ACTIVE</td><td>有效镜像逐字节一致，合法栈内指针无需重定位</td></tr>
-<tr><td class="test-id">S27</td><td>prev 后备分配首次失败</td><td>先紧凑化再分配；prev 未提前覆盖</td></tr>
-<tr><td class="test-id">S28</td><td>紧凑化后仍不足</td><td>SWAP_EXHAUST，公共 prev 栈完整，缺口记录正确</td></tr>
-<tr><td class="test-id">S29</td><td>公共栈 SP 越界/守卫损坏</td><td>OVERFLOW，未复制、未填毒</td></tr>
-<tr><td class="test-id">S30</td><td>BACKED next 换入</td><td>复制后释放并合并前后空洞，next=ACTIVE</td></tr>
-<tr><td class="test-id">S31</td><td>ACTIVE EXITING 自删除</td><td>直接丢弃，不分配后备块，不因后备不足异常</td></tr>
-<tr><td class="test-id">S32</td><td>随机 A/B/C 切换模型</td><td>任意时刻最多一个 ACTIVE，无 NEW/BACKED 镜像丢失</td></tr>
+<tr><td>S25</td><td>NEW 首次调度</td><td>entry/arg 只在公共区可写后消费并清零</td></tr>
+<tr><td>S26</td><td>ACTIVE→BACKED→ACTIVE</td><td>有效镜像逐字节一致，合法栈内指针无需重定位</td></tr>
+<tr><td>S27</td><td>prev 后备分配首次失败</td><td>先紧凑化再分配；prev 未提前覆盖</td></tr>
+<tr><td>S28</td><td>紧凑化后仍不足</td><td>SWAP_EXHAUST，公共 prev 栈完整，缺口记录正确</td></tr>
+<tr><td>S29</td><td>公共栈 SP 越界/守卫损坏</td><td>OVERFLOW，未复制、未填毒</td></tr>
+<tr><td>S30</td><td>BACKED next 换入</td><td>复制后释放并合并前后空洞，next=ACTIVE</td></tr>
+<tr><td>S31</td><td>ACTIVE EXITING 自删除</td><td>直接丢弃，不分配后备块，不因后备不足异常</td></tr>
+<tr><td>S32</td><td>随机 A/B/C 切换模型</td><td>任意时刻最多一个 ACTIVE，无 NEW/BACKED 镜像丢失</td></tr>
 </tbody></table></div>
 <h3>11.5 故障、裁剪与实时性（S33～S40）</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
-<tr><td class="test-id">S33</td><td>current 非 RUNNING 独占时 ready_map 为空</td><td>CORRUPT，不进入 arch，不假装空表可继续</td></tr>
-<tr><td class="test-id">S34</td><td>位图置位、队列头自环</td><td>CORRUPT 快照含 prio/map/head</td></tr>
-<tr><td class="test-id">S35</td><td>候选对象 DEAD/EXITING</td><td>不保存 prev、不恢复坏 ctx</td></tr>
-<tr><td class="test-id">S36</td><td>ctx magic/边界破坏</td><td>CORRUPT，C 调度器未越权修复 SP</td></tr>
-<tr><td class="test-id">S37</td><td>量产链接审计</td><td>无换栈后备段、换栈强符号和运行期钩子引用</td></tr>
-<tr><td class="test-id">S38</td><td>1/16/255 任务对象 pick 审计</td><td>选择指令上界不随对象数增长</td></tr>
-<tr><td class="test-id">S39</td><td>目标板量产切换 WCET</td><td>快速/yield/ISR/自删分别记录；回归目标 ≤基线+5%</td></tr>
-<tr><td class="test-id">S40</td><td>BRINGUP 非 8K/32K 配置</td><td>按实际 RUN/BACKING 工作；不将标定时序当量产承诺</td></tr>
+<tr><td>S33</td><td>current 非 RUNNING 独占时 ready_map 为空</td><td>CORRUPT，不进入 arch，不假装空表可继续</td></tr>
+<tr><td>S34</td><td>位图置位、队列头自环</td><td>CORRUPT 快照含 prio/map/head</td></tr>
+<tr><td>S35</td><td>候选对象 DEAD/EXITING</td><td>不保存 prev、不恢复坏 ctx</td></tr>
+<tr><td>S36</td><td>ctx magic/边界破坏</td><td>CORRUPT，C 调度器未越权修复 SP</td></tr>
+<tr><td>S37</td><td>量产链接审计</td><td>无换栈后备段、换栈强符号和运行期钩子引用</td></tr>
+<tr><td>S38</td><td>1/16/255 任务对象 pick 审计</td><td>选择指令上界不随对象数增长</td></tr>
+<tr><td>S39</td><td>目标板量产切换 WCET</td><td>快速/yield/ISR/自删分别记录；回归目标 ≤基线+5%</td></tr>
+<tr><td>S40</td><td>BRINGUP 非 8K/32K 配置</td><td>按实际 RUN/BACKING 工作；不将标定时序当量产承诺</td></tr>
 </tbody></table></div>
 <h3>11.6 验收证据</h3>
 <ul><li>主机：选择器穷举、请求/锁模型、随机事件对拍与 fault injection 日志。</li><li>QEMU：寄存器图样、首次调度、ISR 退出、自删除、BRINGUP 镜像和异常现场。</li><li>目标板：周期计数器原始样本、配置、编译选项、基线对比和中断关闭窗口。</li><li>构建：map/符号审计证明量产无 BRINGUP 残留；文档打印或主机模型通过均不能替代目标验证。</li></ul>
@@ -521,9 +615,9 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <li>任何实际测试未执行前，文档状态保持 draft；不得把设计预算写成实测 WCET。</li>
 </ol>
 <div class="ok"><b>模块边界收口：</b>task 管任务与队列，sched 管选择、抢占与切换，arch 管寄存器，mem 管换栈镜像。四者通过受控接口组成一条切换链，不共享可随意写的“全局调度状态”。</div>
+<hr class="sep">
+<p class="foot">OSZ 调度管理模块详细设计 v1.0.0-draft · 2026-12-01<br>唯一上游：架构 v0.10.3 §5.4～5.5 / ADR-M/N；全局契约：母本 v1.3.3；任务与队列：task v1.0.1；换栈：mem v2.4.3；容器：struct v2.0.1。<br>本文不参考现有 sched 源码。文档中的指令预算和 40 条用例均为设计/验收要求，未执行前不代表目标板、QEMU、随机模型或 WCET 已通过。</p>
 </section>
-</main>
-<footer class="footer"><div class="footer-inner">
-<p>OSZ 调度管理模块详细设计 v1.0.0-draft · 2026-12-01<br>唯一上游：架构 v0.10.3 §5.4～5.5 / ADR-M/N；全局契约：母本 v1.3.3；任务与队列：task v1.0.1；换栈：mem v2.4.3；容器：struct v2.0.1。本文不参考现有 sched 源码。文档中的指令预算和 40 条用例均为设计/验收要求，未执行前不代表目标板、QEMU、随机模型或 WCET 已通过。</p>
-</div></footer>
-</body></html>
+</div>
+</body>
+</html>
