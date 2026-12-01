@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OSZ 内核详细设计说明 · 对应架构 v0.10.3</title>
+<title>OSZ 内核详细设计说明 · 对应架构 v0.11.0</title>
 <style>
 :root{
   --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
@@ -92,10 +92,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核详细设计说明</h1>
     <p class="sub">从架构决策落到可编码的字段、函数、算法与顺序</p>
     <div class="meta">
-      <span>版本：v1.3.3-draft</span>
-      <span>对应架构：v0.10.3</span>
+      <span>版本：v1.4.0-draft</span>
+      <span>对应架构：v0.11.0</span>
       <span>日期：2026-12-01</span>
-      <span>基线：main @ 374bfc3</span>
+      <span>基线：main @ 4c6f70e</span>
       <span>范围：kernel 全部子系统</span>
     </div>
   </div>
@@ -130,9 +130,9 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h3>1.1 两份文档的分工</h3>
 <div class="tbl-wrap">
 <table>
-<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.10.3）</th><th>本文（v1.3.3-draft）</th></tr></thead>
+<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.11.0）</th><th>本文（v1.4.0-draft）</th></tr></thead>
 <tbody>
-<tr><td>决策与理由</td><td>ADR A~M，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
+<tr><td>决策与理由</td><td>ADR A~O，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
 <tr><td>数据结构</td><td>字段清单、语义、为什么必须在这</td><td><b>完整定义</b>：类型、顺序、大小、对齐、所在段</td></tr>
 <tr><td>算法</td><td>性质描述（“线性扫描”“O(1)”）</td><td><b>伪码</b>：前置条件、分支、返回值、复杂度</td></tr>
 <tr><td>时序</td><td>关键约束（“先摘除后释放”）</td><td><b>步骤编号 + 时序图</b>，含中断上下文</td></tr>
@@ -142,7 +142,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.2 本文与模块文档的边界</h3>
-<p>模块目标设计已按职责下沉：<code>mem/内存管理模块详细设计.html</code> 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> 管任务与队列，<code>sched/调度管理模块详细设计.html</code> 管选择、调度锁和切换编排。它们都必须服从架构；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
+<p>模块目标设计已按职责下沉：<code>mem/内存管理模块详细设计.html</code> 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> 管任务与队列，<code>sched/调度管理模块详细设计.html</code> v1.1.0 管不可替换核心、静态注册策略和统一切换编排。它们都必须服从架构 v0.11.0 / ADR-O；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
 
 <div class="warn"><b>跨模块规则只在本文定义一次，模块内规则下沉到各模块文档。</b>槽表、句柄、错误码、池编号和切换钩子属于前者；后备块格式、紧凑化与换栈统计属于后者。禁止同一字段或算法在两处各写一套。</div>
 
@@ -366,8 +366,8 @@ osz_hdl_t osz_sem_create(uint16_t cnt, int *err);</code></pre>
 <p class="lead">对象是内核里唯一“有身份”的东西。这一章定四件事：对象长什么样、句柄怎么编、池和槽怎么摆、创建与销毁各走几步。</p>
 
 <h3>4.1 对象本体</h3>
-<p>本章服从架构 v0.10.3 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
-<pre><code>/* kernel/comm/include/object.h —— 架构 v0.10.3 目标定义 */
+<p>本章服从架构 v0.11.0 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
+<pre><code>/* kernel/comm/include/object.h —— 架构 v0.11.0 目标定义 */
 typedef struct osz_obj {
     uint8_t             type;       /* OSZ_OT_* 枚举，见 §4.3 */
     uint8_t             state;      /* 与槽表 gen_st[31:24] 同源，可交叉校验 */
@@ -840,7 +840,7 @@ int sz_stack_alloc(uint8_t pool_id, uint8_t *slot_out)
 <div class="note"><b>量产不扩栈也是安全边界。</b>运行中的栈可能保存指向自身的局部变量地址，改变执行基址无法修复这些指针。BRINGUP_STACK_SWAP 的例外只允许“同一运行基址 ↔ 后备区”复制，不把执行中的栈搬到不同地址，详见下节。</div>
 
 <h3>5.6.1 BRINGUP_STACK_SWAP：标定模式契约</h3>
-<p>架构 v0.10.3 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
+<p>架构 v0.11.0 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">跨模块契约</th><th>硬约束</th></tr></thead><tbody>
 <tr><td>容量配置</td><td><code>OSZ_BRINGUP_RUN_STACK_BYTES</code> 默认 8192；<code>OSZ_BRINGUP_BACKING_BYTES</code> 默认 32768；<code>BRINGUP_TASK_MAX</code> 按板卡显式配置。三者依赖 BRINGUP 模式，量产不可见</td></tr>
@@ -1065,7 +1065,7 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 </div>
 
 <div class="warn">
-<b>表内 2990 / 5932 B 属内存模块，另 720 B 属 task、arch 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、量产任务水位 64 B、DFX 墓志铭 80 B；合计 3710 / 6652 B，与架构 v0.10.3 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，不改变本表量产口径。
+<b>表内 2990 / 5932 B 属内存模块，另 720 B 属 task、arch 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、量产任务水位 64 B、DFX 墓志铭 80 B；合计 3710 / 6652 B，与架构 v0.11.0 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，不改变本表量产口径。
 </div>
 <!-- ================= 06 ================= -->
 <section id="d6">
@@ -1370,19 +1370,29 @@ sz_ctx_restore:
 <b>阶段 2 是唯一允许“释放”的窗口，且必须在 sp 已切换之后。</b>这个先后关系是本设计里最容易写错的一处：直觉上会先“清理旧任务”再“切到新任务”，但正确顺序是反的——先换 sp，让 CPU 不在旧栈上，再清理。
 </div>
 
-<h3>8.3 就绪队列：位图选最高优先级，O(1)</h3>
+<h3>8.3 就绪存储固定，调度策略可替换</h3>
 <pre><code>#define OSZ_PRIO_NR   32
 
-static uint32_t      g_rdy_map;                    /* 哪几个优先级非空 */
-static osz_task_t   *g_rdy_head[OSZ_PRIO_NR];      /* 每优先级一条链表 */
+/* task 唯一拥有实体；sched 与策略只通过只读视图/原语访问 */
+static uint32_t      g_rdy_map;
+static osz_list_t    g_rdy_head[OSZ_PRIO_NR];
 
-static inline int sz_sched_pick(void)
+/* 所有首批策略共用 O(1) 的最高优先级窥选辅助函数 */
+static osz_task_t *sz_ready_pick_highest(void)
 {
-    return g_rdy_map ? __builtin_ctz(g_rdy_map) : -1;
+    uint32_t map = sz_task_ready_map();
+    return map ? sz_task_ready_first((uint8_t)__builtin_ctz(map)) : NULL;
 }</code></pre>
-
-<p>用位图而不是“按优先级顺序遍历链表”：32 个优先级时，遍历最坏 32 次比较；位图 + <code>ctz</code> 取最低置位是常数 3 条指令，且与 <code>priority=0</code> 为最高优先级一致。这与内存池用位图的理由完全一致——<b>凡是“找第一个满足条件的”，都用位图，不用扫描</b>。</p>
-<div class="note"><b>存储与决策分离。</b>32 条 ready 队列、ready_map 与 current 的实体由 task 控制块持有；sched 不复制第二套队列或 current。task 只提供原子入队/摘除、位图快照和指定优先级队首读取，sched 独占 <code>ctz</code> 候选选择、<code>need_resched</code>、<code>sched_lock_nest</code> 与切换次序。同级 FIFO 在显式调度点生效，tick 到期只唤醒，不隐式增加周期时间片轮转。</div>
+<p>用位图而不是“按优先级顺序遍历链表”：32 个优先级时，位图 + <code>ctz</code> 取最低置位，与 <code>priority=0</code> 为最高优先级一致。<b>变化的是谁调用这个辅助函数、是否允许抢占以及 tick 是否轮转，不是 ready 存储和任务切换骨架。</b></p>
+<div class="note"><b>存储与决策分离。</b>32 条 ready 队列、ready_map 与 current 的实体仍由 task 控制块持有；sched 核心不复制第二套队列或 current。FIXED/RR/COOP 通过静态 ops 提供 <code>init/pick/preempt/tick/on_switch_in/on_keep</code>，只读任务视图并写自己的有界状态。公共流程不得再在策略之外硬编码“数值更小才抢占”；yield/block/exit/start、调度锁、自删除和 arch/mem 顺序仍归 sched 核心。</div>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">跨模块契约</th><th style="width:43%">规则</th><th>禁止</th></tr></thead><tbody>
+<tr><td>注册与生效</td><td>策略编译进镜像，以只追加的 ID 静态注册；普通任务在 sched 初始化后、调度锁为 0 时选择已编译策略</td><td>ISR/arch 切换中段/自删除发起；运行时加载或注销代码</td></tr>
+<tr><td>原子提交</td><td>关中断后在临时状态初始化新策略，成功才提交活动指针、状态和代际，再置策略变更请求；解锁后统一 schedule</td><td>失败破坏旧状态；在策略回调内执行任务切换；把 RUNNING current 插入 READY</td></tr>
+<tr><td>同构存储</td><td>FIXED、RR、COOP 复用 ready[32]+ready_map；迁移不扫描、不重建队列，TCB 不增字段</td><td>为 EDF/weight/deadline 偷加 TCB 字段或通用排序容器；这些必须另立 ADR</td></tr>
+<tr><td>tick 顺序</td><td>task 先完成到期唤醒；sched 再调活动策略 O(1) tick 钩子；RR 只置请求，最外层 ISR 退出才评估</td><td>tick 内尾插 current、执行任务入口、策略 set 或 BRINGUP 紧凑化</td></tr>
+<tr><td>量产裁剪</td><td>只编译一个固定策略时，注册表、间接调用、策略代际与运行时 set 全部消失，策略 RAM 为 0 B</td><td>无消费者仍保留注册/切换桩；以框架为由放宽 O(1) 回调约束</td></tr>
+</tbody></table></div>
+<p>具体结构尺寸、ops 签名、三种策略语义、回滚与验收由 <code>sched/调度管理模块详细设计.html</code> v1.1.0 展开；本节只固定跨模块边界。运行时策略与 BRINGUP_STACK_SWAP 正交：前者改变决策，后者只在公共切换骨架已离开旧任务栈后改变镜像位置，二者不得互相调用。</p>
 
 
 <h3>8.4 当前身份：从混装位域改成两个独立字段</h3>
@@ -1929,7 +1939,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内核详细设计说明 · v1.3.3-draft · 对应架构 v0.10.3 · 2026-12-01<br>同步任务调度状态、含 idle 的容量/tid 口径、静态 context 存储与水位单写者；BRINGUP NEW 任务入口/参数存入 32 B 换栈记录；任务字段、双状态机与验收由 task 模块详细设计承载</p>
+<p class="foot">OSZ 内核详细设计说明 · v1.4.0-draft · 对应架构 v0.11.0 · 2026-12-01<br>新增 ADR-O 跨模块索引：调度核心不可替换，FIXED/RR/COOP 静态注册、运行时原子选择并共用 ready 存储；task 仍拥有队列/current，arch/mem 切换顺序不变；异构策略另立 ADR，详细契约由 sched v1.1.0 承载</p>
 </section>
 
 </div>

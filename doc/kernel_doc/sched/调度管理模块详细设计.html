@@ -89,14 +89,14 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <header class="hero">
   <div class="wrap">
     <h1>OSZ 调度管理模块 · 详细设计</h1>
-    <p class="sub">固定优先级选择 · 显式调度点 · 调度锁 · 上下文切换编排 · BRINGUP 换栈衔接</p>
+    <p class="sub">不可替换调度核心 · 静态策略注册 · 运行时原子切换 · FIXED / RR / COOP · 统一上下文切换编排</p>
     <div class="meta">
-      <span>版本：v1.0.0-draft</span>
+      <span>版本：v1.1.0-draft</span>
       <span>模块：kernel/sched</span>
-      <span>对应架构：v0.10.3</span>
-      <span>全局约定：v1.3.3</span>
+      <span>对应架构：v0.11.0</span>
+      <span>全局约定：v1.4.0</span>
       <span>日期：2026-12-01</span>
-      <span>基线：main @ 374bfc3</span>
+      <span>基线：main @ 4c6f70e</span>
     </div>
   </div>
 </header>
@@ -122,20 +122,20 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 
 <section id="s1">
 <h2><span class="no">01</span>模块概述</h2>
-<p class="lead">sched 是单 hart 的调度决策与切换编排模块：它决定“下一个是哪个任务、何时真正切换、切换中谁先谁后”，但不拥有任务对象、寄存器帧或后备块。</p>
+<p class="lead">sched 是单 hart 的不可替换调度核心与可替换策略框架：核心独占临界区、调度锁、任务切换顺序和异常处理；静态注册策略只决定“下一个候选是谁、RUNNING 是否应被抢占、tick/yield 如何影响策略状态”。任务对象、寄存器帧和后备块仍分别归 task、arch、mem。</p>
 <h3>1.1 设计目标与输入边界</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:22%">项目</th><th style="width:43%">本文采用</th><th>明确不做</th></tr></thead><tbody>
-<tr><td>唯一上游</td><td>架构 v0.10.3 §5.4～5.5、§8、§9.4.1、ADR-M/N</td><td>不读取现有 sched 汇编/C 源码反推目标</td></tr>
-<tr><td>全局契约</td><td>母本 v1.3.3 §6、§8、§12；对象句柄与 SCHED=6 错误编号</td><td>不另定义对象状态、任务状态或子系统编号</td></tr>
-<tr><td>下游输入</td><td>task v1.0.1、struct v2.0.1、mem v2.4.3 的队列、容器和换栈契约</td><td>不复制 ready 队列、delay 队列、current、context 或 min_sp</td></tr>
-<tr><td>平台范围</td><td>rv32 单 hart；32 个固定优先级，0 最高</td><td>本期不承诺 SMP、动态优先级或周期时间片轮转</td></tr>
+<tr><td>唯一上游</td><td>架构 v0.11.0 §5.4～5.6、§8、§9.4.1、ADR-M/N/O</td><td>不读取现有 sched 汇编/C 源码反推目标</td></tr>
+<tr><td>全局契约</td><td>母本 v1.4.0 §6、§8、§12；对象句柄与 SCHED=6 错误编号</td><td>不另定义对象状态、任务状态或子系统编号</td></tr>
+<tr><td>下游输入</td><td>task v1.0.2、struct v2.0.1、mem v2.4.4 的队列、容器和换栈契约</td><td>不复制 ready 队列、delay 队列、current、context 或 min_sp</td></tr>
+<tr><td>平台范围</td><td>rv32 单 hart；32 个固定优先级；首批 FIXED/RR/COOP 同构策略</td><td>不承诺 SMP、运行时加载外部代码；EDF/动态优先级/公平调度另立 ADR</td></tr>
 </tbody></table></div>
 <h3>1.2 责任边界</h3>
 <div class="svgbox"><svg viewBox="0 0 960 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="调度模块责任边界">
 <defs><marker id="sc1a" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#145c9e"/></marker></defs>
 <g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
 <rect x="330" y="35" width="300" height="96" rx="12" fill="#e8f0f9" stroke="#145c9e" stroke-width="1.8"/>
-<text x="480" y="68" text-anchor="middle" font-size="19" font-weight="700" fill="#123c63">sched</text><text x="480" y="94" text-anchor="middle" font-size="13" fill="#45637e">选择 · 请求 · 锁 · 切换编排</text><text x="480" y="116" text-anchor="middle" font-size="11.5" fill="#66798b">唯一策略决策者，无第二套任务状态</text>
+<text x="480" y="68" text-anchor="middle" font-size="19" font-weight="700" fill="#123c63">sched 核心 + 静态策略</text><text x="480" y="94" text-anchor="middle" font-size="13" fill="#45637e">核心：请求 · 锁 · 切换编排　策略：选择 · 抢占 · tick</text><text x="480" y="116" text-anchor="middle" font-size="11.5" fill="#66798b">策略可换，任务状态与切换骨架只有一套</text>
 <rect x="45" y="210" width="250" height="112" rx="11" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/><text x="170" y="242" text-anchor="middle" font-size="17" font-weight="700">task</text><text x="170" y="270" text-anchor="middle" font-size="12.5">ready / delay / current</text><text x="170" y="294" text-anchor="middle" font-size="12.5">调度状态与自删除回收</text>
 <rect x="355" y="210" width="250" height="112" rx="11" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/><text x="480" y="242" text-anchor="middle" font-size="17" font-weight="700">arch</text><text x="480" y="270" text-anchor="middle" font-size="12.5">保存 / 恢复寄存器</text><text x="480" y="294" text-anchor="middle" font-size="12.5">独立调度栈与 ISR 返回</text>
 <rect x="665" y="210" width="250" height="112" rx="11" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/><text x="790" y="242" text-anchor="middle" font-size="17" font-weight="700">mem</text><text x="790" y="270" text-anchor="middle" font-size="12.5">固定任务栈 / BRINGUP 镜像</text><text x="790" y="294" text-anchor="middle" font-size="12.5">换出、填毒、换入、紧凑化</text>
@@ -147,17 +147,25 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </g></svg><figcaption>图 1　调度所有权。控制块可共用静态存储，但每个字段只有一个写者。</figcaption></div>
 <div class="tbl-wrap"><table><thead><tr><th style="width:18%">模块</th><th style="width:38%">拥有</th><th>sched 只能做什么</th></tr></thead><tbody>
 <tr><td>task</td><td>任务对象、六种调度状态、ready/delay 队列、current 提交</td><td>调用原语完成尾插、摘除、位图快照、队首读取和 RUNNING 提交</td></tr>
-<tr><td>sched</td><td>候选选择、need_resched、sched_lock_nest、switch_cnt、切换顺序</td><td>本文核心；不得把调度状态复制成另一张状态机</td></tr>
+<tr><td>sched 核心</td><td>need_resched、sched_lock_nest、switch_cnt、策略事务、切换顺序</td><td>所有路径最终进入同一 schedule 与切换序列；不得复制任务状态机</td></tr>
+<tr><td>活动策略</td><td>自有 4 B 有界状态；候选选择、抢占判断、tick/切入/保持行为</td><td>只读 task 视图；不得改 ready/current、请求调度、分配内存或调用 arch/mem</td></tr>
 <tr><td>arch</td><td>寄存器帧、ctx-&gt;sp、独立调度/中断/异常栈</td><td>传入 prev/next，调用保存、离开旧栈、恢复；不访问 mepc/mstatus</td></tr>
 <tr><td>mem</td><td>量产固定栈、BRINGUP FREE/NEW/BACKED/ACTIVE 与后备块</td><td>在 arch 保存并离开公共运行栈后调用统一换栈钩子</td></tr>
 </tbody></table></div>
-<h3>1.3 调度策略一句话</h3>
-<p><b>固定优先级抢占 + 同级显式 FIFO。</b>更高优先级 READY 在任务调度点、最外层 ISR 退出或末级调度锁释放时抢占；同级任务在 yield、阻塞、退出及其他显式调度点尾插轮转。tick 只让到期任务 READY，<b>不隐式按 tick 轮转同级任务</b>。</p>
+<h3>1.3 策略模型与运行时可替换边界</h3>
+<p><b>依据架构 ADR-O：策略可换，核心不可换。</b>三种首批策略都复用 task 的 <code>ready[32] + ready_map</code>，因此运行时选择不需要扫描或重建 READY 队列，也不给 40 B TCB 增加字段。策略实现和 ops 表编译进镜像；所谓“运行时”是原子选择已编译代码，不是动态加载、卸载或执行不受控外部模块。</p>
+<div class="tbl-wrap"><table><thead><tr><th style="width:15%">策略 / ID</th><th style="width:28%">普通请求 / ISR 退出</th><th style="width:25%">tick</th><th>yield / block / exit</th></tr></thead><tbody>
+<tr><td><code>FIXED = 0</code></td><td>仅更高优先级 READY 抢占；同级等待显式轮转</td><td>只做 task 到期唤醒，不消耗量子</td><td>yield 尾插 current 并选最高优先级；block/exit 必须选其他 READY</td></tr>
+<tr><td><code>RR = 1</code></td><td>高优先级规则同 FIXED；量子耗尽且有同级 READY 时允许轮转</td><td>量子减至 0；有同级 READY 置请求，无同级则补满</td><td>yield 立即轮转；切入新任务补满编译期量子</td></tr>
+<tr><td><code>COOP = 2</code></td><td>高优先级 READY 和末级 unlock 均不抢占 RUNNING</td><td>只唤醒，不轮转、不抢占</td><td>只有公共显式路径让出 CPU，选择规则仍为最高优先级</td></tr>
+</tbody></table></div>
+<div class="warn"><b>策略 set 成功表示“后续决策已使用新策略”，不保证函数返回前已切换任务。</b>FIXED/RR 在 set 后的公共 schedule 可抢占更高优先级 READY；COOP 会让当前任务继续运行。相同 ID 的 set 是无副作用成功，不增加代际或切换计数。</div>
+<p>EDF、动态优先级、公平调度若需要 deadline、runtime、weight、排序队列或新的 TCB 元数据，属于异构策略，必须另立 ADR。本框架不为未来可能性预留无界回调、通用队列副本或动态内存。</p>
 </section>
 
 <section id="s2">
 <h2><span class="no">02</span>数据结构</h2>
-<p class="lead">sched 新增静态 RAM 为 0 B。它复用 task 的 320 B 控制块，但把字段写者锁到模块级；任何新增调度字段都必须重新核算架构 §12。</p>
+<p class="lead">单策略构建的 sched 新增静态 RAM 仍为 0 B；启用运行时策略框架时新增一个 16 B 控制块。task 的 320 B 控制块、40 B TCB 和 ready 存储完全不变，ops/描述符/注册表是 const flash 数据。</p>
 <h3>2.1 常量与请求原因</h3>
 <pre><code>#define OSZ_PRIO_NR              32u
 #define SZ_SCHED_UNLOCKED         0u
@@ -169,32 +177,95 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 #define SZ_RESCHED_DELAY          3u
 #define SZ_RESCHED_YIELD          4u
 #define SZ_RESCHED_EXIT           5u
-#define SZ_RESCHED_LOCK_RELEASE   6u</code></pre>
+#define SZ_RESCHED_LOCK_RELEASE   6u
+#define SZ_RESCHED_TICK           7u
+#define SZ_RESCHED_POLICY_CHANGE  8u
+
+#define SZ_SCHED_POLICY_FIXED     0u
+#define SZ_SCHED_POLICY_RR        1u
+#define SZ_SCHED_POLICY_COOP      2u</code></pre>
 <p><code>need_resched</code> 是布尔合并标记，不是事件计数。多个 ISR 连续唤醒只表示“退出前至少重新选择一次”，具体候选始终从最新 ready_map 计算，不能保存一份可能失效的 next 裸指针。</p>
-<h3>2.2 控制块逐字段所有权</h3>
+<h3>2.2 策略描述符、ops 与 16 B 控制块</h3>
+<pre><code>typedef union {
+    uint32_t rr_remaining;       /* FIXED/COOP 不使用；RR 初始化为编译期量子 */
+} sz_sched_policy_state_t;       /* rv32 = 4 B */
+
+typedef struct {
+    uint32_t    ready_map;       /* task 原子快照，只读 */
+    osz_task_t *current;         /* 只读；不得在策略中提交或重复入队 */
+    uint8_t     origin;          /* REQUEST/YIELD/START/IRQ_EXIT/POLICY_CHANGE... */
+    uint8_t     reserved[3];
+} sz_sched_view_t;               /* 12 B，仅调用栈瞬时对象 */
+
+typedef struct {
+    uint32_t    (*init)(sz_sched_policy_state_t *, const sz_sched_view_t *);
+    osz_task_t *(*pick)(const sz_sched_view_t *);
+    bool        (*preempt)(const sz_sched_policy_state_t *,
+                           const sz_sched_view_t *, osz_task_t *next);
+    bool        (*tick)(sz_sched_policy_state_t *, const sz_sched_view_t *);
+    void        (*on_switch_in)(sz_sched_policy_state_t *, osz_task_t *next);
+    void        (*on_keep)(sz_sched_policy_state_t *, const sz_sched_view_t *);
+} sz_sched_policy_ops_t;         /* rv32 = 24 B，const flash */
+
+typedef struct {
+    uint8_t id;                  /* 0/1/2，只追加，不复用 */
+    uint8_t flags;
+    uint16_t state_size;         /* 必须 &lt;= 4 B */
+    const sz_sched_policy_ops_t *ops;
+} sz_sched_policy_desc_t;        /* rv32 = 8 B，const flash */
+
+typedef struct {
+    const sz_sched_policy_desc_t *active;  /* 4 B */
+    sz_sched_policy_state_t state;         /* 4 B */
+    uint32_t generation;                   /* 4 B；0 无效，回绕跳过 0 */
+    uint16_t change_cnt;                   /* 2 B，饱和；同 ID set 不计 */
+    uint8_t transition;                    /* 1 B，仅 policy_set 事务内为 1 */
+    uint8_t reserved;                      /* 1 B，对齐 */
+} sz_sched_policy_ctrl_t;        /* rv32 合计 16 B */
+
+#if OSZ_CFG_SCHED_POLICY_RUNTIME
+static sz_sched_policy_ctrl_t g_sched_policy;
+static const sz_sched_policy_desc_t *const g_policy_registry[] = {
+    &amp;g_fixed_desc, &amp;g_rr_desc, &amp;g_coop_desc  /* 按实际编译策略裁剪 */
+};
+#endif</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">存储项</th><th style="width:18%">rv32 尺寸</th><th style="width:24%">位置 / 构建</th><th>不变量</th></tr></thead><tbody>
+<tr><td>活动策略控制块</td><td><b>16 B</b></td><td>.bss，仅 RUNTIME=y</td><td>指针/状态/代际在关中断区提交；单策略构建整块消失</td></tr>
+<tr><td>单个 ops 表</td><td>24 B</td><td>const flash</td><td>init/pick/preempt 必填；FIXED/COOP 的可选钩子为空即 no-op</td></tr>
+<tr><td>单个策略描述符</td><td>8 B</td><td>const flash</td><td>ID 唯一、ops 非空、state_size≤4；启动时校验注册表</td></tr>
+<tr><td>候选新状态</td><td>4 B</td><td>policy_set 调用栈</td><td>init 成功前不写活动状态；失败随栈返回丢弃</td></tr>
+<tr><td>只读视图</td><td>12 B</td><td>本次调度调用栈</td><td>不跨切换保存，不含可写队列头，不暴露 arch/mem</td></tr>
+</tbody></table></div>
+<p><code>OSZ_SCHED_RR_QUANTUM_TICKS</code> 默认 4、合法范围 1..UINT32_MAX，是编译期常量，不提供本轮运行时间片配置 ABI。RR 状态只保存剩余量子；注册表最多三项，查找只发生在慢路径 set/init，热路径不得遍历注册表。</p>
+<div class="redline"><b>所有策略回调都在 sched 的关中断临界区内执行，必须有 O(1) 上界。</b>允许读取 view 和 task 的只读 ready 原语、写传入的策略状态；禁止阻塞、动态分配、格式化日志、修改任务状态/队列、调用公共 schedule/policy_set、访问 arch 寄存器或触发 BRINGUP 换栈。回调返回非法候选或违反状态尺寸属于 CORRUPT，不是可恢复的产品配置。</div>
+
+<h3>2.3 控制块逐字段所有权</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:25%">字段</th><th style="width:13%">rv32 尺寸</th><th style="width:15%">唯一写者</th><th>sched 访问规则</th></tr></thead><tbody>
 <tr><td><code>ready[32]</code></td><td>256 B</td><td>task</td><td>只经 <code>sz_ready_insert/remove</code>、<code>sz_task_ready_first</code></td></tr>
 <tr><td><code>delay</code></td><td>12 B</td><td>task</td><td>不直接访问；tick 到期由 task 转 READY 后再请求调度</td></tr>
 <tr><td><code>current / current_hdl</code></td><td>4+4 B</td><td>task</td><td>切换前只读 prev；next 可恢复后调用 commit，禁止提前改</td></tr>
-<tr><td><code>ready_map</code></td><td>4 B</td><td>task</td><td>只在关中断临界区取快照；ctz 决策归 sched</td></tr>
+<tr><td><code>ready_map</code></td><td>4 B</td><td>task</td><td>只在关中断临界区取快照；活动策略通过 pick 决策，公共核心不得绕过策略硬编码比较</td></tr>
 <tr><td><code>tid_map[8]</code></td><td>32 B</td><td>task</td><td>sched 不读写；tid 不是跨 API 身份</td></tr>
 <tr><td><code>switch_cnt</code></td><td>4 B</td><td><b>sched</b></td><td>只统计实际 arch 切换，饱和加一；快速路径不计</td></tr>
 <tr><td><code>task_count</code></td><td>2 B</td><td>task</td><td>只读诊断；创建/删除由 task 改</td></tr>
 <tr><td><code>need_resched</code></td><td>1 B</td><td><b>sched</b></td><td>请求置 1；完成选择后清除；ISR/IPC 不直接写</td></tr>
 <tr><td><code>sched_lock_nest</code></td><td>1 B</td><td><b>sched</b></td><td>0～255；0 才允许切换，溢出按 CORRUPT，禁止回绕</td></tr>
+<tr><td><code>g_sched_policy</code></td><td>16 B，条件编译</td><td><b>sched 核心</b></td><td>活动策略只能通过公共事务替换；策略本身只收到 state 指针，不可改 active/generation</td></tr>
 </tbody></table></div>
 <div class="redline"><b>共享存储不是共享写权限。</b>task 公共 API 不直接设置 <code>need_resched</code>，sched 不直接改任务状态或队列头。需要跨两字段的原子动作必须由“sched 编排 + task 原语”在同一个关中断事务中完成。</div>
-<h3>2.3 三类状态不得混用</h3>
+<h3>2.4 三类状态不得混用</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:23%">状态集合</th><th style="width:24%">归属</th><th>sched 的判据</th></tr></thead><tbody>
 <tr><td>对象 ALIVE / DEAD / QUAR</td><td>object / mem</td><td>next 必须 ALIVE；DEAD 只说明身份失效，不参与选择</td></tr>
 <tr><td>NEW / READY / RUNNING / BLOCKED / SUSPENDED / EXITING</td><td>task</td><td>候选来自 READY；EXITING 不得重新入队；RUNNING 单 hart 唯一</td></tr>
 <tr><td>FREE / NEW / BACKED / ACTIVE</td><td>mem，仅 BRINGUP</td><td>next 的镜像状态只能 NEW/BACKED；切出 prev 通常 ACTIVE</td></tr>
 <tr><td>locked / pending / switching</td><td>sched 调用条件</td><td>locked 由 nest&gt;0 推导；pending 由 need_resched 表达；switching 由 arch 栈阶段保证，不新建全局枚举</td></tr>
 </tbody></table></div>
-<h3>2.4 调度期间使用的瞬时变量</h3>
+<h3>2.5 调度期间使用的瞬时变量</h3>
 <pre><code>/* 仅存在于独立调度栈上的本次调用局部作用域 */
 prev          /* 切换前 current；首次调度可为 NULL */
-next          /* 本次临界区选定并验证的 READY 任务 */
+next          /* 本次临界区由活动策略选定并验证的 READY 任务 */
+view          /* ready_map/current/origin 只读快照，12 B */
+candidate     /* policy_set 的候选策略状态，4 B */
 map_snapshot  /* ready_map 原子快照 */
 irq_flags     /* arch 中断锁保存值 */</code></pre>
 <p>这些值不是跨切换持久状态。离开旧任务栈后不得继续引用 prev 的任务栈局部变量；prev/next 指针只能指向静态 TCB/context，而不能指向已换出的栈内对象。</p>
@@ -216,7 +287,7 @@ irq_flags     /* arch 中断锁保存值 */</code></pre>
 <ol>
 <li>arch 建立启动、异常与中断栈，清 .bss，提供中断锁原语。</li>
 <li>mem 建固定池或 BRINGUP 运行区/后备区；task 初始化 32 个 ready 头、delay、tid 位图并创建 idle。</li>
-<li><code>sz_sched_init</code> 只清 need_resched、sched_lock_nest、switch_cnt，不再次清 ready 队列或 current。</li>
+<li><code>sz_sched_init</code> 清 need_resched、sched_lock_nest、switch_cnt，校验已编译注册表并初始化默认策略；不再次清 ready 队列或 current。重复 ID、缺失默认策略、必填 ops 为空或 state_size&gt;4 均为启动 CORRUPT。</li>
 <li>系统对象和应用任务完成创建；idle 始终保持可运行后备。</li>
 <li><code>sz_sched_start</code> 在启动上下文调用，prev=NULL；选择最高优先级 READY，经统一切换路径进入首任务。</li>
 </ol>
@@ -246,8 +317,18 @@ irq_flags     /* arch 中断锁保存值 */</code></pre>
 <tr><td>318</td><td>need_resched</td><td>1 B</td><td>sched 请求合并位</td></tr>
 <tr><td>319</td><td>sched_lock_nest</td><td>1 B</td><td>sched 锁嵌套深度</td></tr>
 </tbody></table></div>
-<p>typical 的任务侧静态账仍为 640 B：控制块 320 B + arch context 256 B + 量产 min_sp 64 B。BRINGUP 由 mem 持水位，task 不再分配 64 B 数组；两种构建均没有 sched 第二账本。</p>
-<h3>4.2 RV32 上下文帧</h3>
+<p>typical 的任务侧静态基线仍为 640 B：控制块 320 B + arch context 256 B + 量产 min_sp 64 B。BRINGUP 由 mem 持水位，task 不再分配 64 B 数组。启用运行时策略时 sched 另有自己的 16 B 控制块，全内核由 3710/6652 B 变为 3726 / 6668 B；单策略构建没有这份第二账本。</p>
+<h3>4.2 运行时策略控制块布局</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:18%">偏移</th><th style="width:28%">字段</th><th style="width:14%">尺寸</th><th>提交规则</th></tr></thead><tbody>
+<tr><td>0..3</td><td>active</td><td>4 B</td><td>指向 const 描述符；只在关中断事务成功后替换</td></tr>
+<tr><td>4..7</td><td>state</td><td>4 B</td><td>RR 为 remaining；FIXED/COOP 清零，不保存任务指针</td></tr>
+<tr><td>8..11</td><td>generation</td><td>4 B</td><td>成功换为不同 ID 才递增；UINT32_MAX 后为 1，0 保留无效</td></tr>
+<tr><td>12..13</td><td>change_cnt</td><td>2 B</td><td>成功变更饱和计数；同 ID/失败不增加</td></tr>
+<tr><td>14</td><td>transition</td><td>1 B</td><td>进入 set 临界区置 1，所有出口清 0；不允许嵌套 set</td></tr>
+<tr><td>15</td><td>reserved</td><td>1 B</td><td>对齐，必须置 0，不得私存扩展状态</td></tr>
+</tbody></table></div>
+<p>“原子切换”是单 hart 在关中断区内对后续调度决策一致可见，不是一个 16 B 原子写指令。活动指针、状态、代际和 pending 必须在同一临界区提交；快照读取也使用关中断区，不能先读指针再无保护地读取另一代状态。</p>
+<h3>4.3 RV32 上下文帧</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:20%">区域</th><th style="width:23%">布局</th><th>sched 约束</th></tr></thead><tbody>
 <tr><td>寄存器帧</td><td>64 B = 14 字 + 2 字对齐</td><td>s0～s11、ra、gp、tp、pad；由 arch 保存/恢复</td></tr>
 <tr><td>关键偏移</td><td>ra sp+48；gp sp+52；tp sp+56</td><td>仅供接口核对，C 调度器不读写这些地址</td></tr>
@@ -255,7 +336,7 @@ irq_flags     /* arch 中断锁保存值 */</code></pre>
 <tr><td>独立栈</td><td>调度栈 + 中断 2K + 异常 1K</td><td>离开 prev 栈后才能回收或覆盖；ISR/异常不得借用任务栈</td></tr>
 </tbody></table></div>
 <div class="redline"><b>sched 不得直接写 ctx-&gt;sp，也不得访问 mepc/mstatus。</b><code>sp</code> 的 volatile 只防止 C 编译器缓存汇编写入，不授权 C 调度器修改。ISR 完整陷阱帧和 mret 细节由 arch/trap 设计承接。</div>
-<h3>4.3 两种构建的切换内存视图</h3>
+<h3>4.4 两种构建的切换内存视图</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:24%">项</th><th style="width:35%">量产固定池</th><th>BRINGUP_STACK_SWAP</th></tr></thead><tbody>
 <tr><td>prev 执行栈</td><td>原任务固定槽，切出后内容保持</td><td>公共运行区；普通 prev 先校验并换出</td></tr>
 <tr><td>next 执行栈</td><td>原任务固定槽，首帧/保存帧已在槽内</td><td>BACKED 换入公共区；NEW 由 arch 构造首帧</td></tr>
@@ -277,7 +358,29 @@ irq_flags     /* arch 中断锁保存值 */</code></pre>
 <tr><td><code>sz_task_commit_current(next)</code></td><td>提交 current/current_hdl 和 RUNNING</td><td>next 已可恢复；仅 sched 调用</td></tr>
 <tr><td><code>sz_task_post_switch(prev)</code></td><td>SELF_DEL 时完成最终对象与槽回收</td><td>CPU 已离开 prev 栈；ISR 禁止</td></tr>
 </tbody></table></div>
-<h3>5.2 arch 与 mem 钩子</h3>
+<h3>5.2 策略 ops：只决策，不执行任务切换</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:21%">回调</th><th style="width:31%">输入 / 输出</th><th style="width:26%">三种策略行为</th><th>公共核心职责</th></tr></thead><tbody>
+<tr><td><code>init</code></td><td>写候选 state；0 成功，其余为可恢复错误</td><td>FIXED/COOP 清状态；RR 校验量子并写 remaining=quantum</td><td>提供临时 4 B 状态和只读 view；失败不提交</td></tr>
+<tr><td><code>pick</code></td><td>返回 READY 候选或 NULL</td><td>首批均调用共享 map+ctz+队首辅助函数</td><td>验证 ALIVE/READY/ctx；不得缓存 next 跨请求</td></tr>
+<tr><td><code>preempt</code></td><td>当前 RUNNING、next!=current 时返回是否切走</td><td>FIXED：next 优先级更高；RR：更高，或 remaining=0 且同级；COOP：恒 false</td><td>true 才将 current RUNNING→READY 尾插；随后统一切换</td></tr>
+<tr><td><code>tick</code></td><td>更新 state；true 表示请求调度</td><td>FIXED/COOP false；RR 只减至 0，有同级 READY 返回 true，无同级补满</td><td>task 到期唤醒后调用；true 只置 SZ_RESCHED_TICK</td></tr>
+<tr><td><code>on_switch_in</code></td><td>已决定切入 next，更新策略状态</td><td>RR 补满量子；其余 no-op</td><td>next 验证后、arch 恢复前调用；不代替 current 提交</td></tr>
+<tr><td><code>on_keep</code></td><td>快速返回仍运行 current</td><td>RR 在 remaining=0 或 origin=YIELD 时补满；其余 no-op</td><td>清已消费 pending；禁止借快速路径重置未耗尽量子</td></tr>
+</tbody></table></div>
+<p>策略只能通过 <code>sz_task_ready_map</code> 与 <code>sz_task_ready_first</code> 读取队列；没有 <code>on_ready_insert/remove</code>，因为首批策略不拥有私有就绪状态。新增回调不能绕过本表审批，更不能把“策略扩展”变成任意内核钩子。</p>
+<pre><code>static bool sz_rr_tick(sz_sched_policy_state_t *s,
+                       const sz_sched_view_t *v)
+{
+    osz_task_t *cur = v-&gt;current;
+    if (!cur || cur-&gt;sched_state != OSZ_TS_RUNNING) return false;
+    if (s-&gt;rr_remaining &gt; 0) s-&gt;rr_remaining--;
+    if (s-&gt;rr_remaining &gt; 0) return false;
+    if (sz_task_ready_first(cur-&gt;priority)) return true;
+    s-&gt;rr_remaining = OSZ_SCHED_RR_QUANTUM_TICKS;
+    return false;                       /* 无同级者，不制造空切换 */
+}</code></pre>
+
+<h3>5.3 arch 与 mem 钩子</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:34%">钩子</th><th style="width:22%">提供方</th><th>sched 依赖的严格契约</th></tr></thead><tbody>
 <tr><td><code>OSZ_INT_LOCK / UNLOCK</code></td><td>arch</td><td>保存/恢复中断状态；不能用调度锁替代</td></tr>
 <tr><td><code>arch_task_save_and_leave(prev)</code></td><td>arch</td><td>完整保存 prev；prev=NULL 跳过；SP 切到独立调度栈后进入 post-switch</td></tr>
@@ -285,13 +388,16 @@ irq_flags     /* arch 中断锁保存值 */</code></pre>
 <tr><td><code>sz_bringup_switch(prev,next)</code></td><td>mem，仅 BRINGUP</td><td>普通 prev 换出、公共区填毒、next 换入/首帧；EXITING prev 传 NULL</td></tr>
 <tr><td><code>sz_swap_discard_active(prev)</code></td><td>mem，仅 BRINGUP</td><td>由 task post-switch 在离开公共区后丢弃将死任务现场</td></tr>
 </tbody></table></div>
-<h3>5.3 sched 内部函数</h3>
-<pre><code>static osz_task_t *sz_sched_pick_locked(void);
+<h3>5.4 sched 内部函数</h3>
+<pre><code>static osz_task_t *sz_sched_pick_locked(const sz_sched_view_t *view);
 static uint32_t    sz_sched_validate_next_locked(osz_task_t *next);
+static bool        sz_sched_should_preempt_locked(const sz_sched_view_t *view,
+                                                  osz_task_t *next);
 static void        sz_sched_switch(prev, next, switch_origin);
 static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <ul>
-<li><code>pick</code>：读取 map，ctz 得最低置位，再取该级队首；map=0 返回 NULL，仅“current 正 RUNNING 且无需离开”允许快速返回，其余空表均为 CORRUPT。</li>
+<li><code>pick</code>：经活动策略 ops 选择；首批共享实现读取 map，ctz 得最低置位，再取该级队首。map=0 返回 NULL，仅“current 正 RUNNING 且无需离开”允许快速返回，其余空表均为 CORRUPT。</li>
+<li><code>should_preempt</code>：只在 current 为 RUNNING 且 next!=current 时调用活动策略；公共核心不得额外按数值优先级否决策略结果。</li>
 <li><code>validate</code>：对象 ALIVE、类型 TASK、READY、ready_node 挂接正确、ctx magic/边界有效；失败不进入 arch。</li>
 <li><code>switch</code>：量产/BRINGUP 共用次序，编译期裁剪 mem 钩子。</li>
 <li><code>post_switch</code>：已在独立调度栈；先处理将死 prev，再恢复 next 镜像，最后提交 current。</li>
@@ -303,7 +409,7 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <p class="lead">sched 不新增应用态任务 ABI。任务创建、延时和让出仍走 task 公共 API；本章接口供 task、IPC、tick 与 arch 在内核内调用。</p>
 <h3>6.1 内核接口清单</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:37%">签名</th><th style="width:17%">允许上下文</th><th>行为 / 失败</th></tr></thead><tbody>
-<tr><td><code>void sz_sched_init(void)</code></td><td>启动，task 初始化后</td><td>清 sched 自有字段；重复初始化报 STATE</td></tr>
+<tr><td><code>void sz_sched_init(void)</code></td><td>启动，task 初始化后</td><td>清 sched 自有字段；校验静态注册表并初始化默认策略；重复初始化报 STATE</td></tr>
 <tr><td><code>void sz_sched_start(void)</code></td><td>启动，仅一次</td><td>prev=NULL，成功不返回；无可运行 idle 报 CORRUPT</td></tr>
 <tr><td><code>void sz_sched_request_locked(uint32_t reason)</code></td><td>任务/ISR，已关中断</td><td>只置 pending，不直接切换；reason 非法报 INVAL</td></tr>
 <tr><td><code>void sz_sched_request(uint32_t reason)</code></td><td>任务/ISR，未持中断锁</td><td>封装锁定与请求；ISR 只置位，任务可在退出临界区后评估</td></tr>
@@ -312,15 +418,73 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <tr><td><code>void sz_sched_lock(void)</code></td><td>任务上下文</td><td>nest++；达到 255 再加报 CORRUPT，禁止回绕</td></tr>
 <tr><td><code>void sz_sched_unlock(void)</code></td><td>任务上下文</td><td>nest--；0 且 pending 时在锁外补 schedule；nest=0 报 STATE</td></tr>
 <tr><td><code>void sz_sched_on_irq_exit(void)</code></td><td>arch 最外层 ISR 退出</td><td>pending 时重新选择；嵌套 ISR 不得调用</td></tr>
+<tr><td><code>void sz_sched_on_tick(void)</code></td><td>tick ISR，task 到期处理后</td><td>调活动策略 tick；true 仅置 SZ_RESCHED_TICK，不轮转、不直接切换</td></tr>
+<tr><td><code>uint32_t sz_sched_policy_set(uint8_t id)</code></td><td>普通 RUNNING 任务，nest=0</td><td>静态查找、临时 init、原子提交、锁外公共 schedule；RUNTIME=n 或未编译策略返回 NOSYS</td></tr>
+<tr><td><code>uint32_t sz_sched_policy_snapshot(uint8_t *id, uint32_t *generation, uint16_t *changes)</code></td><td>普通任务</td><td>关中断读取一致快照；指针非法 INVAL；热路径和 ISR 不调用</td></tr>
 </tbody></table></div>
-<h3>6.2 请求语义</h3>
+<h3>6.2 运行时策略切换事务</h3>
+<pre><code>uint32_t sz_sched_policy_set(uint8_t id)
+{
+    sz_sched_policy_state_t candidate = {0};
+    const sz_sched_policy_desc_t *desc;
+    sz_sched_view_t view;
+    uint32_t rc;
+
+#if !OSZ_CFG_SCHED_POLICY_RUNTIME
+    return SZ_ERR(SCHED, NOSYS);
+#else
+    OSZ_INT_LOCK(flags);
+    if (!g_sched_initialized || sz_in_isr() || !g_task_ctrl.current ||
+        g_task_ctrl.current-&gt;sched_state != OSZ_TS_RUNNING ||
+        g_task_ctrl.sched_lock_nest != 0 || g_sched_policy.transition)
+        FAIL_UNLOCK(STATE);
+    if (g_sched_policy.active-&gt;id == id) {
+        OSZ_INT_UNLOCK(flags);
+        return OSZ_OK;                 /* 同 ID：无代际、计数或调度副作用 */
+    }
+    desc = NULL;
+    rc = sz_policy_find_locked(id, &amp;desc); /* 未知 INVAL，已知但未编译 NOSYS */
+    if (rc != OSZ_OK) {
+        OSZ_INT_UNLOCK(flags);
+        return rc;
+    }
+    sz_sched_make_view_locked(&amp;view, SZ_ORIGIN_POLICY_CHANGE);
+    g_sched_policy.transition = 1;
+    rc = desc-&gt;ops-&gt;init(&amp;candidate, &amp;view);
+    if (rc != OSZ_OK) {
+        g_sched_policy.transition = 0;  /* 旧 active/state/generation/pending 均未动 */
+        OSZ_INT_UNLOCK(flags);
+        return rc;
+    }
+
+    /* 单 hart 关中断提交：之后所有决策只看到完整新策略 */
+    g_sched_policy.active = desc;
+    g_sched_policy.state = candidate;
+    g_sched_policy.generation = sz_next_nonzero_gen(g_sched_policy.generation);
+    if (g_sched_policy.change_cnt != UINT16_MAX) g_sched_policy.change_cnt++;
+    g_sched_policy.transition = 0;
+    sz_sched_request_locked(SZ_RESCHED_POLICY_CHANGE);
+    OSZ_INT_UNLOCK(flags);
+
+    sz_sched_schedule();               /* 此处才可能进入公共 arch/mem 切换 */
+    return OSZ_OK;
+#endif
+}</code></pre>
+<ol>
+<li>切换过程中 current 始终 RUNNING，两个容器节点保持游离；同构策略只初始化新状态，绝不把 current 或 READY 任务复制到新队列。</li>
+<li>提交后、<code>sz_sched_schedule</code> 前若发生 ISR 唤醒，公共路径必须使用最新 ready_map 和已提交策略，不能返回旧 next。</li>
+<li>COOP 的 <code>preempt=false</code> 会使策略变更请求快速返回；FIXED/RR 则按各自规则决定是否让更高优先级 READY 抢占。</li>
+<li>失败只返回错误并写 SCHED 现场，不触发任务切换；注册表损坏、ops 非法或候选状态越界属于启动/系统 CORRUPT，不按普通未知 ID 处理。</li>
+</ol>
+
+<h3>6.3 请求语义</h3>
 <ul>
 <li><b>请求不是切换。</b>在关中断、调度锁或 ISR 嵌套期间只记录 pending；到达合法调度点再选择。</li>
 <li><b>请求不绑定候选。</b>唤醒 A 后又唤醒更高优先级 B，最终必须选 B；不能先入为主保存 A。</li>
-<li><b>同级唤醒不强制抢占。</b>只有更高优先级 READY 才在请求调度点抢占；同级等待当前 yield/block/exit 等显式机会。</li>
+<li><b>是否抢占完全由活动策略决定。</b>FIXED 仅更高优先级抢占；RR 额外允许量子耗尽后的同级轮转；COOP 对 RUNNING 恒不抢占。公共核心不得再附加一套写死的优先级比较。</li>
 <li><b>yield 不看 pending 也必须评估。</b>它主动把当前任务尾插同级队列，即使没有额外请求也要选择 next。</li>
 </ul>
-<h3>6.3 调度锁语义</h3>
+<h3>6.4 调度锁语义</h3>
 <pre><code>void sz_sched_unlock(void)
 {
     OSZ_INT_LOCK(flags);
@@ -341,21 +505,28 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <section id="s7">
 <h2><span class="no">07</span>核心算法</h2>
 <p class="lead">所有路径汇入一个选择器和一个切换序列；特殊路径只能省略明确允许的步骤，不能另写一套次序。</p>
-<h3>7.1 O(1) 候选选择与快速路径</h3>
-<pre><code>static osz_task_t *sz_sched_pick_locked(void)
+<h3>7.1 活动策略选择与快速路径</h3>
+<pre><code>static osz_task_t *sz_ready_pick_highest(void)
 {
     uint32_t map = sz_task_ready_map();
-    uint8_t prio;
     osz_task_t *next;
-    if (!map) return NULL;                /* 仅 RUNNING 独占时可为合法空表 */
-    prio = (uint8_t)__builtin_ctz(map);   /* 0 是最高优先级 */
-    next = sz_task_ready_first(prio);
-    if (!next) SCHED_FATAL(CORRUPT);      /* 位图与队列头不一致 */
+    if (!map) return NULL;
+    next = sz_task_ready_first((uint8_t)__builtin_ctz(map));
+    if (!next) SCHED_FATAL(CORRUPT);   /* 位图与队列头不一致 */
+    return next;
+}
+
+static osz_task_t *sz_sched_pick_locked(const sz_sched_view_t *view)
+{
+    osz_task_t *next = g_sched_policy.active-&gt;ops-&gt;pick(view);
+    if (next &amp;&amp; sz_sched_validate_next_locked(next) != OSZ_OK)
+        SCHED_FATAL(CORRUPT);
     return next;
 }</code></pre>
+<p>以上是 RUNTIME=y 的间接调用版本；单策略构建在编译期把 <code>pick/preempt/tick</code> 解析为唯一直接函数，不保留 <code>g_sched_policy</code> 或注册表。两种构建的队列、状态迁移和切换结果必须经同一模型对拍。</p>
 <ol>
-<li><b>普通 request / IRQ exit：</b>先窥选 next。current 正 RUNNING 且 map=0，或 next 优先级同级/更低（数值大于等于 current），清 pending 并快速返回；只有 next 数值优先级更小才将 current RUNNING→READY 尾插，再进入切换。</li>
-<li><b>yield：</b>current 已尾插 READY，不再做“更高优先级才切”的比较；同级 next 也应轮转。next==current 时恢复 RUNNING 快速返回。</li>
+<li><b>普通 request / IRQ exit / POLICY_CHANGE：</b>先由活动策略窥选 next。current 正 RUNNING 且 map=0，或 <code>preempt=false</code>，清 pending、调用 <code>on_keep</code> 并快速返回；只有策略返回 true 才将 current RUNNING→READY 尾插，再进入切换。FIXED/RR 的高优先级比较和 RR 的同级到期判断都封装在策略内，COOP 在此恒返回 false。</li>
+<li><b>yield：</b>current 已由核心尾插 READY，不调用普通抢占判断；同级 next 也应轮转。next==current 时恢复 RUNNING，调用 <code>on_keep(origin=YIELD)</code> 让 RR 补满量子并快速返回。</li>
 <li><b>delay / block / exit：</b>current 已离开 RUNNING，无论 next 优先级高低都必须选择其他 READY；map=0 说明 idle 后备被破坏。</li>
 <li><b>start：</b>prev=NULL，map=0 或 next 非法均为启动 CORRUPT；不允许把启动上下文当成可持续的 RUNNING 任务。</li>
 </ol>
@@ -370,16 +541,39 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <line x1="470" y1="200" x2="470" y2="224" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc2a)"/><text x="485" y="218" font-size="12" fill="#1d7a54">否</text>
 <rect x="280" y="226" width="380" height="60" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="470" y="251" text-anchor="middle" font-size="14" font-weight="700">yield/阻塞/退出已完成 prev 状态迁移</text><text x="470" y="274" text-anchor="middle" font-size="11.5">普通请求先窥选，不急于移动 current</text>
 <line x1="470" y1="286" x2="470" y2="308" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc2a)"/>
-<rect x="280" y="310" width="380" height="58" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="470" y="335" text-anchor="middle" font-size="14" font-weight="700">ctz(map) + 对应优先级队首</text><text x="470" y="357" text-anchor="middle" font-size="11.5">map=0 仅 RUNNING 独占可快速返回</text>
+<rect x="280" y="310" width="380" height="58" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="470" y="335" text-anchor="middle" font-size="14" font-weight="700">活动策略 pick：首批共享 ctz(map)+队首</text><text x="470" y="357" text-anchor="middle" font-size="11.5">map=0 仅 RUNNING 独占可快速返回</text>
 <line x1="470" y1="368" x2="470" y2="390" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc2a)"/>
-<polygon points="470,392 610,440 470,488 330,440" fill="#fff" stroke="#a05a00" stroke-width="1.5"/><text x="470" y="435" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a4400">next==current 或不应抢占？</text><text x="470" y="459" text-anchor="middle" font-size="11">同级/更低请求也走快速返回</text>
+<polygon points="470,392 610,440 470,488 330,440" fill="#fff" stroke="#a05a00" stroke-width="1.5"/><text x="470" y="435" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a4400">next==current 或 preempt=false？</text><text x="470" y="459" text-anchor="middle" font-size="11">COOP 或不应抢占的请求走快速返回</text>
 <path d="M330,440 L150,440 L150,502" fill="none" stroke="#1d7a54" stroke-width="1.6" marker-end="url(#sc2g)"/><text x="240" y="428" text-anchor="middle" font-size="12" fill="#1d7a54">是</text>
-<rect x="45" y="504" width="250" height="74" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="170" y="532" text-anchor="middle" font-size="14" font-weight="700" fill="#14543a">快速返回</text><text x="170" y="556" text-anchor="middle" font-size="11.5">恢复 RUNNING，清已消费请求</text>
+<rect x="45" y="504" width="250" height="74" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="170" y="532" text-anchor="middle" font-size="14" font-weight="700" fill="#14543a">快速返回 + on_keep</text><text x="170" y="556" text-anchor="middle" font-size="11.5">恢复 RUNNING，清已消费请求</text>
 <line x1="470" y1="488" x2="470" y2="512" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc2a)"/><text x="485" y="506" font-size="12" fill="#145c9e">否</text>
-<rect x="280" y="514" width="380" height="64" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="470" y="541" text-anchor="middle" font-size="14" font-weight="700">更高抢占才将 current 尾插，进入统一切换</text><text x="470" y="565" text-anchor="middle" font-size="11.5">arch → post-switch（提交后计数）→ arch</text>
+<rect x="280" y="514" width="380" height="64" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="470" y="541" text-anchor="middle" font-size="14" font-weight="700">preempt=true 才将 current 尾插，进入统一切换</text><text x="470" y="565" text-anchor="middle" font-size="11.5">arch → post-switch（提交后计数）→ arch</text>
 <rect x="225" y="626" width="490" height="42" rx="8" fill="#fdeeec" stroke="#c0392b"/><text x="470" y="652" text-anchor="middle" font-size="12.5" fill="#8e2a1f">快速路径不保存/恢复寄存器，不进入 BRINGUP 换栈</text>
 </g></svg><figcaption>图 2　调度决策与快速路径。yield 无其他同级 READY 时允许 next==current。</figcaption></div>
-<h3>7.2 量产上下文切换硬顺序</h3>
+<h3>7.2 运行时策略原子切换与回滚</h3>
+<div class="svgbox"><svg viewBox="0 0 960 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="运行时策略切换事务">
+<defs><marker id="sc5a" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#145c9e"/></marker><marker id="sc5r" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#c0392b"/></marker><marker id="sc5g" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#1d7a54"/></marker></defs>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="280" y="20" width="400" height="60" rx="10" fill="#e8f0f9" stroke="#145c9e" stroke-width="1.5"/><text x="480" y="46" text-anchor="middle" font-size="15" font-weight="700">普通 RUNNING 任务调用 policy_set(id)</text><text x="480" y="68" text-anchor="middle" font-size="11.5">同 ID 直接成功；不同 ID 才进入事务</text>
+<line x1="480" y1="80" x2="480" y2="104" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc5a)"/>
+<rect x="280" y="106" width="400" height="68" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="480" y="132" text-anchor="middle" font-size="13.5" font-weight="700">关中断：检查初始化、上下文、nest、transition</text><text x="480" y="156" text-anchor="middle" font-size="11.5">查找已编译静态描述符；unknown / NOSYS 直接失败</text>
+<line x1="480" y1="174" x2="480" y2="198" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc5a)"/>
+<rect x="280" y="200" width="400" height="64" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="480" y="226" text-anchor="middle" font-size="14" font-weight="700">transition=1，在 4 B 临时 candidate 上 init</text><text x="480" y="249" text-anchor="middle" font-size="11.5">current 仍 RUNNING；ready 队列不变；旧状态保持</text>
+<line x1="480" y1="264" x2="480" y2="288" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc5a)"/>
+<polygon points="480,290 600,338 480,386 360,338" fill="#fff" stroke="#a05a00" stroke-width="1.5"/><text x="480" y="334" text-anchor="middle" font-size="14" font-weight="700" fill="#7a4400">init 成功？</text><text x="480" y="356" text-anchor="middle" font-size="11">状态尺寸与 ops 已在启动校验</text>
+<path d="M360,338 L160,338 L160,398" fill="none" stroke="#c0392b" stroke-width="1.6" marker-end="url(#sc5r)"/><text x="260" y="326" text-anchor="middle" font-size="12" fill="#c0392b">否</text>
+<rect x="45" y="400" width="240" height="82" rx="9" fill="#fdeeec" stroke="#c0392b"/><text x="165" y="427" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8e2a1f">失败零副作用</text><text x="165" y="451" text-anchor="middle" font-size="11.5">清 transition，解锁并返回错误</text><text x="165" y="473" text-anchor="middle" font-size="11.5">旧 active/state/gen/pending 全部保留</text>
+<line x1="480" y1="386" x2="480" y2="410" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc5a)"/><text x="495" y="404" font-size="12" fill="#1d7a54">是</text>
+<rect x="280" y="412" width="400" height="74" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="480" y="438" text-anchor="middle" font-size="14" font-weight="700">同一关中断区提交完整新策略</text><text x="480" y="462" text-anchor="middle" font-size="11.5">active + state + 非零 generation + 饱和 change_cnt</text><text x="480" y="481" text-anchor="middle" font-size="11.5">清 transition，置 POLICY_CHANGE pending</text>
+<line x1="480" y1="486" x2="480" y2="510" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc5a)"/>
+<rect x="280" y="512" width="400" height="60" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="480" y="538" text-anchor="middle" font-size="14" font-weight="700" fill="#14543a">解锁，进入唯一公共 schedule</text><text x="480" y="560" text-anchor="middle" font-size="11.5">若期间有 ISR 唤醒，读取最新 ready_map 与新策略</text>
+<line x1="480" y1="572" x2="480" y2="596" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc5a)"/>
+<rect x="280" y="598" width="400" height="58" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="480" y="624" text-anchor="middle" font-size="13.5" font-weight="700">新策略决定是否切换：COOP 可继续 current</text><text x="480" y="646" text-anchor="middle" font-size="11.5">只有此阶段以后才允许公共 arch/mem 切换序列</text>
+<rect x="190" y="678" width="580" height="30" rx="7" fill="#fdeeec" stroke="#c0392b"/><text x="480" y="699" text-anchor="middle" font-size="11.5" fill="#8e2a1f">禁止在策略事务内复制 RUNNING current、重建 READY 或执行任务切换</text>
+</g></svg><figcaption>图 3　策略切换事务。提交对后续调度决策原子可见，任务切换仍在提交后的公共路径发生。</figcaption></div>
+<div class="note"><b>同构策略的迁移成本为 O(P)+O(1)，P≤3。</b>新状态只有 4 B，candidate 位于发起任务栈；没有按 READY 任务数扫描的队列迁移。未来异构策略若不能保持这一前提，必须另立 ADR，不得复用本节的完成结论。</div>
+
+<h3>7.3 量产上下文切换硬顺序</h3>
 <div class="svgbox"><svg viewBox="0 0 980 570" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="量产上下文切换时序">
 <defs><marker id="sc3a" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#145c9e"/></marker></defs>
 <g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
@@ -397,8 +591,8 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <path d="M468,418 L856,418" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc3a)"/>
 <rect x="780" y="382" width="180" height="70" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="870" y="409" text-anchor="middle" font-size="12.5" font-weight="700">next 继续执行</text><text x="870" y="434" text-anchor="middle" font-size="11">错误槽归属已是 next</text>
 <rect x="110" y="490" width="760" height="46" rx="8" fill="#fdeeec" stroke="#c0392b"/><text x="490" y="518" text-anchor="middle" font-size="13" font-weight="700" fill="#8e2a1f">保存 prev → 离开旧栈 → post-switch 清理 → 提交 next → 恢复 next</text>
-</g></svg><figcaption>图 3　量产切换时序。对象清理不能发生在 CPU 仍使用旧任务栈时。</figcaption></div>
-<h3>7.3 自删除与首次调度</h3>
+</g></svg><figcaption>图 4　量产切换时序。对象清理不能发生在 CPU 仍使用旧任务栈时。</figcaption></div>
+<h3>7.4 自删除与首次调度</h3>
 <h4>自删除</h4>
 <ol>
 <li>task 在切换前摘除 ready/wait/delay，置 EXITING 和 SELF_DEL。</li>
@@ -413,7 +607,7 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <li>current 从启动上下文提交给 next；switch_cnt 记一次实际切换。</li>
 <li>无可运行 idle 或 next 非法是启动 CORRUPT，不允许返回到无主 RA。</li>
 </ol>
-<h3>7.4 BRINGUP 换栈编排</h3>
+<h3>7.5 BRINGUP 换栈编排</h3>
 <div class="svgbox"><svg viewBox="0 0 960 790" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="BRINGUP调度换栈时序">
 <defs><marker id="sc4a" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#65798c"/></marker><marker id="sc4r" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#c0392b"/></marker></defs>
 <g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
@@ -438,18 +632,18 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <path d="M170,596 L170,634 L468,634" fill="none" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/><path d="M790,596 L790,634 L492,634" fill="none" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/>
 <rect x="260" y="650" width="440" height="60" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="480" y="676" text-anchor="middle" font-size="14" font-weight="700">task 提交 current，arch 恢复 next</text><text x="480" y="699" text-anchor="middle" font-size="11.5">同一运行基址，合法栈内指针无需重定位</text>
 <rect x="185" y="738" width="590" height="36" rx="7" fill="#fdeeec" stroke="#c0392b"/><text x="480" y="761" text-anchor="middle" font-size="12" fill="#8e2a1f">任意时刻最多一个 ACTIVE；prev 未安全处理前不得填毒</text>
-</g></svg><figcaption>图 4　BRINGUP 切换编排。后备算法归 mem，sched 只保证调用时机和状态衔接。</figcaption></div>
-<h3>7.5 抢占、ISR 与延迟请求</h3>
+</g></svg><figcaption>图 5　BRINGUP 切换编排。后备算法归 mem，sched 只保证调用时机和状态衔接；策略变更本身绝不进入本图。</figcaption></div>
+<h3>7.6 抢占、ISR 与延迟请求</h3>
 <ol>
-<li>ISR 内 IPC/tick 通过 task 唤醒，调用 <code>sz_sched_request_locked</code>；不执行任务入口、不做自删除、不直接后备紧凑化。</li>
-<li>arch 最外层 ISR 退出调用 <code>sz_sched_on_irq_exit</code>。无 pending 快速返回；有 pending 且未锁调度则重新选择。</li>
-<li>更高优先级 next 才抢占当前；若 next==current，清请求并返回。同级 READY 等显式轮转点。</li>
+<li>ISR 内 IPC 通过 task 唤醒，调用 <code>sz_sched_request_locked</code>；tick 先调用 <code>sz_task_delay_tick</code>，再调用 <code>sz_sched_on_tick</code>。ISR 不执行任务入口、不做自删除、不切换策略、不直接后备紧凑化。</li>
+<li>arch 最外层 ISR 退出调用 <code>sz_sched_on_irq_exit</code>。无 pending 快速返回；有 pending 且未锁调度则由活动策略重新选择并判断抢占。</li>
+<li>FIXED/RR 仅在策略判定应抢占时切走 RUNNING；RR 的到期同级轮转与 yield 一样先尾插 current。COOP 即使存在更高优先级 READY 也清本次请求并返回 current，唤醒结果留待显式调度点。</li>
 <li>需要切换时，arch 负责被中断任务的完整陷阱现场与返回方式；sched 只使用统一 prev/next 合同，不读陷阱寄存器。</li>
 <li>BRINGUP 的换栈只能在已经离开公共任务栈后执行；若 arch 的 ISR 出口不能保证这一点，实现不得上线该构建。</li>
 </ol>
-<h3>7.6 切换不变量</h3>
+<h3>7.7 切换不变量</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:24%">检查点</th><th>必须成立</th></tr></thead><tbody>
-<tr><td>进入 arch 前</td><td>next ALIVE+READY+ctx 合法；prev 状态已迁移；need_resched 已消费；中断锁定</td></tr>
+<tr><td>进入 arch 前</td><td>next ALIVE+READY+ctx 合法；prev 状态已迁移；活动策略已执行 on_switch_in；need_resched 已消费；中断锁定</td></tr>
 <tr><td>离开 prev 栈后</td><td>当前 SP 属于独立调度栈；允许 task 回收 prev；BRINGUP 可读取稳定 saved_sp</td></tr>
 <tr><td>恢复 next 前</td><td>next 镜像/首帧完整；BRINGUP next=ACTIVE；current/current_hdl/RUNNING 已提交</td></tr>
 <tr><td>返回任务后</td><td>单 hart 仅一个 RUNNING/ACTIVE；ready_map 与队列一致；错误归属为 next</td></tr>
@@ -459,29 +653,32 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 
 <section id="s8">
 <h2><span class="no">08</span>实时性设计</h2>
-<p class="lead">量产实时性来自固定资源、O(1) 就绪选择和固定上下文帧。下列指令数是 rv32、100 MHz、单发射无 cache 的设计预算，不是实测结果。</p>
+<p class="lead">实时性来自固定资源、O(1) 就绪选择、O(1) 策略回调和固定上下文帧。运行时框架增加有界间接调用，不改变复杂度；单策略构建将其完全裁剪。下列指令数是 rv32、100 MHz、单发射无 cache 的设计预算，不是实测结果。</p>
 <h3>8.1 热路径预算</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:25%">操作</th><th style="width:15%">复杂度</th><th style="width:23%">设计预算</th><th>说明</th></tr></thead><tbody>
-<tr><td>map + ctz + 队首</td><td>O(1)</td><td>约 6～12 条</td><td>不随任务数扫描；含基本校验另计</td></tr>
+<tr><td>map + ctz + 队首</td><td>O(1)</td><td>约 6～12 条 + 有界间接调用</td><td>不随任务数扫描；单策略为直接调用；含基本校验另计</td></tr>
 <tr><td>request_locked</td><td>O(1)</td><td>数次写/读</td><td>只置位，不保存候选，不格式化</td></tr>
 <tr><td>next==current</td><td>O(1)</td><td>队列操作 + 选择</td><td>无 arch/mem 切换成本</td></tr>
 <tr><td>READY 尾插/摘除</td><td>O(1)</td><td>固定指针写</td><td>由 task 原语提供，关中断事务</td></tr>
 <tr><td>量产上下文切换</td><td>O(1)</td><td>64 B 帧固定保存/恢复</td><td>回归目标不超过新旧基线 +5%</td></tr>
-<tr><td>tick 到期</td><td>O(1+k)</td><td>k 个到期唤醒</td><td>归 task；sched 仅合并请求</td></tr>
+<tr><td>tick 到期 + 策略 tick</td><td>O(1+k)</td><td>k 个到期唤醒 + O(1) 策略钩子</td><td>task 先唤醒；RR 查一次同级队首；不在 ISR 内轮转</td></tr>
+<tr><td>policy_set</td><td>O(P)+O(1)，P≤3</td><td>慢路径静态查找 + 临时 init</td><td>不扫描 READY；提交后才可能进入普通切换成本</td></tr>
 <tr><td>BRINGUP 切换</td><td>O(len_out+RUN+len_in)</td><td>无固定上界</td><td>紧凑化还可 O(后备区)，无实时承诺</td></tr>
 </tbody></table></div>
 <h3>8.2 中断关闭窗口</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:28%">窗口</th><th style="width:31%">允许内容</th><th>禁止内容</th></tr></thead><tbody>
 <tr><td>请求与锁字段</td><td>位图读取、nest/pending 更新</td><td>队列扫描、任务回调、printf</td></tr>
-<tr><td>量产切换</td><td>选择、固定寄存器保存/恢复、固定槽回收</td><td>整栈水位扫描、堆分配、格式化日志</td></tr>
+<tr><td>量产切换</td><td>活动策略 pick/preempt、固定寄存器保存/恢复、固定槽回收</td><td>整栈水位扫描、堆分配、格式化日志、策略注册表查找</td></tr>
 <tr><td>BRINGUP 切换</td><td>独立构建下复制、填毒、必要紧凑化</td><td>把其时间带入量产 WCET 结论</td></tr>
-<tr><td>ISR 正文</td><td>固定上限唤醒和请求</td><td>任务删除、首次入口、长复制、调度锁等待</td></tr>
+<tr><td>ISR 正文</td><td>固定上限唤醒、O(1) 策略 tick 和请求</td><td>任务删除、首次入口、长复制、调度锁等待、policy_set</td></tr>
 </tbody></table></div>
 <div class="warn"><b>BRINGUP 填毒长度使用实际 RUN_STACK_BYTES，不固定 8K。</b>后备分配失败先紧凑化，仍不足报 SWAP_EXHAUST；这两个动作都可能使中断关闭时间随配置和碎片增长，因此该构建只能用于标定。</div>
 <h3>8.3 验证指标</h3>
 <ul>
-<li>记录从关中断到恢复 next 的周期数，分别覆盖快速路径、同级 yield、高优先级 ISR 抢占、自删除。</li>
+<li>记录从关中断到恢复 next 的周期数，分别覆盖快速路径、同级 yield、FIXED/RR 高优先级 ISR 抢占、自删除。</li>
 <li>最大任务数不等于最大选择成本：1、16、255 个任务对象下，pick 指令上界应一致。</li>
+<li>分别测量单策略直接调用与 RUNTIME=y 间接调用：pick、preempt、tick、快速返回和完整切换必须有独立基线，禁止把 +5% 回归目标当作已经实测。</li>
+<li>policy_set 记录静态查找、init、关中断提交和锁外 schedule 四段；任务数从 1 增至 255 时，其迁移成本不得随 READY 数增长。</li>
 <li>调度锁期间 ISR 延迟只由关中断窗口决定，末级 unlock 的补调度延迟单独测量。</li>
 <li>BRINGUP 记录每次换入/换出长度、填毒字节和紧凑化移动量，不给“平均切换很快”的量产结论。</li>
 </ul>
@@ -489,11 +686,15 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 
 <section id="s9">
 <h2><span class="no">09</span>配置与裁剪</h2>
-<p class="lead">调度策略常量与容量配置分开。32 优先级和显式 FIFO 是架构语义，不允许通过 Kconfig 悄悄改成另一套调度器。</p>
+<p class="lead">32 优先级和 ready 存储是架构语义；策略编译集合、默认策略、RR 量子和运行时切换能力是独立配置。量产可只保留一个策略并裁掉框架，也可显式付出 16 B RAM 与有界间接调用来启用运行时选择。</p>
 <h3>9.1 配置项</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:31%">配置 / 常量</th><th style="width:20%">取值</th><th>sched 约束</th></tr></thead><tbody>
 <tr><td><code>OSZ_PRIO_NR</code></td><td>固定 32</td><td>ready_map 位宽和 ctz 语义固定；不是容量调优项</td></tr>
 <tr><td><code>OSZ_TASK_MAX</code></td><td>1..255，含 idle</td><td>只影响对象/context 容量，不改变 pick O(1)</td></tr>
+<tr><td><code>OSZ_CFG_SCHED_POLICY_FIXED / RR / COOP</code></td><td>FIXED 默认 y；RR/COOP 默认 n</td><td>至少编译一个；只注册被编译策略，ID 不随配置改变</td></tr>
+<tr><td><code>OSZ_CFG_SCHED_POLICY_RUNTIME</code></td><td>默认 0</td><td>1 时保留静态注册、16 B 控制块和 policy_set；0 时直接调用唯一默认策略，框架 RAM=0</td></tr>
+<tr><td><code>OSZ_SCHED_DEFAULT_POLICY</code></td><td>默认 FIXED</td><td>必须属于已编译集合；RUNTIME=0 时即唯一策略</td></tr>
+<tr><td><code>OSZ_SCHED_RR_QUANTUM_TICKS</code></td><td>默认 4，1..UINT32_MAX</td><td>仅 RR=y 有意义；0 编译失败，不提供本轮运行时 quantum ABI</td></tr>
 <tr><td><code>OSZ_CFG_BRINGUP_STACK_SWAP</code></td><td>默认 0</td><td>独立构建；与量产固定任务栈池互斥</td></tr>
 <tr><td><code>OSZ_BRINGUP_RUN_STACK_BYTES</code></td><td>默认 8192</td><td>实际填毒长度；单任务超过仍会 OVERFLOW</td></tr>
 <tr><td><code>OSZ_BRINGUP_BACKING_BYTES</code></td><td>默认 32768</td><td>含块头和碎片；耗尽报系统异常</td></tr>
@@ -502,13 +703,14 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 </tbody></table></div>
 <h3>9.2 构建矩阵</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:20%">构建</th><th style="width:30%">保留</th><th style="width:25%">裁掉</th><th>验收重点</th></tr></thead><tbody>
-<tr><td>量产 release</td><td>O(1) pick、调度锁、固定上下文切换、饱和 switch_cnt</td><td>BRINGUP 后备段、换栈符号与钩子引用</td><td>链接审计 + WCET + 固定池耗尽</td></tr>
-<tr><td>量产 debug</td><td>release 全部 + 队列/状态断言</td><td>BRINGUP 算法</td><td>断言零格式化，错误可复现</td></tr>
-<tr><td>BRINGUP 标定</td><td>同一选择器与切换骨架 + mem 换栈</td><td>固定四档任务栈分配路径</td><td>标定报告、公共栈溢出、后备耗尽</td></tr>
+<tr><td>单策略量产 release</td><td>唯一直接 pick/preempt、调度锁、固定上下文切换；sched 策略 RAM=0</td><td>注册表、代际、policy_set、间接调用、未选策略和 BRINGUP 换栈</td><td>nm/map 证明框架符号消失 + WCET + 固定池耗尽</td></tr>
+<tr><td>多策略量产 release</td><td>已选策略子集、16 B 控制块、静态注册、原子 policy_set</td><td>未编译策略、动态加载、异构 TCB 字段和 BRINGUP 算法</td><td>运行时切换/回滚 + 直接调用基线对照 + 符号审计</td></tr>
+<tr><td>量产 debug</td><td>release 全部 + 队列/状态/策略快照断言</td><td>BRINGUP 算法、热路径格式化</td><td>断言零分配，错误可复现</td></tr>
+<tr><td>BRINGUP 标定</td><td>同一策略框架与切换骨架 + mem 换栈</td><td>固定四档任务栈分配路径</td><td>三策略与换栈正交；标定报告、公共栈溢出、后备耗尽</td></tr>
 <tr><td>主机模型</td><td>选择、请求、锁、状态 mock</td><td>真实寄存器与复制时序</td><td>随机事件与模型对拍，不声称覆盖 arch</td></tr>
 </tbody></table></div>
 <h3>9.3 禁止的隐式裁剪</h3>
-<ul><li>禁止添加 <code>SCHED_RR</code> 开关让 tick 隐式轮转；周期 RR 需要新 ADR。</li><li>禁止为省 RAM 把 ready_map 改成扫描队列；O(1) 是架构承诺。</li><li>禁止在 release 保留无调用者的换栈后备段或弱符号桩。</li><li>禁止用编译开关改变“0 最高优先级”或“EXITING 不再 READY”的语义。</li></ul>
+<ul><li>禁止把 RR 实现为绕过策略的隐式 tick 尾插；量子、同级 READY 检查和请求必须按本文 ops 契约执行。</li><li>禁止在公共核心对策略结果再写死一次优先级比较，否则 COOP/未来策略会被静默破坏。</li><li>禁止运行时加载/注销策略、为异构策略偷加 TCB 字段，或让回调扫描任务、分配内存和调用 arch/mem。</li><li>禁止为省 RAM 把 ready_map 改成扫描队列；O(1) 是架构承诺。</li><li>禁止在单策略 release 保留无调用者的注册/切换桩、16 B 控制块或 BRINGUP 后备段。</li><li>禁止用编译开关改变“0 最高优先级”“current 唯一写者”或“EXITING 不再 READY”的语义。</li></ul>
 </section>
 
 <section id="s10">
@@ -520,6 +722,10 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <tr><td>ISR 正文直接 schedule</td><td>SCHED/STATE</td><td>不得保存/切换</td><td>仅允许请求；最外层退出再进入</td></tr>
 <tr><td>unlock 时 nest=0</td><td>SCHED/STATE</td><td>不写负值、不回绕</td><td>写错误槽；debug 断言</td></tr>
 <tr><td>lock 深度超过 255</td><td>SCHED/CORRUPT，系统异常</td><td>保持 255</td><td>禁止回绕为 0 后意外切走</td></tr>
+<tr><td>policy_set 在 ISR、锁内、初始化前或 arch/自删除阶段</td><td>SCHED/STATE 或 NOSYS</td><td>旧策略和 pending 不变</td><td>拒绝调用；不得延迟到“稍后偷偷执行”</td></tr>
+<tr><td>未知策略 ID / 已知但未编译 / RUNTIME=n</td><td>INVAL / NOSYS / NOSYS</td><td>代际、change_cnt、状态均不变</td><td>返回明确错误；不写新 pending，不选择替代策略</td></tr>
+<tr><td>候选策略 init 失败</td><td>init 返回的可恢复 SCHED 错误</td><td>只写临时 candidate；清 transition</td><td>旧 active/state/gen/pending 完整保留，锁外不 schedule</td></tr>
+<tr><td>重复 ID、默认策略缺失、ops/state_size 非法</td><td>SCHED/CORRUPT，启动系统异常</td><td>不得开始任务调度</td><td>记录注册表索引与 ID；禁止绕过校验使用空函数指针</td></tr>
 <tr><td>ready_map 为空且 current 非 RUNNING 独占</td><td>SCHED/CORRUPT，系统异常</td><td>尚未进入 arch</td><td>idle 后备失效，冻结 ready_map/current；RUNNING 独占空表则快速返回</td></tr>
 <tr><td>位图置位但队列为空</td><td>SCHED/CORRUPT，系统异常</td><td>不修改队列</td><td>记录 prio/map/head，禁止继续选择</td></tr>
 <tr><td>next 非 ALIVE/READY 或 ctx 非法</td><td>SCHED/CORRUPT，系统异常</td><td>不保存 prev、不提交 current</td><td>记录对象句柄与状态，不使用该 ctx</td></tr>
@@ -528,15 +734,15 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <tr><td>next 换栈状态非 NEW/BACKED</td><td>MEM 或 SCHED/CORRUPT</td><td>不得恢复寄存器</td><td>冻结 next/prev 记录，禁止双 ACTIVE</td></tr>
 </tbody></table></div>
 <h3>10.2 编程红线</h3>
-<div class="redline"><ul><li>不得在 prev 栈上释放 prev；不得在 prev 未安全换出时清公共运行区。</li><li>不得让 C 调度器修改 ctx-&gt;sp、mepc、mstatus，或用任务栈执行 post-switch。</li><li>不得先使句柄失效再解析并摘队列；删除必须先摘链，离栈后才最终回收。</li><li>不得让 ISR 执行任务入口、自删除回收或 BRINGUP 长操作。</li><li>不得把跨切换存活的等待节点、DMA 描述或延迟 IPC 引用放在任务栈。</li></ul></div>
+<div class="redline"><ul><li>不得在 prev 栈上释放 prev；不得在 prev 未安全换出时清公共运行区。</li><li>不得让 C 调度器修改 ctx-&gt;sp、mepc、mstatus，或用任务栈执行 post-switch。</li><li>不得先使句柄失效再解析并摘队列；删除必须先摘链，离栈后才最终回收。</li><li>不得让 ISR 执行任务入口、自删除回收、policy_set 或 BRINGUP 长操作。</li><li>不得在策略迁移中把 RUNNING current 重复插入 READY，或让失败路径覆盖旧策略状态。</li><li>不得让策略回调修改任务队列/current、反向调用 schedule、访问 arch/mem 或执行无界操作。</li><li>不得把跨切换存活的等待节点、DMA 描述或延迟 IPC 引用放在任务栈。</li></ul></div>
 <h3>10.3 诊断快照</h3>
-<p>故障现场至少包含 current/current_hdl、候选 next 的句柄与调度状态、ready_map、对应队列头、need_resched、sched_lock_nest、switch_cnt、调用来源（task/IRQ exit/start）和 arch 栈阶段。BRINGUP 追加 prev/next 换栈状态、saved_sp、saved_len、back_off 与后备统计。快照只读已有静态数据，不在异常路径分配内存。</p>
+<p>故障现场至少包含 current/current_hdl、候选 next 的句柄与调度状态、ready_map、对应队列头、need_resched、sched_lock_nest、switch_cnt、调用来源（task/IRQ exit/start/policy_set）和 arch 栈阶段。多策略构建追加 active ID、generation、change_cnt、transition 与 4 B 策略状态；RR 快照可解释 remaining，FIXED/COOP 不伪造量子。BRINGUP 追加 prev/next 换栈状态、saved_sp、saved_len、back_off 与后备统计。快照只读已有静态数据，不在异常路径分配内存。</p>
 </section>
 
 <section id="s11">
 <h2><span class="no">11</span>测试与验收</h2>
-<p class="lead">以下 40 条是验收要求，不代表已经执行。主机模型验证选择与状态，QEMU 验证 arch/ISR/BRINGUP，时序结论必须来自目标板。</p>
-<h3>11.1 选择与同级 FIFO（S01～S08）</h3>
+<p class="lead">以下 56 条是验收要求，不代表已经执行。主机模型验证策略、选择与状态，QEMU 验证 arch/ISR/BRINGUP，时序结论必须来自目标板。</p>
+<h3>11.1 选择与同级 FIFO（S01～S08，FIXED 基线）</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
 <tr><td>S01</td><td>ready_map 仅 bit0</td><td>选择 prio0，不误选最低优先级</td></tr>
 <tr><td>S02</td><td>bit0 与 bit31 同时置位</td><td>ctz 选择 bit0；对照模型一致</td></tr>
@@ -586,13 +792,32 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <tr><td>S34</td><td>位图置位、队列头自环</td><td>CORRUPT 快照含 prio/map/head</td></tr>
 <tr><td>S35</td><td>候选对象 DEAD/EXITING</td><td>不保存 prev、不恢复坏 ctx</td></tr>
 <tr><td>S36</td><td>ctx magic/边界破坏</td><td>CORRUPT，C 调度器未越权修复 SP</td></tr>
-<tr><td>S37</td><td>量产链接审计</td><td>无换栈后备段、换栈强符号和运行期钩子引用</td></tr>
+<tr><td>S37</td><td>单策略量产链接审计</td><td>无换栈后备段、策略注册表、16 B 控制块或间接调用；policy_set 若保留兼容入口只返回 NOSYS，不链接切换实现</td></tr>
 <tr><td>S38</td><td>1/16/255 任务对象 pick 审计</td><td>选择指令上界不随对象数增长</td></tr>
 <tr><td>S39</td><td>目标板量产切换 WCET</td><td>快速/yield/ISR/自删分别记录；回归目标 ≤基线+5%</td></tr>
 <tr><td>S40</td><td>BRINGUP 非 8K/32K 配置</td><td>按实际 RUN/BACKING 工作；不将标定时序当量产承诺</td></tr>
 </tbody></table></div>
-<h3>11.6 验收证据</h3>
-<ul><li>主机：选择器穷举、请求/锁模型、随机事件对拍与 fault injection 日志。</li><li>QEMU：寄存器图样、首次调度、ISR 退出、自删除、BRINGUP 镜像和异常现场。</li><li>目标板：周期计数器原始样本、配置、编译选项、基线对比和中断关闭窗口。</li><li>构建：map/符号审计证明量产无 BRINGUP 残留；文档打印或主机模型通过均不能替代目标验证。</li></ul>
+<h3>11.6 运行时策略与三策略语义（S41～S56）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:38%">场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td>S41</td><td>RR 同级 A/B，quantum=4</td><td>A 的第 1～3 个 tick 继续运行，第 4 个 tick 只置请求；最外层退出切到 B，B 的 remaining=4</td></tr>
+<tr><td>S42</td><td>RR 量子耗尽但无同级 READY</td><td>补满量子，不制造空切换；ready_map=0 且 current 独占时快速返回合法</td></tr>
+<tr><td>S43</td><td>RR 量子未耗尽时唤醒更高优先级</td><td>合法调度点立即抢占；RR 不延迟高优先级，prev 尾插原优先级</td></tr>
+<tr><td>S44</td><td>RR 量子未耗尽时 yield</td><td>立即轮转同级；切入 next 补满量子；yield-self 快速路径也补满且 switch_cnt 不变</td></tr>
+<tr><td>S45</td><td>RR 到期时调度锁嵌套或 ISR 嵌套</td><td>ISR 只置 pending；末级 unlock/最外层 ISR 退出才尾插轮转，临界区内无 arch/mem</td></tr>
+<tr><td>S46</td><td>COOP 唤醒更高优先级并连续 tick</td><td>current 不被抢占；显式 yield/block/exit 时才选择最高优先级 READY</td></tr>
+<tr><td>S47</td><td>FIXED→COOP，已有更高优先级 READY</td><td>set 原子提交后 COOP preempt=false，current 继续；代际/change_cnt 只增一次</td></tr>
+<tr><td>S48</td><td>COOP→FIXED，已有更高优先级 READY</td><td>提交后的公共 schedule 抢占一次；旧 COOP 状态不残留，不重复执行切换</td></tr>
+<tr><td>S49</td><td>COOP→RR，只有同级 READY</td><td>set 当次不立即轮转；remaining 从完整量子开始，耗尽后才轮转</td></tr>
+<tr><td>S50</td><td>重复 set 当前策略 ID</td><td>返回 OK；generation、change_cnt、pending、switch_cnt 和策略状态全部不变</td></tr>
+<tr><td>S51</td><td>未知 ID、已知未编译 ID、RUNTIME=n</td><td>分别 INVAL/NOSYS/NOSYS；旧策略、代际、状态和 pending 完整保留</td></tr>
+<tr><td>S52</td><td>ISR、nest&gt;0、初始化前、transition 中重入 policy_set</td><td>全部拒绝且无排队副作用；不得在 ISR 退出或 unlock 后偷偷补做 set</td></tr>
+<tr><td>S53</td><td>故障注入候选 init 失败</td><td>candidate 被丢弃，transition 清零；active/state/gen/change_cnt/pending 逐字节符合旧值，无任务切换</td></tr>
+<tr><td>S54</td><td>随机策略切换 + 唤醒/yield/tick 1000 轮模型对拍</td><td>任意时刻仅一个 RUNNING；current 不在 ready；任务数/map/队列一致；快照 ID 与代际同源</td></tr>
+<tr><td>S55</td><td>提交后 schedule 前发生 ISR 唤醒；BRINGUP 重复策略切换</td><td>使用最新 map 与新策略；策略事务本身无换入换出，只有公共任务切换才改变 ACTIVE/BACKED</td></tr>
+<tr><td>S56</td><td>单/多策略构建与 1/16/255 任务对象审计</td><td>单策略框架 RAM=0 且无注册/间接调用；多策略恰为 16 B；pick/preempt/tick/set 迁移不随 READY 数扫描</td></tr>
+</tbody></table></div>
+<h3>11.7 验收证据</h3>
+<ul><li>主机：三策略穷举、运行时切换/回滚、请求/锁模型、随机事件对拍与 fault injection 日志。</li><li>QEMU：寄存器图样、首次调度、ISR 退出、RR tick、COOP 让出、自删除、BRINGUP 镜像和异常现场。</li><li>目标板：单策略与 RUNTIME=y 的周期计数器原始样本、配置、编译选项、基线对比和中断关闭窗口。</li><li>构建：map/符号审计证明单策略无框架残留、量产无 BRINGUP 残留；文档打印或主机模型通过均不能替代目标验证。</li></ul>
 </section>
 
 <section id="appa">
@@ -600,23 +825,27 @@ static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
 <h3>A.1 调度请求接入表</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:25%">事件</th><th style="width:30%">task/事件源先做</th><th>sched 后做</th></tr></thead><tbody>
 <tr><td>创建 READY</td><td>发布对象、尾插 ready、写 out</td><td>locked request；解锁后 schedule</td></tr>
-<tr><td>IPC/tick 唤醒</td><td>原子摘 wait/delay、BLOCKED→READY</td><td>request；任务调度点或最外层 ISR 退出评估</td></tr>
+<tr><td>IPC 唤醒</td><td>原子摘 wait/delay、BLOCKED→READY</td><td>request；任务调度点或最外层 ISR 退出按活动策略评估</td></tr>
+<tr><td>tick</td><td><code>sz_task_delay_tick</code> 先处理全部到期唤醒</td><td><code>sz_sched_on_tick</code> 更新策略状态；RR 仅置请求，公共出口才轮转</td></tr>
 <tr><td>delay(ms&gt;0)</td><td>RUNNING→BLOCKED，插差值队列</td><td>request；schedule 选择其他 READY</td></tr>
 <tr><td>yield / delay(0)</td><td>公共参数与上下文校验</td><td>RUNNING→READY 尾插，统一选择</td></tr>
 <tr><td>自删除</td><td>摘所有队列、EXITING+SELF_DEL</td><td>选择 next；离栈后 post-switch 回收</td></tr>
-<tr><td>末级调度锁释放</td><td>无</td><td>锁外检查 pending 并 schedule</td></tr>
+<tr><td>末级调度锁释放</td><td>无</td><td>锁外检查 pending 并 schedule；COOP 可不抢占</td></tr>
+<tr><td>运行时策略变更</td><td>普通 RUNNING 任务发起，不改任务队列</td><td>临时 init → 关中断提交 → 置 POLICY_CHANGE → 锁外公共 schedule</td></tr>
 </tbody></table></div>
 <h3>A.2 实现完成定义</h3>
 <ol>
-<li>只实现本文与上游文档定义的接口，不从旧 sched 源码复制队列、状态或汇编布局。</li>
-<li>task/sched 字段写者通过代码审查和 host 断言核验；320 B 控制块与 typical 640 B 账不膨胀。</li>
-<li>量产与 BRINGUP 共用选择器和切换骨架，mem 钩子编译期互斥。</li>
+<li>只实现本文与上游文档定义的接口，不从旧 sched 源码复制队列、状态、策略或汇编布局。</li>
+<li>task/sched 字段写者通过代码审查和 host 断言核验；task 320 B 与典型 640 B 基线不变，RUNTIME=y 仅新增 sched 16 B。</li>
+<li>策略 ID/ops 静态注册，所有回调 O(1)；FIXED/RR/COOP 与随机运行时切换通过模型对拍，异构策略不得混入本轮。</li>
+<li>量产与 BRINGUP 共用策略入口和切换骨架，mem 钩子编译期互斥；策略事务本身不进入 arch/mem。</li>
+<li>单策略链接审计证明注册表、代际、间接调用和切换实现被裁剪；多策略快照一致且失败回滚无旧状态破坏。</li>
 <li>快速路径、首次调度、ISR 退出、自删除、BRINGUP 异常均有可复现验收证据。</li>
 <li>任何实际测试未执行前，文档状态保持 draft；不得把设计预算写成实测 WCET。</li>
 </ol>
-<div class="ok"><b>模块边界收口：</b>task 管任务与队列，sched 管选择、抢占与切换，arch 管寄存器，mem 管换栈镜像。四者通过受控接口组成一条切换链，不共享可随意写的“全局调度状态”。</div>
+<div class="ok"><b>模块边界收口：</b>task 管任务与队列，sched 核心管请求、策略事务与切换，静态策略管选择/抢占/tick，arch 管寄存器，mem 管换栈镜像。五者通过受控接口组成一条切换链，不共享可随意写的“全局调度状态”。</div>
 <hr class="sep">
-<p class="foot">OSZ 调度管理模块详细设计 v1.0.0-draft · 2026-12-01<br>唯一上游：架构 v0.10.3 §5.4～5.5 / ADR-M/N；全局契约：母本 v1.3.3；任务与队列：task v1.0.1；换栈：mem v2.4.3；容器：struct v2.0.1。<br>本文不参考现有 sched 源码。文档中的指令预算和 40 条用例均为设计/验收要求，未执行前不代表目标板、QEMU、随机模型或 WCET 已通过。</p>
+<p class="foot">OSZ 调度管理模块详细设计 v1.1.0-draft · 2026-12-01<br>唯一上游：架构 v0.11.0 §5.4～5.6 / ADR-M/N/O；全局契约：母本 v1.4.0；任务与队列：task v1.0.2；换栈：mem v2.4.4；容器：struct v2.0.1。<br>本文不参考现有 sched 源码。指令预算和 56 条用例均为设计/验收要求，未执行前不代表目标板、QEMU、随机策略模型或 WCET 已通过。</p>
 </section>
 </div>
 </body>
