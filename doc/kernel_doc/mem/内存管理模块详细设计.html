@@ -92,10 +92,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.4.4-draft</span>
+      <span>版本：v2.5.0-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.11.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.4.0 §4 / §5</span>
+      <span>对应架构：v0.12.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.5.0 §4 / §5</span>
       <span>日期：2026-12-01</span>
     </div>
   </div>
@@ -155,8 +155,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <table>
 <thead><tr><th style="width:22%">文档</th><th style="width:26%">回答什么</th><th style="width:22%">改它的触发条件</th><th>本模块怎么用它</th></tr></thead>
 <tbody>
-<tr><td>架构 v0.11.0</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
-<tr><td>全局约定 v1.4.0</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
+<tr><td>架构 v0.12.0</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
+<tr><td>全局约定 v1.5.0</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
 <tr><td>本文</td><td>本模块每个函数、每个字段、每条顺序</td><td>实现变更</td><td>—</td></tr>
 </tbody>
 </table>
@@ -167,7 +167,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.3 目标模型：从架构约束展开</h3>
-<p>本文不从现有实现反推设计。架构 v0.11.0 已确定四区模型、固定池号、对象槽表、量产档位边界和 BRINGUP 换栈 ADR-M，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
+<p>本文不从现有实现反推设计。架构 v0.12.0 已确定四区模型、固定池号、对象槽表、量产档位边界、BRINGUP 换栈 ADR-M 与 arch 双帧 ADR-P，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">架构输入</th><th style="width:30%">本模块展开</th><th>不可回退的结果</th></tr></thead><tbody>
 <tr><td>C2 确定性 / C3 可证明</td><td>池 + 位图，分配与释放按固定步骤执行</td><td>对象路径不依赖变长堆搜索</td></tr>
@@ -529,7 +529,7 @@ typedef struct {                    /* 16 B / 后备物理块 */
 <tr><td><code>g_swap_tasks[N]</code></td><td><code>32 × BRINGUP_TASK_MAX</code> B</td><td>按任务槽索引；含 NEW 首帧 entry/arg；ACTIVE 记录无后备镜像</td></tr>
 <tr><td>任务对象池 14</td><td><code>44 × BRINGUP_TASK_MAX</code> B，槽表另计</td><td>换栈不提供无限 TCB；达到上限仍按任务对象耗尽处理</td></tr>
 <tr><td>BRINGUP 位图/槽表</td><td>位图共 15×32 = 480 B；池 14 槽表 N×12/16 B</td><td>量产仍为 13×32 = 416 B；池 14 随模式裁掉</td></tr>
-<tr><td>中断/异常栈</td><td>2K / 1K，与量产一致</td><td>切换、紧凑化和异常记录不得使用公共任务栈</td></tr>
+<tr><td>arch 独立栈</td><td>调度 1K + 中断 2K + 异常 1K，与量产一致</td><td>post-switch、紧凑化和异常记录不得使用公共任务栈；独立栈不混入后备账</td></tr>
 </tbody></table></div>
 
 <div class="warn"><b>镜像目的地由长度推导。</b>镜像总是覆盖栈的高端连续区间，恢复地址为 <code>stack_top - saved_len</code>；<code>back_off</code> 只指向后备存储，绝不成为任务执行 SP。块头随紧凑化移动，任务记录通过 owner 句柄更新，外部不得缓存后备载荷指针。</div>
@@ -725,7 +725,7 @@ endif</code></pre>
 <p>typical 预设的 4 个 1K、6 个 2K、2 个 4K、1 个 8K 就是按这个算法对 13 个任务逐个算完后的分布。<b>8K 只有一个，留给带 <code>printf</code> 或浮点的任务</b>——<code>printf</code> 单独就能吃掉 800 B 以上帧空间。</p>
 
 <div class="redline">
-<b>中断栈必须独立，不能与任务栈共用。</b>若 trap 进入时 <code>sp</code> 仍指向任务栈，“任务栈已用 95% + 一次最深 ISR”会直接溢出，且溢出点落在任务栈里，canary 检测到的时候现场已经被 ISR 覆盖。中断栈独立 2 KB、异常栈独立 1 KB，溢出边界明确，各自有 canary。
+<b>arch 独立栈不能与任务栈共用。</b>若 trap 进入时 <code>sp</code> 仍指向任务栈，“任务栈已用 95% + 一次最深 ISR”会直接溢出，且溢出点落在任务栈里，canary 检测到的时候现场已经被 ISR 覆盖。post-switch 调度栈独立 1 KB（设计初值）、中断栈独立 2 KB、异常栈独立 1 KB，合计 4 KiB，各自有 canary；它们不从四档任务池或 BRINGUP 公共区借用。
 </div>
 
 <h3>4.3 池配置表（typical）</h3>
@@ -879,7 +879,7 @@ static inline int sz_heap_ptr_ok(void *p)
 </div>
 
 <div class="warn">
-<b>精确合计与架构 v0.11.0 §12 对齐。</b>本表只统计量产固定池，内存模块为 2990 / 5932 B；加上任务控制块 320 B、arch context 256 B、任务 <code>min_sp</code> 64 B 与 DFX 墓志铭环 80 B，单策略全内核基线为 3710 / 6652 B，四舍五入为 3.6 / 6.5 KB；启用运行时策略框架另加 sched 控制块 16 B，即 3726 / 6668 B。typical 槽数仍为 107（48+13+30+16），对象区 94 槽与栈区 13 槽的守卫不重复记账。BRINGUP 的 TCB、context、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
+<b>精确合计与架构 v0.12.0 §12 对齐。</b>本表只统计量产固定池及对象/静态控制块，内存模块为 2990 / 5932 B；加上任务控制块 320 B、arch context 256 B、arch rt 8 B、任务 <code>min_sp</code> 64 B 与 DFX 墓志铭环 80 B，单策略基线为 <b>3718 / 6660 B</b>，约 3.7 / 6.6 KB；启用运行时策略框架另加 sched 控制块 16 B，即 <b>3734 / 6676 B</b>。arch 调度/中断/异常栈另计 1K+2K+1K=4096 B，任务执行栈仍按四区预算另计。typical 槽数仍为 107（48+13+30+16），对象区 94 槽与栈区 13 槽的守卫不重复记账。BRINGUP 的 TCB、context、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
 </div>
 
 <h3>4.7 链接脚本要提供的段</h3>
@@ -1705,8 +1705,11 @@ sz_leak_sort(g_leak, n);
 {
     /* 调用者：寄存器已保存，已离开公共任务栈，调度临界区已建立 */
     if (prev) {
-        sp  = prev-&gt;ctx-&gt;sp;
-        if (sp &lt; g_run_base || sp &gt; g_run_top || !guard_ok())
+        sp  = sz_arch_ctx_saved_sp(prev-&gt;ctx); /* 去掉 SWITCH/TRAP 标签 */
+        kind = sz_arch_ctx_frame_kind(prev-&gt;ctx);
+        min_frame = (kind == SZ_CTX_TAG_TRAP) ? 144 :
+                    (kind == SZ_CTX_TAG_SWITCH) ? 64 : 0;
+        if (!min_frame || sp &lt; g_run_base || sp &gt; g_run_top - min_frame || !guard_ok())
             sz_swap_panic(OSZ_ERR_OVERFLOW, prev);
 
         sz_swap_measure(prev, sp);       /* min_sp/peak_saved/fill_hwm */
@@ -1724,8 +1727,10 @@ sz_leak_sort(g_leak, n);
                blk + 1, next-&gt;swap.saved_len);
         sz_swap_free_coalesce(blk);      /* 复制完成之后才释放 */
     } else if (next-&gt;swap.state == SZ_SWAP_NEW) {
-        arch_task_init_frame(next, g_run_top,
-                             next-&gt;swap.entry, next-&gt;swap.arg);
+        rc = sz_arch_task_init_frame(next-&gt;ctx, next-&gt;handle,
+                                     next-&gt;swap.entry, next-&gt;swap.arg);
+        if (rc != OSZ_OK)
+            sz_swap_panic(rc, next);   /* 保留 NEW entry/arg，不发布 ACTIVE */
         next-&gt;swap.entry = 0;
         next-&gt;swap.arg = 0;
     } else {
@@ -1734,7 +1739,7 @@ sz_leak_sort(g_leak, n);
     next-&gt;swap.back_off = SZ_SWAP_NONE;
     next-&gt;swap.state = SZ_SWAP_ACTIVE;
 }</code></pre>
-<div class="warn"><b>任务销毁也走同一所有权。</b>BACKED 任务可直接释放后备块；ACTIVE 的普通切换必须先换出，ACTIVE 的 EXITING 自删除则在离开公共栈后直接废弃现场，不为将死任务分配后备块。任何异步等待节点、DMA 或延迟 IPC 引用都必须放 TCB/静态对象，禁止指向将被另一任务覆盖的公共栈。</div>
+<div class="warn"><b>帧标签不属于镜像地址。</b>SWITCH 至少 64 B、TRAP 至少 144 B，二者都通过 <code>sz_arch_ctx_saved_sp</code> 参与范围、saved_len 和水线计算；帧内容随有效区原样复制，tag 保留在 ctx。NEW 首帧由 arch 最后发布 sp，mem 只有收到 OSZ_OK 才消费 entry/arg 并提交 ACTIVE。<b>任务销毁也走同一所有权。</b>BACKED 任务可直接释放后备块；ACTIVE 的普通切换必须先换出，ACTIVE 的 EXITING 自删除则在离开公共栈后直接废弃现场，不为将死任务分配后备块。任何异步等待节点、DMA 或延迟 IPC 引用都必须放 TCB/静态对象，禁止指向将被另一任务覆盖的公共栈。</div>
 
 <h3>7.7 复杂度汇总</h3>
 <div class="tbl-wrap">
@@ -2043,7 +2048,7 @@ return osz_panic(OSZ_E(OSZ_SS_MEM, OSZ_ERR_SWAP_EXHAUST));</code></pre>
 <tbody>
 <tr><td>记录错误码</td><td>静态 18 槽</td><td>池可能正是失败的那个</td></tr>
 <tr><td>打印现场</td><td>panic 静态 buf</td><td>printf 内部可能调 malloc</td></tr>
-<tr><td>保存墓志铭</td><td><code>.noinit</code> 28×5</td><td>复位后还要能读，必须在非初始化段</td></tr>
+<tr><td>保存墓志铭</td><td><code>.noinit</code> 16×5 = 80 B</td><td>复位后还要能读，必须在非初始化段；arch 只写 magic/mcause/mepc/mtval</td></tr>
 <tr><td>上报 DFX</td><td>只写计数器</td><td>不产生事件对象</td></tr>
 </tbody>
 </table>
@@ -2056,7 +2061,7 @@ return osz_panic(OSZ_E(OSZ_SS_MEM, OSZ_ERR_SWAP_EXHAUST));</code></pre>
 <table>
 <thead><tr><th style="width:24%">留什么</th><th style="width:26%">存在哪</th><th>为什么这个位置</th></tr></thead>
 <tbody>
-<tr><td>墓志铭（5 条摘要）</td><td><code>.noinit</code> 140 B</td><td><code>.noinit</code> 不被启动清零，复位后可读</td></tr>
+<tr><td>墓志铭（5 条摘要）</td><td><code>.noinit</code> 16×5 = 80 B</td><td><code>.noinit</code> 不被启动清零，复位后可读；完整 144 B 帧另留异常栈</td></tr>
 <tr><td>池描述符快照</td><td>同段 16×16 B</td><td>能看出“停机时哪个池满了”</td></tr>
 <tr><td>出错槽内容</td><td>静态 18 槽</td><td>已有，含完整错误码与上下文</td></tr>
 </tbody>
@@ -2197,8 +2202,8 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块详细设计 · v2.4.4-draft · 2026-12-01<br>
-全局约定见 <code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.4.0 §4 / §5；<br>架构决策见 <code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.11.0 ADR-M/N/O；BRINGUP 运行栈/后备区/任务上限均为独立 Kconfig 项，NEW 入口与参数包含在 32 B 换栈记录中；水位按构建单写者，换栈仅用于标定，量产固定四档语义不变</p>
+<p class="foot">OSZ 内存管理模块详细设计 · v2.5.0-draft · 2026-12-01<br>
+全局约定见 <code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.5.0 §4 / §5；<br>架构决策见 <code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.12.0 ADR-M/N/O/P；arch v1.0.0 拥有 64/144 B 帧型与原始 SP 访问器，mem 不再裸算 ctx-&gt;sp；NEW 首帧成功才消费 entry/arg 并发布 ACTIVE；arch 三条独立栈另计 4 KiB，墓志铭统一 80 B；BRINGUP 仅用于标定，量产固定四档语义不变</p>
 </section>
 
 </div>

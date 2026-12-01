@@ -98,8 +98,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.11.0 定稿 · 待复审</span>
-      <span>版本：v0.11.0</span>
+      <span>状态：v0.12.0 定稿 · 待复审</span>
+      <span>版本：v0.12.0</span>
       <span>日期：2026-12-01</span>
       <span>基线：main @ 4c6f70e</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
@@ -299,7 +299,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 
   <rect x="618" y="24" width="276" height="120" rx="10" fill="#fdf3e4" stroke="#a05a00"/>
   <text x="638" y="52" font-size="14.5" fill="#6b4c00" font-weight="700">osz_context_t　执行上下文</text>
-  <text x="638" y="76" font-size="12" fill="#3a4454">sp / mepc / mstatus / magic</text>
+  <text x="638" y="76" font-size="12" fill="#3a4454">tagged_sp / stack_top / stack_bottom / magic</text>
   <text x="638" y="96" font-size="12" fill="#3a4454">stack_top / stack_bottom</text>
   <text x="638" y="124" font-size="12" fill="#a05a00">访问者：arch 切换 · trap（独占）</text>
 
@@ -337,7 +337,7 @@ typedef struct osz_task_t {         /* 调度属性与栈需求 */
 } osz_task_t;                       /* 40 B（rv32，4 B 对齐） */
 
 typedef struct osz_context_t {      /* 执行上下文，arch 独占 */
-    uintptr_t sp;
+    uintptr_t sp;                   /* 低 4 位为 arch 帧型标签；外部经访问器取原址 */
     uintptr_t stack_top;
     uintptr_t stack_bottom;
     uint32_t  magic;                /* 栈水位与越界自检，可裁 */
@@ -1173,7 +1173,7 @@ task7 "uart_rx"  tier 2K  top 0x8001A000  min_sp 0x80019B44  depth 1212 B / 2048
 <h3>9.7 “固定”不是限制，是把不确定性提前</h3>
 <p>产品前期定不下任务数，分为两个阶段处理：<b>BRINGUP 用 §9.4.1 的公共运行栈与后备区先跑通并采集每任务高水位；量产把报告转成四档槽数。</b>量产配置粒度仍是“栈总预算 + 各档槽数”，区边界和池容量在编译期固定，不把 BRINGUP 的变长后备区带进产品。</p>
 <p><b>四套预设都至少含 1 个 8K 槽，原因只有一个：启动栈必须落在 8K 档位里。</b>它不是一个额外开销，而是“这 8 KB 无论如何都要有”，所以干脆让它成为池里的第一个槽，启动后直接转给最大任务。</p>
-<p><b>口径说明：</b>上表的预算只算<b>档位池</b>；栈区实际占用还要再加中断栈 2 KB 与异常栈 1 KB。所以 typical 的栈区总量是 <b>35 KB</b>（池 32 + 固定 3）。这两个数在 <code>memregion</code> 里分成两行显示，不会混。</p>
+<p><b>口径说明：</b>上表的预算只算<b>档位池</b>；栈区实际占用还要再加 arch 独立调度栈 1 KB、中断栈 2 KB 与异常栈 1 KB。所以 typical 的栈相关总量是 <b>36 KB</b>（池 32 + 固定 4）。这两个数在 <code>memregion</code> 里分成两行显示，不会混；1 KB 调度栈是实现前初值，须随 post-switch/BRINGUP 栈用量复核。</p>
 
 <div class="tbl-wrap">
 <table>
@@ -1205,7 +1205,7 @@ task7 "uart_rx"  tier 2K  top 0x8001A000  min_sp 0x80019B44  depth 1212 B / 2048
 <tr><td>对象句柄</td><td><code>pool(4) | slot(8) | gen(20)</code>，32 bit</td><td>单池上限 255 槽、池类型上限 16 类；gen 回绕 104.8 万次（§5.2）</td></tr>
 <tr><td>槽表记录</td><td>release 12 B / debug 16 B：gen / type / state / owner / caller / alloc_ts（debug + <code>site</code>）</td><td>常驻 <code>.bss</code>；泄漏靠按 <code>alloc_ts</code> 排序，不靠日志</td></tr>
 <tr><td>debug 观测口径</td><td><b>默认全开</b>：site / 应用 slab 槽表 / 块尾 canary / 隔离区</td><td>release 全部收回，只留“谁 + 何时”；分界线是<b>位置</b>（file:line）vs <b>身份</b>（owner/caller/ts）</td></tr>
-<tr><td>栈区</td><td>预算 + 四档池 + 中断栈 2 KB + 异常栈 1 KB</td><td>启动栈占 8K 档位首槽，启动后归还</td></tr>
+<tr><td>栈区</td><td>预算 + 四档池 + arch 调度栈 1 KB + 中断栈 2 KB + 异常栈 1 KB</td><td>启动栈占 8K 档位首槽，启动后归还；三条 arch 栈另计且不借用任务栈</td></tr>
 <tr><td>BRINGUP_STACK_SWAP</td><td>独立构建；运行栈默认 8192 B，后备区默认 32768 B，TASK_MAX 按板卡显式配置</td><td>模式默认关闭；三个容量项均为 Kconfig，编译期校验对齐、范围与后备区最小容量；耗尽进系统异常</td></tr>
 <tr><td>每栈守卫</td><td>4 B（低地址端，另按对齐需要填充）</td><td>栈向下生长的溢出点；BRINGUP 公共栈也必须有</td></tr>
 <tr><td>中断栈</td><td>独立 2 KB</td><td>不借用任务栈；trap 入口 <code>csrrw sp, mscratch, sp</code></td></tr>
@@ -1308,7 +1308,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <!-- ================= 12 ================= -->
 <section id="s12">
 <h2><span class="no">12</span>静态元数据与 flash 开销</h2>
-<p class="lead">按 typical 预设估算（8K×1 + 4K×2 + 2K×6 + 1K×4 = 32 KB，另加中断栈 2 K、异常栈 1 K）。<b>只算四区之外的静态元数据</b>——四区容量就是预算本身，不在这里重复计。</p>
+<p class="lead">按 typical 预设估算（8K×1 + 4K×2 + 2K×6 + 1K×4 = 32 KB，另加 arch 调度栈 1 K、中断栈 2 K、异常栈 1 K）。<b>本章只算四区及三条 arch 独立栈之外的静态元数据</b>——四区容量与独立栈是预算本身，不在这里重复计。</p>
 <div class="note"><b>32 KB 是初版标称，不是复算结果。</b>按 v0.9 对象尺寸与 typical 槽数逐项复算，实需 <b>41.4 KB</b>（内核对象 1856 + 栈区 33392 + 应用 slab 6144 B）——标称值不足约 1.29 倍。本章只讨论“四区之外”的元数据，容量口径本身仍挂“待定”，精算与三档化解办法见《内存管理模块详细设计》§4.6 / §14.3。下表两列与它无关，不随容量口径变动。</div>
 
 <div class="tbl-wrap">
@@ -1330,22 +1330,23 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>任务调度控制块</td><td>32×8 B 就绪头 + 12 B 延时头 + 位图/当前项/计数</td><td>320 B</td><td>320 B</td><td>task 静态控制块；含 32 级 FIFO、256 位 tid 位图，不随任务数动态增长</td></tr>
 <tr><td>可替换策略控制块</td><td>活动描述符指针 4 B + 状态 4 B + 代际 4 B + 计数/事务字段 4 B</td><td>0 / +16 B</td><td>0 / +16 B</td><td>仅 <code>OSZ_CFG_SCHED_POLICY_RUNTIME=y</code> 增加 16 B；单策略量产构建为 0 B，ops/注册表位于 flash，不按 RAM 计</td></tr>
 <tr><td>任务 context 实体</td><td><code>OSZ_TASK_MAX</code> × 16 B</td><td>256 B</td><td>256 B</td><td>arch 静态数组，含 idle；task 仅保存非拥有指针，两种构建都需要</td></tr>
+<tr><td>arch 当前身份</td><td><code>tid + hwi + nest</code></td><td>8 B</td><td>8 B</td><td><code>osz_rt_context_t</code>；本版补记既有字段，避免总账漏项</td></tr>
 <tr><td><code>min_sp</code> 字段</td><td><code>OSZ_TASK_MAX</code> × 4 B</td><td>64 B</td><td>64 B</td><td>仅量产由任务模块所有；typical 上限 16（含 idle）；BRINGUP 水位并入 mem 换栈记录，不重复分配</td></tr>
 <tr><td>墓志铭环</td><td>5 × 16 B</td><td>80 B</td><td>80 B</td><td>DFX 模块所有，非内存模块；release 可裁到 0</td></tr>
-<tr><td colspan="2"><b>合计</b></td><td><b>≈3.6 KB</b></td><td><b>≈6.5 KB</b></td><td>内存模块 2990 / 5932 B；任务控制块+context+水位 640 B；DFX 80 B</td></tr>
+<tr><td colspan="2"><b>合计</b></td><td><b>≈3.7 KB</b></td><td><b>≈6.6 KB</b></td><td>内存模块 2990 / 5932 B；任务控制块+context+水位 640 B；arch rt 8 B；DFX 80 B。不含任务执行栈与 arch 独立栈</td></tr>
 <tr><td>flash（代码 + 表 + 字符串）</td><td>校验 / 池表 / 解码表；debug 另加 site 字面量</td><td>1.5~3 KB</td><td>3~5 KB</td><td>debug 的 site 串按 50 个分配点估 1.5~2 KB；<code>-ffile-prefix-map</code> 可再压</td></tr>
 </tbody>
 </table>
 </div>
 
-<p><b>这笔账要诚实算：是净增，不是持平。</b>当前 bestfit 每个块 8 B 块头，107 个对象约 856 B；新模型 3710 B（≈3.6 KB），<b>净增约 2.8 KB</b>。差额主要来自槽表数组 1284 B、空闲位图 416 B、任务调度控制块 320 B，以及 arch 的 16 个静态 context 共 256 B。</p>
-<p><b>debug 那 6.5 KB 不该进产品预算。</b>它是开发期成本：多为 <code>site</code>（+428 B）、应用 slab 槽表（+1656 B）与隔离区（+858 B）三笔。<b>体积门禁、发布评审、BOM 估算一律看 release 列（3.6 KB）</b>；debug 列只用来回答“开发板够不够”。混着看会得出“这套模型要 6 KB”的错误结论，然后在评审里被砍掉。</p>
+<p><b>这笔账要诚实算：是净增，不是持平。</b>当前 bestfit 每个块 8 B 块头，107 个对象约 856 B；新模型 3718 B（≈3.7 KB），<b>净增约 2.8 KB</b>。差额主要来自槽表数组 1284 B、空闲位图 416 B、任务调度控制块 320 B，以及 arch 的 16 个静态 context 共 256 B；本版另补记既有 g_rt 8 B。</p>
+<p><b>debug 那 6.6 KB 不该进产品预算。</b>它是开发期成本：多为 <code>site</code>（+428 B）、应用 slab 槽表（+1656 B）与隔离区（+858 B）三笔。<b>体积门禁、发布评审、BOM 估算一律看 release 列（约 3.7 KB）</b>；debug 列只用来回答“开发板够不够”。混着看会得出“这套模型要 6 KB”的错误结论，然后在评审里被砍掉。</p>
 <p>2.8 KB 买四件事：①块头被踩不失联（描述符在 <code>.bss</code>，越界打不到）；②泄漏不用日志（按 <code>alloc_ts</code> 排序）；③<code>caller</code> 可查（owner ≠ caller 时能分清谁申请的）；④上下文实体有稳定地址且不进入第二次池分配。typical 板子按 512 KB RAM 算约 <b>0.7%</b>——要不要付这笔钱，取决于产品愿不愿意用它换“现场能自己说清楚”和确定性的任务创建，而不必回来抓 dump 猜。</p>
 
 <div class="note">
 <b>从 2.6 / 5.9 修正到 3.1 / 5.9，每一笔差额都指得出处。</b>①<b>池描述符 72 → 256 B</b>：原按“9 内核池 × 8 B + 4 slab × 8 B”估算，漏了每池的槽表基址指针，正确口径是 16 池 × 16 B。②<b>位图 0 → 416 B</b>：架构阶段按线性扫描估 0，详细设计改为位图换 O(1) 取槽。③<b>隔离区 64 → 858 B</b>：原只按一个池的 8 条 × 8 B 估，漏了“13 个池各一份”。④三笔反向修正：栈守卫 224 → 52 B（原按 14 槽 × 16 B 估，实际每槽 4 B）、debug 槽守卫 840 → 420 B（原以为双侧 canary，实际槽尾单侧）、应用 slab 槽表 2048 → 1656 B（槽数按 6 KB 与四档尺寸联立解出 138）。⑤补记两笔早期漏项：泄漏报表工作区 192 B、堆边界哨兵 16 B。这五类就是全部差异来源，不再逐笔加总——旧表连项都没有对齐，硬加出来的数只会让下一个人更难核。内存模块自身的逐项精算见《内存管理模块详细设计》§4.6，本表与其差额 144 B 正是末两行（任务模块与 DFX 模块）。
 </div>
-<div class="note"><b>v0.11.0 精确合计：</b>单策略基线保持内存模块 2990 / 5932 B、全内核 3710 / 6652 B（约 3.6 / 6.5 KB）；启用运行时策略框架时另加 16 B，分别为 <b>3726 / 6668 B</b>。任务控制块 320 B、arch context 256 B、量产任务水位 64 B 与 DFX 80 B 的口径不变；RR 量子是 4 B 策略状态，不在 TCB 或 ready 队列另建副本。单策略量产必须裁掉活动描述符、代际、注册表和间接调用，不得把多策略开销强加给所有产品。</div>
+<div class="note"><b>v0.12.0 精确合计：</b>单策略基线为内存模块 2990 / 5932 B、对象与静态控制块 <b>3718 / 6660 B</b>（约 3.7 / 6.6 KB）；启用运行时策略框架时另加 16 B，分别为 <b>3734 / 6676 B</b>。相较 v0.11.0 补记既有 arch rt 8 B；任务控制块 320 B、arch context 256 B、量产任务水位 64 B 与 DFX 80 B 不变。arch 调度/中断/异常栈另计 1K+2K+1K=4 KiB，不塞进上述对象表。RR 量子是 4 B 策略状态，不在 TCB 或 ready 队列另建副本；单策略仍裁掉注册表、代际和间接调用。</div>
 
 <div class="redline">
 <b>真正的开销是“档位错配”，不是这些字节。</b>零外部碎片的代价是“8K 槽装不下 2K 任务”：一个空着的 8K 槽，不能拆给两个 2K 任务用。typical 预设下若每档各空 1 槽，闲置 ≈ 1K+2K+4K+8K = 15 KB，按 32 KB 标称算占 47%（按复算的 41.4 KB 算是 36%——两个口径结论一样：闲置比元数据贵一个量级）。<br/>
@@ -1384,7 +1385,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 
 <!-- ================= 14 ================= -->
 <section id="s14">
-<h2><span class="no">14</span>决策清单（ADR 十五条）</h2>
+<h2><span class="no">14</span>决策清单（ADR 十六条）</h2>
 <p class="lead">以下是本次讨论锁定的内容，后续每个模块设计文档引用本节即可。</p>
 
 <div class="tbl-wrap">
@@ -1406,6 +1407,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>M</td><td>新增独立 <code>BRINGUP_STACK_SWAP</code>：单 hart 公共运行栈 + 变长后备区；容量分别由 <code>OSZ_BRINGUP_RUN_STACK_BYTES</code>（默认 8192）与 <code>OSZ_BRINGUP_BACKING_BYTES</code>（默认 32768）配置；同基址换入换出、紧凑化、容量耗尽系统异常、逐任务标定</td><td>量产默认启用换栈；把 8K/32K 写成算法常量；把换栈伪装成跨档借用；改变任务执行基址；容量不足继续调度</td><td>未知业务线程先跑通并取得分档证据；变长复制与碎片只留在 BRINGUP，不污染量产确定性</td><td>量产符号归零；非默认容量可构建；随机换入换出后栈字节一致；紧凑化元数据一致；耗尽现场完整；报告可生成四档配置</td></tr>
 <tr><td>N</td><td>任务调度状态与对象状态分离；<code>OSZ_TASK_MAX</code> 含 idle 且限制 1..255；量产水位由 task 持有，BRINGUP 水位只由 mem 换栈记录持有</td><td>把 DEAD 当调度态；tid 写死 1..16；两种构建同时写两份 min_sp</td><td>删除后不可再调度；不同预设与 BRINGUP 共用一套容量语义；字段唯一写者消除同步副本</td><td>状态迁移模型检查；各预设编译期容量断言；旧句柄不可唤醒；两种构建水位报告同源</td></tr>
 <tr><td>O</td><td>sched 核心不可替换，策略以静态 ops 注册、运行时原子选择；首批 FIXED/RR/COOP 共用 <code>ready[32]+ready_map</code>；新状态先构建后提交，失败保留旧策略；多策略控制 RAM 16 B，单策略构建裁为 0</td><td>替换整个调度器；运行时加载外部代码；公共流程写死优先级比较；策略各自维护任务切换；本轮泛化 EDF/动态 TCB 字段</td><td>保持任务、arch、mem 与自删除不变量；让策略真正控制选择与抢占，同时限制状态、复杂度和量产成本</td><td>三策略模型对拍；运行时切换失败回滚；current 不重复入队；ISR/锁内拒绝；单策略符号与 RAM 归零；BRINGUP 顺序不变</td></tr>
+<tr><td>P</td><td>arch 统一 64 B SWITCH / 144 B TRAP 两帧型；ctx 低 4 位标帧型，mem 经访问器取原址；最外层 ISR 抢占先把完整帧复制回 prev 任务栈，再切独立调度栈；调度/中断/异常栈分别 1K/2K/1K，嵌套初值 2 级；outer/nested/double-fault 三入口</td><td>把 prev 唯一 Trap 现场留在公共 ISR 栈；所有切换统一 144 B；扩大 TCB/context 保存帧型；嵌套入口重复 csrrw 换栈；异常继续借用任务栈</td><td>保留普通切换低成本，同时让被抢占任务可跨 ISR 恢复；不增加 TCB；避免嵌套换栈回任务栈和 double-fault 二次破坏</td><td>逐寄存器图样、A/B 不同帧型交叉恢复、嵌套 hwi 恢复、spurious+pending、异常/二次 Trap 注入、BRINGUP 两帧型换栈、.su/WCET</td></tr>
 </tbody>
 </table>
 </div>
@@ -1435,14 +1437,14 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 
 <h3>15.2 未决项</h3>
 <ul>
-<li><span class="badge b-open">待定</span>中断栈 2 KB / 异常栈 1 KB 是否够（需在最长 ISR 与最深异常嵌套上实测；这两个值定错是系统级崩溃，不是单任务失败，建议保守起步）。</li>
+<li><span class="badge b-open">待定</span>调度栈 1 KB / 中断栈 2 KB / 异常栈 1 KB 是否够（需在 post-switch、最长 ISR 与最深异常路径实测；2 级嵌套只是设计初值，不能替代 <code>-fstack-usage</code> 和守卫/水线验证）。</li>
 <li><span class="badge b-open">待定</span>四档栈池的具体槽数（先由 BRINGUP_STACK_SWAP 采集每任务 <code>min_sp / peak_saved / fill_hwm</code> 与峰值并存任务数，再叠加 <code>-fstack-usage</code> 和安全系数定档）。</li>
 <li><span class="badge b-open">待定</span>应用堆是否保留 bestfit，还是改成固定尺寸类（影响应用侧碎片上限）。</li>
 <li><span class="badge b-open">待定</span><code>max_slot_size</code> 取值与应用 slab 总容量（决定尺寸类个数与闲置量）。</li>
 <li><span class="badge b-open">待定</span>多 hart 预留：<code>osz_context_t</code> 与中断栈是否天然按 hart 一份。</li>
 <li><span class="badge b-open">待定</span>非可信应用域的 PMP 分区，排在本期之后。</li>
 <li><span class="badge b-done">已定</span><b>对象句柄位宽</b>已定为 <code>pool(4)|slot(8)|gen(20)</code>（§5.2、ADR-J）。<b>剩余待办</b>：池编号表成文并按 ABI 管理（16 个编号，只追加不重排，发布后不可改）。</li>
-<li><span class="badge b-open">待定</span>中断嵌套深度上限是否取 2 级（§9.4 已定“共用一条栈、超限进异常路径”，级数还需按最长 ISR 链实测）。</li>
+<li><span class="badge b-open">待定</span>中断嵌套深度上限初值取 2 级（§9.4 与 arch v1.0.0 已定共用一条 2 KB 栈、达到上限不再重开 MIE；最终级数仍需按最长 ISR 链、<code>.su</code> 与栈水线实测）。</li>
 </ul>
 
 <h3>15.3 验证矩阵</h3>
@@ -1460,7 +1462,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.11.0 · 2026-12-01 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10 新增 ADR-M：BRINGUP 公共运行栈 + 变长后备区，并统一量产固定档耗尽语义；v0.11.0 新增 ADR-O：不可替换调度核心 + 静态注册、运行时可替换策略，首批 FIXED/RR/COOP 共用就绪存储，异构策略另立 ADR · 后续模块文档引用 §14 决策清单，不得以旧实现反推目标设计</p>
+<p class="foot">OSZ 内核架构重构设计方案 v0.12.0 · 2026-12-01 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10 新增 ADR-M：BRINGUP 公共运行栈 + 变长后备区；v0.11.0 新增 ADR-O：不可替换调度核心 + 运行时可替换策略；v0.12.0 新增 ADR-P：64/144 B 双帧型、ISR 抢占现场转移、三条独立 arch 栈与嵌套/异常安全入口，详细契约见 arch/架构上下文与Trap模块详细设计.html · 后续模块文档引用 §14，不得以旧实现反推目标设计</p>
 
 </div>
 </body>

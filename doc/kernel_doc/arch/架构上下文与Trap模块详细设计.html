@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSZ arch 上下文与 Trap 模块 · 详细设计</title>
+<style>
+:root{
+  --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
+  --line:#e2e6ec; --accent:#145c9e; --accent-soft:#e8f0f9;
+  --red:#c0392b; --red-soft:#fdeeec; --green:#1d7a54; --green-soft:#e9f5ef;
+  --amber:#a05a00; --amber-soft:#fdf3e4;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px 72px}
+header.hero{background:linear-gradient(135deg,#123c63 0%,#145c9e 55%,#1c7a9c 100%);
+  color:#fff;padding:44px 0 38px;margin-bottom:26px}
+header.hero .wrap{padding-bottom:0}
+.hero h1{font-size:1.9rem;margin:0 0 10px;letter-spacing:.5px;font-weight:650}
+.hero .sub{font-size:1.02rem;opacity:.9;margin:0 0 18px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:.82rem;opacity:.92}
+.meta span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);
+  padding:3px 10px;border-radius:999px}
+.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:26px}
+.toc h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);letter-spacing:.08em;font-weight:600}
+.toc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 18px}
+.toc a{color:var(--accent);text-decoration:none;font-size:.9rem;padding:2px 0;display:block}
+.toc a:hover{text-decoration:underline}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;
+  padding:26px 28px;margin-bottom:22px}
+section h2{font-size:1.18rem;margin:0 0 6px;padding-left:12px;border-left:4px solid var(--accent);line-height:1.5}
+section h2 .no{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:6px}
+section h3{font-size:1.02rem;margin:24px 0 8px;color:#243044}
+section h4{font-size:.95rem;margin:18px 0 6px;color:#2d3a4d}
+section p{margin:10px 0}
+.lead{color:var(--muted);font-size:.94rem;margin:-2px 0 14px;padding-left:12px}
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:#eef2f7;font-weight:600;color:#26313f;white-space:nowrap}
+td code{font-size:.85em}
+code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f3f6;
+  border:1px solid #e4e8ee;border-radius:5px;padding:1px 5px;font-size:.86em;color:#24313f}
+pre{background:#f6f8fa;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:14px 0}
+pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.68}
+.note{background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline{background:var(--red-soft);border-left:4px solid var(--red);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline b{color:var(--red)}
+.ok{background:var(--green-soft);border-left:4px solid var(--green);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.warn{background:var(--amber-soft);border-left:4px solid var(--amber);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.badge{display:inline-block;font-size:.74rem;padding:2px 8px;border-radius:999px;border:1px solid;margin-left:8px;vertical-align:middle;font-weight:600}
+.b-done{color:var(--green);border-color:#b9dfcb;background:#effaf3}
+.b-open{color:var(--amber);border-color:#e8d3ac;background:#fdf8ee}
+.b-risk{color:var(--red);border-color:#f1c6c1;background:#fdf1ef}
+.svgbox{border:1px solid var(--line);border-radius:12px;background:#fbfcfd;padding:12px;margin:18px 0}
+.svgbox figcaption{font-size:.82rem;color:var(--muted);text-align:center;margin-top:6px}
+svg{display:block;width:100%;height:auto}
+ul,ol{margin:10px 0 10px 20px}
+li{margin:5px 0}
+.sig{background:#f6f8fa;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6;white-space:pre-wrap;overflow-x:auto}
+.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:10px}
+hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
+@media (max-width:820px){.toc .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{
+  body{background:#fff}
+  .note,.redline,.ok,.warn,.svgbox,.toc{break-inside:avoid}
+  pre{break-inside:auto;orphans:3;widows:3}
+  tr,td,th{break-inside:avoid}
+  h2,h3,h4{break-after:avoid}
+  section{break-inside:auto;border:none;padding:0 0 10px;margin-bottom:12px}
+  header.hero{padding:20px 0 16px;margin-bottom:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  a{color:inherit;text-decoration:none}
+  table{font-size:.8rem}
+  pre code{font-size:.78rem}
+}
+@media (max-width:640px){
+  body{font-size:15px}.wrap{padding:0 14px 48px}
+  header.hero{padding:30px 0 26px}.hero h1{font-size:1.45rem}
+  section{padding:20px 16px;border-radius:12px}section h2{font-size:1.06rem}
+  table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}
+  pre{padding:11px 12px}
+}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<h1>OSZ arch 上下文与 Trap 模块 · 详细设计</h1>
+<p class="sub">RV32 寄存器现场、首次调度、独立栈、ISR 抢占、异常留痕与 BRINGUP 首帧</p>
+<div class="meta">
+<span>版本：v1.0.0-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.12.0</span><span>全局约定：v1.5.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-01</span>
+</div></div></header>
+<div class="wrap">
+<div class="toc"><h3>目录</h3><div class="grid">
+<a href="#a1">01 设计概述</a><a href="#a2">02 数据结构</a><a href="#a3">03 依赖设计</a><a href="#a4">04 内存布局</a><a href="#a5">05 内部接口设计</a><a href="#a6">06 对外接口设计</a><a href="#a7">07 算法与流程设计</a><a href="#a8">08 实时性设计</a><a href="#a9">09 小型化设计</a><a href="#a10">10 错误处理与安全性设计</a><a href="#a11">11 可测试性设计</a>
+</div></div>
+
+<section id="a1">
+<h2><span class="no">01</span>设计概述</h2>
+<p class="lead">arch 是 task/sched/mem 之下唯一的 CPU 现场执行者：它不知道谁该运行，但必须保证“旧现场可恢复、旧栈可回收、新现场只恢复一次、异常后还能留下证据”。</p>
+<h3>1.1 目标与范围</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">本模块负责</th><th style="width:40%">设计结论</th><th>明确不负责</th></tr></thead><tbody>
+<tr><td>RV32 上下文</td><td>64 B 普通切换帧、144 B Trap 帧、静态 context 实体与恢复类型</td><td>ready/delay/current、调度策略与任务状态迁移</td></tr>
+<tr><td>首次调度</td><td>首帧、入口 trampoline、参数传递、任务函数返回后的自删除</td><td>任务槽/tid 分配、READY 发布与 idle 选择</td></tr>
+<tr><td>独立栈</td><td>调度栈 1 KiB 初值、中断栈 2 KiB、异常栈 1 KiB；守卫与边界检查</td><td>任务固定栈池、公共运行区、后备镜像与紧凑化</td></tr>
+<tr><td>Trap / ISR</td><td>完整保存、嵌套入口、最外层退出调度、无切换快速 mret、抢占现场转移</td><td>PLIC/CLINT 地址配置、具体设备 ISR 与 tick 到期算法</td></tr>
+<tr><td>异常与留痕</td><td>致命异常切异常栈、二次 Trap 无栈记录、停机前最小现场提交</td><td>日志格式化、文件落盘、错误恢复业务策略</td></tr>
+<tr><td>BRINGUP 衔接</td><td>稳定 saved_sp、公共区 NEW 首帧、两种构建同一恢复矩阵</td><td>换出/换入长度、后备分配和 NEW/BACKED/ACTIVE 状态所有权</td></tr>
+</tbody></table></div>
+<h3>1.2 六项架构决定</h3>
+<ol>
+<li><b>调度核心只有一条切换链。</b>sched 调用 <code>sz_arch_task_switch(prev,next)</code>；保存/离开与恢复是 arch 内部阶段，不再由 task、sched 各维护一套公开钩子。</li>
+<li><b>普通切换与中断抢占使用不同帧，但共用 context 锚点。</b>普通调用点只保存 callee-saved；最外层 ISR 退出若发生抢占，必须把 144 B 完整帧从公共中断栈复制回 prev 任务栈。</li>
+<li><b>不增加 TCB/context 字段区分帧型。</b>16 B 对齐的 <code>ctx-&gt;sp</code> 低 4 位作为 arch 私有标签；mem 只能经 <code>sz_arch_ctx_saved_sp</code> 取得原始地址。</li>
+<li><b>最外层与嵌套 Trap 使用两个入口。</b>任务/最外层入口用 <code>mscratch</code> 换栈；ISR 重开中断前把 <code>mtvec</code> 切到嵌套入口，避免第二次 <code>csrrw sp,mscratch,sp</code> 把 SP 换回任务栈。</li>
+<li><b>首次恢复不是普通 ret 的隐式特判。</b>首帧以 <code>s0/s1/s2</code> 保存 entry/arg/self，入口 trampoline 显式开中断并调用任务；任务返回后以 self 调 <code>osz_task_delete</code>。</li>
+<li><b>致命异常不做恢复性调度。</b>先在 IRQ 入口栈保留完整帧，再转异常栈；double-fault 入口不使用栈、不调用 C，不依赖任何任务或内存池状态。</li>
+</ol>
+<div class="redline"><b>不可破坏的提交顺序：</b>保存 prev → 离开 prev/公共 ISR 栈 → task post-switch → mem 换出/换入或首帧 → 提交 current/tid → 恢复 next。任何一步提前，都会把“对象已释放但 CPU 仍在旧栈”或“current 已是 next 但寄存器仍属 prev”变成真实故障窗口。</div>
+<h3>1.3 设计状态</h3>
+<p>帧尺寸、偏移、接口和时序是待实现契约；1 KiB 调度栈、2 级 ISR 嵌套和各类指令预算均为设计初值。<b>本文不声称 RV32 汇编、QEMU、目标板、异常注入、<code>-fstack-usage</code> 或 WCET 已执行。</b>验证状态统一由 §11 记录。</p>
+</section>
+
+<section id="a2">
+<h2><span class="no">02</span>数据结构</h2>
+<p class="lead">所有尺寸以 32 位字和 16 B 栈对齐为基础。C 结构只用于描述布局；汇编偏移必须由同一组常量生成，并用静态断言交叉检查。</p>
+<h3>2.1 任务上下文：16 B，arch 静态持有</h3>
+<pre><code>typedef struct osz_context {
+    volatile uint32_t *sp;  /* bit3..0 = arch 私有帧型；bit31..4 = 帧地址 */
+    uint32_t *stack_top;    /* 原始任务栈顶，16 B 对齐，不含标签 */
+    uint32_t *stack_bottom; /* 任务栈低地址 */
+    uint32_t magic;         /* 0x5A5AA5A5；解绑后清 0 */
+} osz_context_t;            /* 16 B */
+
+#define SZ_CTX_TAG_MASK       0xFU
+#define SZ_CTX_ADDR_MASK      (~SZ_CTX_TAG_MASK)
+#define SZ_CTX_TAG_SWITCH     0x0U  /* 64 B callee-saved 帧 */
+#define SZ_CTX_TAG_TRAP       0x1U  /* 144 B 完整 Trap 帧 */
+
+static osz_context_t g_task_ctx[OSZ_TASK_MAX];</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">字段</th><th style="width:22%">写者 / 时机</th><th style="width:28%">读取者</th><th>约束</th></tr></thead><tbody>
+<tr><td><code>sp</code></td><td>仅 arch；首帧发布、保存 prev 时</td><td>arch 恢复；mem 经访问器</td><td>原始地址 16 B 对齐；0 表示尚不可恢复</td></tr>
+<tr><td><code>stack_top/bottom</code></td><td>ctx 绑定时</td><td>arch 校验、mem 守卫/水线</td><td>BRINGUP 各任务都绑定同一公共运行基址</td></tr>
+<tr><td><code>magic</code></td><td>绑定时写入，解绑时清零</td><td>sched 预检、arch 恢复前复检</td><td>不承载帧型或状态位</td></tr>
+</tbody></table></div>
+<p><code>volatile</code> 只阻止 C 编译器缓存汇编对 <code>sp</code> 的写入，不授权 C 直接修改。typical 16 槽为 256 B，最大 255 槽为 4080 B，含 idle，不另做池分配。</p>
+<div class="note"><b>为什么用低 4 位，而不是扩大 context？</b>RV32 ABI 已要求栈 16 B 对齐，标签不增加 RAM，也不改变 BRINGUP 的同址恢复。代价是所有非 arch 使用者必须调用访问器；任何直接拿 <code>ctx-&gt;sp</code> 做比较、减地址或水线计算的代码都是契约缺陷。</div>
+<h3>2.2 普通切换帧：64 B</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:18%">偏移</th><th style="width:26%">内容</th><th style="width:18%">恢复方式</th><th>说明</th></tr></thead><tbody>
+<tr><td>0..44</td><td><code>s0..s11</code></td><td>12 次 load</td><td>首帧中 s0=entry、s1=arg、s2=self，其余为 0</td></tr>
+<tr><td>48</td><td><code>ra</code></td><td>最终 <code>ret</code></td><td>普通帧为调度调用返回地址；首帧为入口 trampoline</td></tr>
+<tr><td>52 / 56</td><td><code>gp / tp</code></td><td>恢复 ABI 基址</td><td>首帧 gp 取链接符号；本期无 TLS，tp=0</td></tr>
+<tr><td>60..63</td><td>reserved</td><td>不恢复</td><td>写 0；不能私存 entry、标志或调度数据</td></tr>
+</tbody></table></div>
+<p>切换点位于 C 函数调用边界，caller-saved 已由调用链保存，所以普通帧不含 a/t 寄存器，也不含 <code>mepc/mstatus</code>。<b>普通帧恢复保持 MIE=0，返回原调度调用栈后由对应的中断锁栈恢复中断；只有首帧 trampoline 在任务入口前显式开中断。</b></p>
+<h3>2.3 完整 Trap 帧：144 B = 36 字</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">偏移</th><th style="width:35%">寄存器 / 字段</th><th>语义</th></tr></thead><tbody>
+<tr><td>0..12</td><td><code>x1/ra, x2/sp, x3/gp, x4/tp</code></td><td><code>sp</code> 是 Trap 前原值；不是当前帧地址</td></tr>
+<tr><td>16..60</td><td><code>x5..x15</code></td><td>t0..t2、s0/s1、a0..a5</td></tr>
+<tr><td>64..108</td><td><code>x16..x27</code></td><td>a6/a7、s2..s11</td></tr>
+<tr><td>108..120</td><td><code>x28..x31</code></td><td>t3..t6</td></tr>
+<tr><td>124 / 128</td><td><code>mepc / mstatus</code></td><td>恢复执行位置和中断状态</td></tr>
+<tr><td>132 / 136</td><td><code>mcause / mtval</code></td><td>分类与故障证据，不由普通恢复路径改写</td></tr>
+<tr><td>140</td><td><code>saved_hwi</code></td><td>进入本层前的 hwi；外层为 0，嵌套层保存外层 hwi</td></tr>
+</tbody></table></div>
+<p>有效现场是 x1～x31、mepc、mstatus、mcause、mtval 共 35 字，加 <code>saved_hwi</code> 1 字，总计 <b>36 字、144 B</b>。x0 恒零，不占帧。末字不是无含义填充，禁止把它改作第二用途。</p>
+<pre><code>typedef struct sz_arch_trap_frame {
+    uint32_t regs[31];    /* regs[0]=x1/ra … regs[30]=x31/t6；x0 恒零不占帧 */
+    uint32_t mepc;        /* 偏移 124 */
+    uint32_t mstatus;     /* 偏移 128 */
+    uint32_t mcause;      /* 偏移 132 */
+    uint32_t mtval;       /* 偏移 136 */
+    uint32_t saved_hwi;   /* 偏移 140 */
+} sz_arch_trap_frame_t;   /* 144 B */
+#define SZ_TRAP_REG(frame, x)  ((frame)-&gt;regs[(x) - 1]) /* x 只能为 1..31 */
+/* 构建静态断言：regs=0, mepc=124, saved_hwi=140, sizeof=144 */</code></pre>
+<div class="note"><b>C 与汇编共用偏移常量。</b><code>regs[31]</code> 不含 x0，宏参数只接受 1..31；静态断言同时检查数组首址、每个 CSR 偏移和总尺寸，避免“表格是 144 B、C 声明却多 4 B”的漂移。</div>
+<h3>2.4 当前运行身份：8 B</h3>
+<pre><code>typedef struct osz_rt_context {
+    uint16_t tid;   /* 当前任务槽；任务运行期 0 = idle */
+    uint16_t hwi;   /* 当前硬件中断号；0 = 无已 claim 中断 */
+    uint32_t nest;  /* 当前 Trap/ISR 嵌套深度；is_on_int = nest &gt; 0 */
+} osz_rt_context_t; /* 8 B */
+static osz_rt_context_t g_rt;</code></pre>
+<p><code>tid</code> 在 task 提交 current 的同一关中断区由 <code>sz_arch_current_set</code> 更新。<code>nest</code> 由 Trap 入口/出口单写；<code>hwi</code> 在 claim 后更新，并在嵌套退出时从 <code>saved_hwi</code> 恢复。启动期 current=NULL 与 idle tid=0 是两个概念，不能再把“tid=0”注释成非任务上下文。</p>
+</section>
+
+<section id="a3">
+<h2><span class="no">03</span>依赖设计</h2>
+<p class="lead">arch 可以位于调用链最底层，但仍需调用 sched 的 post-switch 编排入口。这是受控的单点协作，不是允许 arch 反向选择任务。</p>
+<h3>3.1 依赖矩阵</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:18%">对象</th><th style="width:34%">arch 使用 / 提供</th><th style="width:18%">方向</th><th>硬边界</th></tr></thead><tbody>
+<tr><td>task</td><td>提供静态 ctx、当前 tid 镜像；sched post-switch 间接触发自删除</td><td>arch ← task 绑定</td><td>不解析 ready/wait/delay，不自行改变 READY/RUNNING</td></tr>
+<tr><td>sched</td><td>提供 <code>sz_arch_task_switch</code>；arch 离开旧栈后调用 <code>sz_sched_post_switch(prev,next)</code></td><td>双向单点</td><td>arch 不选 next；sched 不读 CSR、不写 sp</td></tr>
+<tr><td>mem</td><td>提供原始 saved_sp；mem 在 BRINGUP NEW 路径回首帧接口</td><td>双向单点</td><td>arch 不拥有 NEW/BACKED/ACTIVE，不分配后备块</td></tr>
+<tr><td>hwi / board</td><td>claim、handler、EOI；arch 提供 nest/hwi 身份和中断锁</td><td>arch → 驱动</td><td>驱动不得改 SP/mtvec/mscratch，不直接调 schedule</td></tr>
+<tr><td>DFX</td><td>提交 16 B 墓志铭摘要与测试 trace</td><td>arch → DFX</td><td>fatal 路径只允许固定地址纯写，不允许 printf/堆/日志锁</td></tr>
+</tbody></table></div>
+<h3>3.2 唯一切换调用链</h3>
+<pre><code>sched: sz_sched_switch(prev,next,origin)
+  └─ arch: sz_arch_task_switch(prev,next)                 [noreturn]
+       ├─ prev == NULL：跳过保存，直接进入独立调度栈
+       ├─ 任务来源：保存 64 B SWITCH 帧
+       ├─ 最外层 Trap 来源：复制 144 B TRAP 帧到 prev 任务栈
+       └─ SP = g_sched_stack_top
+            └─ sched: sz_sched_post_switch(prev,next)
+                 ├─ task: post_switch / commit_current / current_set
+                 └─ mem: BRINGUP 换出、换入或 NEW 首帧
+            └─ arch: restore(next-&gt;ctx)                  [noreturn]
+                 ├─ SWITCH：恢复 64 B，ret 到原调用链/首帧 trampoline
+                 └─ TRAP：恢复 144 B，mret 到被中断 PC</code></pre>
+<p><code>sz_sched_post_switch</code> 是跨模块内部入口，不再是 sched 私有 static 函数；它只能在独立调度栈、关中断、prev/next 已确定时由 arch 调用。任务模块不再增加任何切换包装，sched 也不再分别调用 save/restore 公开接口。</p>
+<h3>3.3 初始化顺序</h3>
+<ol>
+<li>启动代码建立栈符号并清 .bss；arch 校验三条独立栈不重叠、16 B 对齐、容量静态断言成立，填毒并写低位守卫。</li>
+<li>清 <code>g_task_ctx/g_rt</code>，令 <code>mscratch=irq_stack_top</code>、<code>mtvec=outer_entry</code>，保持 MIE=0。</li>
+<li>mem/task/sched 依次初始化；创建 idle 和其他任务时绑定 ctx，量产立即构造首帧，BRINGUP 只登记 NEW entry/arg。</li>
+<li><code>sz_sched_start</code> 选 next，以 prev=NULL 进入统一切换；boot 栈不再作为任何任务的恢复目标。</li>
+<li>首帧 trampoline 开中断。此后任务运行时 <code>mscratch</code> 恒等于 IRQ 栈顶，<code>mtvec</code> 恒等于 outer。</li>
+</ol>
+</section>
+
+<section id="a4">
+<h2><span class="no">04</span>内存布局</h2>
+<p class="lead">独立栈不属于任务四档固定池，也不属于 BRINGUP 公共运行区。三条栈各自有低位 16 B 守卫，顶部保持 16 B 对齐。</p>
+<h3>4.1 链接期静态对象</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:28%">对象</th><th style="width:20%">尺寸 / 初值</th><th style="width:20%">段</th><th>用途与账目</th></tr></thead><tbody>
+<tr><td><code>g_task_ctx[OSZ_TASK_MAX]</code></td><td>16×N；typical 256 B</td><td>.bss</td><td>既有 context 账，含 idle</td></tr>
+<tr><td><code>g_rt</code></td><td>8 B</td><td>.bss</td><td>本版补入对象与静态控制块总账</td></tr>
+<tr><td><code>g_sched_stack</code></td><td>1024 B 设计初值</td><td>.bss.arch_stack</td><td>普通/抢占切换的 post-switch、mem 换栈编排</td></tr>
+<tr><td><code>g_irq_stack</code></td><td>2048 B</td><td>.bss.arch_stack</td><td>最外层完整帧、ISR C 调用链与嵌套帧</td></tr>
+<tr><td><code>g_exc_stack</code></td><td>1024 B</td><td>.bss.arch_stack</td><td>致命异常完整帧副本与最小 fatal C 处理</td></tr>
+<tr><td>DFX 墓志铭环</td><td>5×16 = 80 B</td><td>.noinit</td><td>DFX 持有；arch 只提交 magic/mcause/mepc/mtval</td></tr>
+</tbody></table></div>
+<p>三条独立栈合计 <b>4096 B</b>，由链接脚本固定保留。既有 3710/6652 B 总账未计 <code>g_rt</code> 8 B，本版修正为单策略 <b>3718/6660 B</b>、运行时策略 <b>3734/6676 B</b>；这些数字仍是“对象与静态控制块基线”，不包含任务执行栈和上述 4 KiB arch 独立栈。</p>
+<h3>4.2 三条栈的增长方向与保留区</h3>
+<div class="svgbox"><svg viewBox="0 0 960 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="arch独立栈布局"><g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<text x="160" y="28" text-anchor="middle" font-size="14" font-weight="700">调度栈 1 KiB</text><text x="480" y="28" text-anchor="middle" font-size="14" font-weight="700">中断栈 2 KiB</text><text x="800" y="28" text-anchor="middle" font-size="14" font-weight="700">异常栈 1 KiB</text>
+<rect x="60" y="50" width="200" height="70" fill="#e8f0f9" stroke="#145c9e"/><text x="160" y="78" text-anchor="middle" font-size="12.5">SP 初值 = top</text><text x="160" y="101" text-anchor="middle" font-size="11.5">prev/next 暂存 + C 调用帧</text>
+<rect x="380" y="50" width="200" height="70" fill="#e8f0f9" stroke="#145c9e"/><text x="480" y="75" text-anchor="middle" font-size="12.5">top-144：最外层 Trap 帧</text><text x="480" y="100" text-anchor="middle" font-size="11.5">mscratch 指向 top（任务期）</text>
+<rect x="700" y="50" width="200" height="70" fill="#e8f0f9" stroke="#145c9e"/><text x="800" y="75" text-anchor="middle" font-size="12.5">top-144：fatal 帧副本</text><text x="800" y="100" text-anchor="middle" font-size="11.5">最小 fatal C 调用帧</text>
+<rect x="60" y="140" width="200" height="150" fill="#f6f8fa" stroke="#8ca0b3"/><rect x="380" y="140" width="200" height="150" fill="#f6f8fa" stroke="#8ca0b3"/><rect x="700" y="140" width="200" height="150" fill="#f6f8fa" stroke="#8ca0b3"/>
+<text x="160" y="215" text-anchor="middle" font-size="12">向低地址增长</text><text x="480" y="190" text-anchor="middle" font-size="12">ISR C 总预算</text><text x="480" y="218" text-anchor="middle" font-size="12">+ 嵌套帧</text><text x="480" y="246" text-anchor="middle" font-size="12">+ 1 帧 fatal 余量</text><text x="800" y="215" text-anchor="middle" font-size="12">禁止分配/格式化</text>
+<rect x="60" y="310" width="200" height="34" fill="#fdeeec" stroke="#c0392b"/><rect x="380" y="310" width="200" height="34" fill="#fdeeec" stroke="#c0392b"/><rect x="700" y="310" width="200" height="34" fill="#fdeeec" stroke="#c0392b"/>
+<text x="160" y="332" text-anchor="middle" font-size="11.5" fill="#8e2a1f">16 B 低位守卫</text><text x="480" y="332" text-anchor="middle" font-size="11.5" fill="#8e2a1f">16 B 低位守卫</text><text x="800" y="332" text-anchor="middle" font-size="11.5" fill="#8e2a1f">16 B 低位守卫</text>
+<text x="480" y="392" text-anchor="middle" font-size="12.5" fill="#526375">每级继续向下压 144 B；达到配置嵌套上限后不得重开 MIE</text>
+</g></svg><figcaption>图 1　arch 独立栈布局。图中比例仅表达分区关系，不表示字节比例。</figcaption></div>
+<h3>4.3 配置与静态门禁</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:36%">配置</th><th style="width:16%">默认值</th><th style="width:22%">范围 / 单位</th><th>变更条件</th></tr></thead><tbody>
+<tr><td><code>OSZ_ARCH_SCHED_STACK_BYTES</code></td><td>1024</td><td>≥512，16 B 倍数</td><td>post-switch 与 BRINGUP C 帧实测超预算时调整</td></tr>
+<tr><td><code>OSZ_ARCH_IRQ_STACK_BYTES</code></td><td>2048</td><td>16 B 倍数</td><td>按 ISR 总 C 帧、嵌套数和 fatal 余量复算</td></tr>
+<tr><td><code>OSZ_ARCH_EXC_STACK_BYTES</code></td><td>1024</td><td>≥256，16 B 倍数</td><td>fatal 处理始终无格式化、无递归</td></tr>
+<tr><td><code>OSZ_ARCH_IRQ_NEST_MAX</code></td><td>2</td><td>1..8</td><td>母本栈预算已取 2；增大必须同步 ISR 栈</td></tr>
+<tr><td><code>OSZ_ARCH_IRQ_C_STACK_BYTES</code></td><td>1024</td><td>所有活跃 ISR 总预算</td><td>由实际构建 <code>.su</code> 与最坏调用链替换，不是实测值</td></tr>
+</tbody></table></div>
+<pre><code>IRQ_BYTES &gt;= 16 + (NEST_MAX + 1) * 144 + IRQ_C_STACK_BYTES
+EXC_BYTES &gt;= 16 + 144 + FATAL_C_FRAME_MAX
+SCHED_BYTES &gt;= 16 + POST_SWITCH_C_FRAME_MAX
+/* 默认 IRQ 下界：16 + 3×144 + 1024 = 1472 B &lt; 2048 B */</code></pre>
+<p>其中 <code>NEST_MAX+1</code> 多出的 144 B 是同步致命异常余量，不表示允许第 N+1 层中断继续执行。C 帧上界在实现前是预算，实现后必须以具体编译器、优化选项和驱动调用链的 <code>.su</code> 汇总闭环；静态断言只能验证容量算术，不能证明真实 C 用量。</p>
+</section>
+
+<section id="a5">
+<h2><span class="no">05</span>内部接口设计</h2>
+<p class="lead">内部接口按“只能由汇编调用”“sched/mem 协作”“平台驱动适配”分组。所有直接操作 SP/CSR 的符号都不进入应用 ABI。</p>
+<h3>5.1 汇编内部阶段</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:34%">符号</th><th style="width:24%">输入</th><th>后置条件</th></tr></thead><tbody>
+<tr><td><code>sz_arch_save_switch(prev)</code></td><td>任务 SP、prev ctx</td><td>当前任务压 64 B；发布 SWITCH 标签；不改变任务选择</td></tr>
+<tr><td><code>sz_arch_save_trap_prev(prev)</code></td><td>irq_top-144 的外层帧</td><td>复制到 original_sp-144；发布 TRAP 标签；原帧在返回前仍可读取</td></tr>
+<tr><td><code>sz_arch_leave_to_sched(prev,next)</code></td><td>prev 已保存或 NULL</td><td>SP=sched_top；保存 prev/next 到调度栈；调 post-switch</td></tr>
+<tr><td><code>sz_arch_restore_switch(raw_sp)</code></td><td>64 B 帧</td><td>恢复 s/ra/gp/tp，保持 MIE=0，ret</td></tr>
+<tr><td><code>sz_arch_restore_trap(raw_sp)</code></td><td>144 B 帧</td><td>恢复 CSR 与 x1～x31，mtvec=outer，mscratch=irq_top，mret</td></tr>
+<tr><td><code>outer_entry / nested_entry</code></td><td>硬件 mepc/mcause/mstatus</td><td>分别执行换栈/不换栈；都建立同一 144 B 布局</td></tr>
+<tr><td><code>double_fault_entry</code></td><td>任意已损坏上下文</td><td>不用栈、不调用 C，只写固定 .noinit 摘要后停核</td></tr>
+</tbody></table></div>
+<h3>5.2 首帧构造与恢复校验</h3>
+<pre><code>uint32_t sz_arch_task_init_frame(osz_context_t *ctx, osz_hdl_t self,
+                                 void (*entry)(void *), void *arg)
+{
+    if (!ctx || ctx-&gt;magic != SZ_CTX_MAGIC || !entry) return SZ_ERR(ARCH, INVAL);
+    top = (uintptr_t)ctx-&gt;stack_top;
+    if ((top &amp; 0xF) || top &lt; (uintptr_t)ctx-&gt;stack_bottom + 64)
+        return SZ_ERR(ARCH, OVERFLOW);
+
+    frame = (sz_switch_frame_t *)(top - 64);
+    /* 先写完整临时现场：s0=entry，s1=arg，s2=self，ra=trampoline */
+    frame-&gt;s0 = (uint32_t)(uintptr_t)entry;
+    frame-&gt;s1 = (uint32_t)(uintptr_t)arg;
+    frame-&gt;s2 = (uint32_t)self;
+    frame-&gt;gp = (uint32_t)(uintptr_t)&amp;_global_pointer$;
+    frame-&gt;tp = 0;
+    frame-&gt;ra = (uint32_t)(uintptr_t)sz_arch_task_entry;
+    frame-&gt;reserved = 0;
+    ctx-&gt;sp = (uint32_t *)((uintptr_t)frame | SZ_CTX_TAG_SWITCH); /* 最后发布 */
+    return OSZ_OK;
+}</code></pre>
+<p>失败时不得发布非零 <code>ctx-&gt;sp</code>。量产创建可逆序回滚对象；BRINGUP 首次调度没有安全返回调用者的路径，mem 必须检查返回值并进入带现场的系统异常，且不得清 entry/arg 或发布 ACTIVE。</p>
+<h3>5.3 Trap 分发与平台适配</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:38%">接口</th><th style="width:22%">提供方</th><th>契约</th></tr></thead><tbody>
+<tr><td><code>sz_trap_dispatch(frame)</code></td><td>arch/trap</td><td>读 mcause 分类；ISR、可恢复异常和致命异常分流</td></tr>
+<tr><td><code>sz_hwi_claim(mcause)</code></td><td>hwi/board</td><td>返回 1..65535；无实际中断返回 0，由 arch 记内部 spurious 身份</td></tr>
+<tr><td><code>sz_hwi_handle(hwi,frame)</code></td><td>hwi/设备</td><td>可唤醒任务和置 pending；不得直接换栈、换策略或回收任务</td></tr>
+<tr><td><code>sz_hwi_eoi(hwi)</code></td><td>hwi/board</td><td>MIE=0 时完成；不得改变 nest/hwi</td></tr>
+<tr><td><code>sz_dfx_epitaph_commit(frame,snapshot)</code></td><td>DFX</td><td>仅固定地址写 16 B 摘要；无错误槽加锁、无分配、无格式化</td></tr>
+<tr><td><code>sz_sched_on_irq_exit()</code></td><td>sched</td><td>仅最外层、nest 已降为 0、MIE=0 时调用；切走则不返回</td></tr>
+</tbody></table></div>
+<h3>5.4 原始 SP 访问器</h3>
+<pre><code>uintptr_t sz_arch_ctx_saved_sp(const osz_context_t *ctx)
+{
+    return ((uintptr_t)ctx-&gt;sp) &amp; SZ_CTX_ADDR_MASK;
+}
+uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
+{
+    return ((uintptr_t)ctx-&gt;sp) &amp; SZ_CTX_TAG_MASK;
+}</code></pre>
+<p>访问器不验证内存内容；调用者仍需先检查 ctx magic、sp 非零和帧型。mem 的 SP 范围、守卫、saved_len 和复制地址一律使用原始值，不得各自写一份去标签算术。</p>
+</section>
+
+<section id="a6">
+<h2><span class="no">06</span>对外接口设计</h2>
+<p class="lead">arch 没有应用态“保存寄存器”API。对 task/sched/mem 暴露的是少量有严格上下文的内核接口，以及普通 C 代码使用的中断锁和身份查询。</p>
+<h3>6.1 内核接口清单</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:42%">签名</th><th style="width:22%">调用上下文</th><th>语义 / 失败</th></tr></thead><tbody>
+<tr><td><code>void sz_arch_init(void)</code></td><td>启动，MIE=0</td><td>初始化三条栈、g_rt、mtvec、mscratch；布局错误启动 CORRUPT</td></tr>
+<tr><td><code>osz_context_t *sz_arch_task_ctx_bind(tid,top,bottom)</code></td><td>task 创建，关中断</td><td>初始化静态槽；重复绑定/越界返回 NULL；不分配内存</td></tr>
+<tr><td><code>void sz_arch_task_ctx_unbind(tid)</code></td><td>post-switch 或他删</td><td>清 magic/sp/top/bottom；目标必须已不可能被恢复</td></tr>
+<tr><td><code>uint32_t sz_arch_task_init_frame(ctx,self,entry,arg)</code></td><td>量产创建 / BRINGUP NEW 首次调度</td><td>写 64 B 首帧并最后发布 sp；错误返回且保持不可恢复状态</td></tr>
+<tr><td><code>NORETURN void sz_arch_task_switch(prev,next)</code></td><td>sched 已选 next，MIE=0</td><td>统一保存/离开/post/restore；任何来源都不返回旧调用者</td></tr>
+<tr><td><code>uintptr_t sz_arch_ctx_saved_sp(ctx)</code></td><td>mem/task/DFX</td><td>返回去标签地址；不做堆访问，不修改 ctx</td></tr>
+<tr><td><code>uint8_t sz_arch_ctx_frame_kind(ctx)</code></td><td>sched 预检、测试</td><td>仅 SWITCH/TRAP 合法，其余恢复前 CORRUPT</td></tr>
+<tr><td><code>void sz_arch_current_set(tid)</code></td><td>task commit_current 内</td><td>与 current/current_hdl/RUNNING 同一临界区提交</td></tr>
+<tr><td><code>bool sz_in_isr(void)</code></td><td>任务/ISR</td><td>返回 nest&gt;0；spurious ISR 也仍属 ISR</td></tr>
+</tbody></table></div>
+<h3>6.2 中断锁与嵌套重开</h3>
+<pre><code>#define OSZ_INT_LOCK(flags)   sz_arch_irq_lock(&amp;flags)
+#define OSZ_INT_UNLOCK(flags) sz_arch_irq_unlock(flags)
+/* lock：flags = 原 mstatus.MIE；随后清 MIE。
+ * unlock：仅当 flags 表示原 MIE=1 时置 MIE，不能无条件打开。 */</code></pre>
+<p>普通 ISR 中的 lock/unlock 看到的 MIE 通常为 0，不能借此开启嵌套。只有 arch 在 <code>mtvec=nested</code>、当前 nest&lt;上限、栈预算检查完成后，才可在 handler 前设置 MIE；handler 返回先清 MIE，再 EOI 和退出。</p>
+<h3>6.3 当前身份</h3>
+<p>mem 的 <code>sz_cur_id()</code> 继续作为调用者统一来源：nest&gt;0 且 hwi 有效时返回 HWI 身份；任务期结合 current 返回 TASK 身份，idle 的 tid=0 是合法任务；启动 current=NULL 使用保留的系统 caller。arch 只提供一致的 rt 快照，不让业务直接读三个分散字段。</p>
+<div class="redline"><b>禁止 ISR 正文调用 <code>sz_arch_task_switch</code>。</b>它只能由 sched 在已选 next 后调用；ISR 唤醒只置 pending，真正切换点是最外层退出或普通任务显式调度点。</div>
+</section>
+
+<section id="a7">
+<h2><span class="no">07</span>算法与流程设计</h2>
+<p class="lead">本章给出实现必须逐条可追踪的时序。汇编可以调整指令次序，但不能改变帧发布、栈离开、current 提交和 CSR 恢复的可观察顺序。</p>
+<h3>7.1 首次入口与任务返回</h3>
+<ol>
+<li>首帧恢复 s0=entry、s1=arg、s2=self，ret 到 <code>sz_arch_task_entry</code>；此时 SP 已是任务原始 stack_top，MIE=0。</li>
+<li>trampoline 调用 <code>sz_arch_irq_enable</code>，把 s1 移到 a0，经 s0 调任务函数。其余 s 寄存器初值为 0，gp/tp 已按 ABI 设置。</li>
+<li>任务函数若返回，把 s2 作为句柄调用 <code>osz_task_delete(self)</code>；成功路径不返回，走 sched 自删除。</li>
+<li>自删除失败或删除调用异常返回时进入 ARCH CORRUPT，禁止 ret 到首帧之前的无主地址。</li>
+</ol>
+<div class="note"><b>s0～s2 在任务函数看来只是合法的 callee-saved 初值。</b>被调任务若使用它们，必须按 ABI 在返回时恢复，因此 trampoline 在调用后仍能取得 entry 调用前的 self。参数不放在 reserved，也不增加首帧尺寸。</div>
+<h3>7.2 普通任务切换</h3>
+<div class="svgbox"><svg viewBox="0 0 980 590" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="普通任务切换时序"><defs><marker id="ar1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#145c9e"/></marker></defs><g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<text x="120" y="30" text-anchor="middle" font-size="14" font-weight="700">sched</text><text x="390" y="30" text-anchor="middle" font-size="14" font-weight="700">arch 汇编</text><text x="660" y="30" text-anchor="middle" font-size="14" font-weight="700">post-switch</text><text x="870" y="30" text-anchor="middle" font-size="14" font-weight="700">next</text>
+<line x1="120" y1="48" x2="120" y2="530" stroke="#c5d3e2" stroke-width="2"/><line x1="390" y1="48" x2="390" y2="530" stroke="#c5d3e2" stroke-width="2"/><line x1="660" y1="48" x2="660" y2="530" stroke="#c5d3e2" stroke-width="2"/><line x1="870" y1="48" x2="870" y2="530" stroke="#c5d3e2" stroke-width="2"/>
+<rect x="35" y="75" width="170" height="58" rx="8" fill="#e8f0f9" stroke="#145c9e"/><text x="120" y="100" text-anchor="middle" font-size="12.5">next 已选，MIE=0</text><text x="120" y="122" text-anchor="middle" font-size="11">prev 状态已迁移</text>
+<path d="M205,105 L376,105" stroke="#145c9e" marker-end="url(#ar1)"/>
+<rect x="300" y="75" width="180" height="82" rx="8" fill="#f6f8fa" stroke="#4e6f91"/><text x="390" y="99" text-anchor="middle" font-size="12.5">prev 非空则压 64 B</text><text x="390" y="123" text-anchor="middle" font-size="11">发布 SWITCH 标签 sp</text><text x="390" y="145" text-anchor="middle" font-size="11">首次 prev=NULL 跳过</text>
+<line x1="390" y1="157" x2="390" y2="192" stroke="#145c9e" marker-end="url(#ar1)"/>
+<rect x="300" y="196" width="180" height="58" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="390" y="220" text-anchor="middle" font-size="12.5">SP = sched_stack_top</text><text x="390" y="242" text-anchor="middle" font-size="11">旧任务栈不再被 CPU 使用</text>
+<path d="M480,224 L646,224" stroke="#145c9e" marker-end="url(#ar1)"/>
+<rect x="570" y="190" width="180" height="100" rx="8" fill="#fdf6e8" stroke="#a05a00"/><text x="660" y="215" text-anchor="middle" font-size="12.5">task post_switch(prev)</text><text x="660" y="239" text-anchor="middle" font-size="11">BRINGUP mem 换栈</text><text x="660" y="261" text-anchor="middle" font-size="11">commit current + tid</text>
+<path d="M570,252 L404,252" stroke="#145c9e" marker-end="url(#ar1)"/>
+<rect x="300" y="310" width="180" height="78" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="390" y="336" text-anchor="middle" font-size="12.5">按标签恢复 next</text><text x="390" y="359" text-anchor="middle" font-size="11">普通帧 ret；Trap 帧 mret</text>
+<path d="M480,350 L856,350" stroke="#145c9e" marker-end="url(#ar1)"/>
+<rect x="790" y="310" width="160" height="78" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="870" y="336" text-anchor="middle" font-size="12.5">next 继续执行</text><text x="870" y="359" text-anchor="middle" font-size="11">普通帧由原锁栈开中断</text>
+<rect x="110" y="470" width="760" height="48" rx="8" fill="#fdeeec" stroke="#c0392b"/><text x="490" y="500" text-anchor="middle" font-size="12.5" fill="#8e2a1f">post-switch 只能在独立调度栈运行；禁止恢复原 ISR C 调用链</text>
+</g></svg><figcaption>图 2　普通切换与首次调度共用骨架，prev=NULL 只省保存，不省提交和恢复校验。</figcaption></div>
+<h3>7.3 最外层 ISR：快速返回与抢占</h3>
+<ol>
+<li>outer_entry 用 <code>csrrw sp,mscratch,sp</code> 到 IRQ 栈，压 144 B，原任务 SP 从 mscratch 写入 frame.sp，旧 hwi 写入 saved_hwi。</li>
+<li>完整帧保存后<b>立即</b>设置 mtvec=nested，再执行 nest++、claim 和 hwi 发布；这一动作不取决于是否允许中断嵌套，因为同步异常不受 MIE 控制。仅当 nest&lt;上限且栈预算允许时才在 handler 前开 MIE。</li>
+<li>handler 返回清 MIE、EOI；nest--。若仍为嵌套层，则恢复 saved_hwi，直接弹帧 mret，不调用 sched。</li>
+<li>最外层 nest=0 调 <code>sz_sched_on_irq_exit</code>。无切换时清 hwi、mtvec=outer，弹 IRQ 栈上的原帧，最后 csrrw 换回原任务 SP，mret。</li>
+<li>选择 next!=prev 时，arch 从固定 <code>irq_top-144</code> 取外层帧，目标地址为 <code>frame.sp-144</code>。先检查目标位于 prev 栈范围，再复制 36 字并发布 TRAP 标签。</li>
+<li>切到调度栈后不再返回 ISR C 链。post-switch 完成并提交 next；清 nest/hwi、mtvec=outer、mscratch=irq_top，再按 next 标签 ret 或 mret。</li>
+</ol>
+<div class="svgbox"><svg viewBox="0 0 980 530" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ISR抢占现场转移"><defs><marker id="ar2" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#145c9e"/></marker></defs><g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="35" y="45" width="250" height="72" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="160" y="73" text-anchor="middle" font-size="13.5" font-weight="700">IRQ 栈 top-144</text><text x="160" y="98" text-anchor="middle" font-size="11.5">完整帧 + 原任务 SP + mepc/mstatus</text>
+<rect x="365" y="45" width="250" height="72" rx="9" fill="#fdf6e8" stroke="#a05a00"/><text x="490" y="73" text-anchor="middle" font-size="13.5" font-weight="700">最外层退出选择 next</text><text x="490" y="98" text-anchor="middle" font-size="11.5">MIE=0，nest=0，ISR C 帧仍在</text>
+<path d="M285,82 L351,82" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar2)"/>
+<rect x="695" y="45" width="250" height="72" rx="9" fill="#fdeeec" stroke="#c0392b"/><text x="820" y="73" text-anchor="middle" font-size="13.5" font-weight="700">需要抢占？</text><text x="820" y="98" text-anchor="middle" font-size="11.5">否则原帧直接 mret</text>
+<path d="M615,82 L681,82" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar2)"/>
+<line x1="820" y1="117" x2="820" y2="160" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar2)"/>
+<rect x="655" y="164" width="290" height="88" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="800" y="192" text-anchor="middle" font-size="13.5" font-weight="700">复制 36 字到 prev 任务栈</text><text x="800" y="217" text-anchor="middle" font-size="11.5">dst = original_sp - 144</text><text x="800" y="239" text-anchor="middle" font-size="11.5">ctx-&gt;sp = dst | TRAP</text>
+<path d="M655,208 L301,208" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar2)"/>
+<rect x="35" y="164" width="250" height="88" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="160" y="192" text-anchor="middle" font-size="13.5" font-weight="700">SP 切独立调度栈</text><text x="160" y="217" text-anchor="middle" font-size="11.5">IRQ 栈可被下一中断复用</text><text x="160" y="239" text-anchor="middle" font-size="11.5">post-switch + commit next</text>
+<line x1="160" y1="252" x2="160" y2="302" stroke="#145c9e" stroke-width="1.6" marker-end="url(#ar2)"/>
+<rect x="35" y="306" width="250" height="80" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="160" y="334" text-anchor="middle" font-size="13.5" font-weight="700">恢复 next 的任一帧型</text><text x="160" y="359" text-anchor="middle" font-size="11.5">Trap 帧从 next 任务栈 mret</text>
+<rect x="370" y="424" width="570" height="46" rx="8" fill="#fdeeec" stroke="#c0392b"/><text x="655" y="453" text-anchor="middle" font-size="12.5" fill="#8e2a1f">不能把 prev 的唯一 Trap 现场留在公共 IRQ 栈后就去运行 next</text>
+</g></svg><figcaption>图 3　ISR 抢占的现场转移。固定 144 B 复制是抢占切换成本的一部分，不能仍按 64 B 普通帧估算。</figcaption></div>
+<p><b>切换来源不由 sched 猜。</b>任务期 <code>mscratch==irq_stack_top</code>；最外层 Trap 退出前它保存原任务 SP，因而 arch 以 <code>nest==0 &amp;&amp; mscratch!=irq_stack_top</code> 识别 Trap 来源，spurious IRQ 也不会被误判为普通 SWITCH。嵌套 nest&gt;0 禁止进入任务切换。</p>
+<h3>7.4 嵌套 Trap 与 CSR 所有权</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:22%">状态</th><th style="width:24%">mtvec</th><th style="width:24%">mscratch</th><th>入口动作</th></tr></thead><tbody>
+<tr><td>任务运行</td><td>outer</td><td>irq_stack_top</td><td>csrrw 换 SP，mscratch 暂存原任务 SP</td></tr>
+<tr><td>外层 ISR/C 分派（无论是否重开 MIE）</td><td>nested</td><td>仍为外层原任务 SP</td><td>不换 SP，在当前 IRQ SP 下压 144 B</td></tr>
+<tr><td>嵌套退出</td><td>nested</td><td>不变</td><td>恢复 saved_hwi，弹本层帧，mret 到外层 ISR</td></tr>
+<tr><td>最外层无切换退出</td><td>恢复 outer</td><td>仍存原任务 SP</td><td>弹帧后 csrrw 换回任务 SP，同时恢复 mscratch=irq_top</td></tr>
+<tr><td>最外层抢占退出</td><td>恢复 outer</td><td>恢复 irq_top</td><td>不弹原 ISR C 链；恢复 next 后 ret/mret</td></tr>
+<tr><td>致命异常</td><td>double_fault</td><td>保留证据直至不再使用</td><td>复制帧到异常栈；MIE=0；二次入口不碰 SP</td></tr>
+</tbody></table></div>
+<p>达到 <code>OSZ_ARCH_IRQ_NEST_MAX</code> 时，handler 前不得重开 MIE，因此不会以“先压帧再发现超限”的方式破坏栈。同步异常不受 MIE 控制，所以容量公式始终多留一帧 fatal 余量；double-fault 则完全不依赖剩余栈。</p>
+<h3>7.5 BRINGUP 首帧与两种帧型的换栈</h3>
+<ol>
+<li>普通 prev 完整保存并离开公共运行区后，mem 用 <code>raw_sp=sz_arch_ctx_saved_sp(prev-&gt;ctx)</code> 校验和测量。SWITCH 至少覆盖 64 B，TRAP 至少覆盖 144 B。</li>
+<li><code>saved_len=run_top-raw_sp</code> 包含保存帧和高端有效调用栈；后备镜像原样保存帧内容，ctx 标签不变。</li>
+<li>BACKED next 恢复到同一公共基址后，raw_sp 仍正确；无需修正帧内合法栈内指针。NEW next 先由 mem 填毒，再调用首帧接口。</li>
+<li>首帧失败：保留 NEW entry/arg、不标记 ACTIVE、不提交 current，直接系统异常。成功：arch 已最后发布 sp，mem 才清 entry/arg 并 NEW→ACTIVE，随后 task commit。</li>
+<li>ACTIVE EXITING 自删除不分配后备块；task post-switch 丢弃记录并解绑 prev ctx，next 的恢复不受影响。</li>
+</ol>
+<div class="warn"><b>BRINGUP 与运行时调度策略正交。</b>FIXED/RR/COOP 只改变 next 和是否抢占；本节的帧型、复制顺序、首帧和恢复矩阵完全不变。BRINGUP 的复制与填毒不在 ISR 正文执行。</div>
+<h3>7.6 异常、可恢复 Trap 与 double-fault</h3>
+<ol>
+<li>非法指令、取指/load/store 访问错误、未知异常进入 fatal；先保存完整帧，fatal_enter 入口<b>先设置 mtvec=double_fault</b>，再把帧复制到异常栈，保证复制期间再次出错也不依赖 SP。</li>
+<li>ecall 仅交给已注册 syscall；没有处理器则 fatal。syscall 负责合法推进 mepc（ecall 固定 4 字节），arch 不统一跳过所有异常。</li>
+<li>ebreak/c.ebreak 交调试器；不得一律 mepc+=4。无调试器接管时 fatal，避免在压缩指令下跳到错误地址。</li>
+<li>fatal 只提交 16 B 墓志铭与必要寄存器快照，保留异常栈供调试器读取，随后 MIE=0 停核。禁止调用通用 osz API、mem、sched、printf。</li>
+<li>double_fault_entry 用 t0/t1 和绝对地址写 mcause/mepc/mtval/magic 到固定 .noinit 槽；不读 SP、不 push、不 call，再进入不可返回停核循环。</li>
+</ol>
+</section>
+
+<section id="a8">
+<h2><span class="no">08</span>实时性设计</h2>
+<p class="lead">实时性边界来自固定帧长、固定复制字数和受控嵌套，不来自“汇编通常很快”。普通切换和 ISR 抢占必须分别立预算。</p>
+<h3>8.1 热路径复杂度与设计预算</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:28%">路径</th><th style="width:16%">复杂度</th><th style="width:26%">固定工作</th><th>验收口径</th></tr></thead><tbody>
+<tr><td>普通保存/恢复</td><td>O(1)</td><td>64 B 帧，15 个有效寄存器 + sp 发布</td><td>不随任务数变化；回归目标不超过既有基线 +5%</td></tr>
+<tr><td>Trap 入口/快速出口</td><td>O(1)</td><td>31 GPR + 4 CSR + saved_hwi</td><td>无 pending 时不得触碰任何任务 ctx</td></tr>
+<tr><td>ISR 抢占保存</td><td>O(1)</td><td>额外复制 36 字 = 144 B</td><td>与 64 B 普通路径分开出具 WCET</td></tr>
+<tr><td>恢复 Trap 帧</td><td>O(1)</td><td>36 字、CSR 回写、mret</td><td>不得先回 ISR C 链再恢复</td></tr>
+<tr><td>嵌套 ISR</td><td>O(1)/级</td><td>最多 NEST_MAX 层，每层 144 B + 实际 C 帧</td><td>达到上限不开放下一层 MIE</td></tr>
+<tr><td>BRINGUP 切换</td><td>O(len_out+RUN+len_in)</td><td>寄存器固定，镜像复制/填毒可变</td><td>不继承量产延迟承诺</td></tr>
+</tbody></table></div>
+<h3>8.2 临界区与可观察提交点</h3>
+<ul>
+<li>从 sched 进入统一到 next 恢复前 MIE=0；调度锁只禁止任务切换，不能替代该硬件临界区。</li>
+<li><code>ctx-&gt;sp</code> 是 prev 保存的发布点；SP=sched_top 是允许回收旧栈的提交点；current/tid 提交是 next 身份发布点；ret/mret 是 CPU 现场提交点。</li>
+<li>post-switch 失败没有“返回旧任务”的一般回滚：prev 可能已自删，公共区可能已换入 next。容量/帧错误应带证据进入系统异常，不能半恢复后继续。</li>
+<li>普通 SWITCH 恢复保持 MIE=0，直到 next 原来的 OSZ_INT_UNLOCK；首帧由 trampoline 开中断；TRAP 由 mstatus/mret 恢复。三条路径不得一律“恢复前开中断”。</li>
+</ul>
+<h3>8.3 必须实测的指标</h3>
+<p>实现后分别记录 outer entry、handler、irq_exit 决策、144 B 转移、post-switch、restore 的周期数；对 FIXED/RR/COOP 各测快速返回和真实切换。1 KiB 调度栈与 2 KiB ISR 栈必须用 <code>.su</code>、守卫和运行时水线共同验收，本文不预填周期或“通过”结论。</p>
+</section>
+
+<section id="a9">
+<h2><span class="no">09</span>小型化设计</h2>
+<p class="lead">arch 的小型化不是删除保存寄存器，而是裁掉目标不存在的路径，同时保持帧布局和外部契约单一。</p>
+<div class="tbl-wrap"><table><thead><tr><th style="width:27%">构建条件</th><th style="width:37%">必须裁剪</th><th>不得裁剪</th></tr></thead><tbody>
+<tr><td>量产固定栈</td><td>BRINGUP NEW 首帧调用点、后备镜像适配符号</td><td>同一个首帧构造函数；量产创建仍需要</td></tr>
+<tr><td>BRINGUP_STACK_SWAP</td><td>任务四档私有执行栈假设</td><td>独立调度/IRQ/异常栈、64/144 B 两种帧型</td></tr>
+<tr><td>不允许嵌套中断</td><td>nested 重开 MIE 分支，可将 NEST_MAX=1</td><td>nested/同步异常安全入口或等价的单入口证明</td></tr>
+<tr><td>无调试器/syscall</td><td>对应分发处理器</td><td>未处理 ebreak/ecall 的 fatal 去向</td></tr>
+<tr><td>release DFX=0</td><td>持久化墓志铭可裁至 0</td><td>fatal 停核与不依赖任务栈；调试构建仍保留完整证据</td></tr>
+<tr><td>单 hart / RV32 本期</td><td>多核锁、SMP 缓存同步、RV64 帧副本</td><td>指针宽度静态断言和 M-mode CSR 校验</td></tr>
+</tbody></table></div>
+<p>不能为省 144 B 把最外层 Trap 帧永久留在 IRQ 栈，也不能为省标签访问器让 mem 猜帧型。若未来引入 RV64、SMP、U-mode 或 FPU，寄存器宽度、上下文所有权和原子性均需新 ADR，不在本版条件编译里偷偷兼容。</p>
+</section>
+
+<section id="a10">
+<h2><span class="no">10</span>错误处理与安全性设计</h2>
+<p class="lead">arch 错误多数意味着 CPU 现场已不可信。可返回错误只留给尚未发布的首帧和参数校验；进入统一切换后的损坏按系统异常处理。</p>
+<h3>10.1 异常分类矩阵</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">场景</th><th style="width:20%">检测点</th><th style="width:24%">动作</th><th>恢复边界</th></tr></thead><tbody>
+<tr><td>首帧参数/栈边界非法</td><td>init_frame 发布前</td><td>ARCH INVAL/OVERFLOW</td><td>量产创建回滚；BRINGUP 首次调度转 fatal</td></tr>
+<tr><td>next ctx magic/tag/范围非法</td><td>sched 预检 + arch 恢复前</td><td>ARCH CORRUPT</td><td>不选择其他 next 掩盖损坏</td></tr>
+<tr><td>prev Trap 目标栈不足</td><td>144 B 复制前</td><td>ARCH OVERFLOW</td><td>原 IRQ 帧尚未覆盖，转 fatal 留证</td></tr>
+<tr><td>普通任务栈守卫损坏</td><td>保存后 / mem 换出前</td><td>MEM/ARCH OVERFLOW</td><td>不继续复制可能损坏镜像</td></tr>
+<tr><td>嵌套达到上限</td><td>重开 MIE 前</td><td>本层禁止嵌套</td><td>正常执行当前 ISR，不报假溢出</td></tr>
+<tr><td>实际 IRQ 栈越过预算/守卫</td><td>入口边界、退出、水线</td><td>ARCH IRQ_OVERFLOW</td><td>转异常栈；不能继续嵌套</td></tr>
+<tr><td>非法指令/访问错误/未知异常</td><td>Trap 分类</td><td>fatal + epitaph</td><td>默认不返回</td></tr>
+<tr><td>ecall / ebreak</td><td>Trap 分类</td><td>syscall/debugger</td><td>仅明确接管者修改 mepc 后返回</td></tr>
+<tr><td>BRINGUP 后备耗尽</td><td>mem 换出</td><td>MEM SWAP_EXHAUST</td><td>prev 已保存且公共区未清，保留现场后 fatal</td></tr>
+<tr><td>fatal 中再次 Trap</td><td>double_fault_entry</td><td>无栈固定记录 + 停核</td><td>不调用 C，不尝试第三次处理</td></tr>
+</tbody></table></div>
+<h3>10.2 恢复前校验</h3>
+<ul>
+<li>原始 sp 16 B 对齐，tag 只能是 SWITCH/TRAP；raw_sp 位于 ctx 声明的栈内，并分别留有 64/144 B 完整帧。</li>
+<li>SWITCH 的 ra 非零且满足 IALIGN；首帧 ra 必须指向唯一 trampoline。TRAP 的 mepc 满足 IALIGN，mstatus.MPP=M；saved_hwi 在最外层可调度帧中必须为 0。</li>
+<li>ctx magic、stack_top/bottom 和 next 对象生命周期由 sched/task 预检；arch 在恢复前复检自己拥有的字段，防止窗口内被错误解绑。</li>
+<li>所有 CSR 写只在汇编明确位置发生。C 调度器、策略和 mem 不得直接写 mepc/mstatus/mscratch/mtvec。</li>
+</ul>
+<h3>10.3 最小信任路径</h3>
+<p>fatal 可信任的只有当前汇编寄存器、三条静态栈的链接符号、g_rt 的尽力而为快照和 .noinit 固定地址。任务句柄、TCB 队列、mem 池和 sched 状态只作为可疑证据，不能为了“补全日志”再次遍历。二次 Trap 连 SP 和 C ABI 都不再信任。</p>
+<div class="redline"><b>不允许异常路径分配内存。</b>栈溢出、后备耗尽或池损坏往往就是分配路径失败；在 fatal 中再次分配既可能递归 Trap，也会覆盖最后可用证据。</div>
+</section>
+
+<section id="a11">
+<h2><span class="no">11</span>可测试性设计</h2>
+<p class="lead">验收必须证明寄存器值、SP 所属栈、帧型、提交顺序和 CSR 状态，而不是只观察“任务最终打印了字符”。以下 60 条均为待执行用例。</p>
+<h3>11.1 观测点与故障注入</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:28%">观测 / 注入</th><th style="width:38%">必须记录</th><th>判定</th></tr></thead><tbody>
+<tr><td>SAVE / LEAVE / POST / COMMIT / RESTORE</td><td>prev/next、tag、raw_sp、SP 所属栈、MIE、tid</td><td>顺序与 §7 完全一致；release 热路径无格式化</td></tr>
+<tr><td>TRAP_ENTER / IRQ_EXIT / MRET</td><td>nest、hwi、saved_hwi、mtvec、mscratch、mepc</td><td>快速返回不写 ctx；嵌套退出不调 sched</td></tr>
+<tr><td>首帧故障</td><td>非法 entry、未对齐 top、栈不足、重复绑定</td><td>失败不发布 sp；NEW entry/arg 不被误清</td></tr>
+<tr><td>寄存器图样</td><td>x1～x31 可写寄存器使用不同 32 位图样</td><td>切换前后逐寄存器一致；sp/ra/mepc 按预期变化</td></tr>
+<tr><td>守卫与水线</td><td>三条 arch 栈和 prev/next 任务栈</td><td>最大嵌套/最深调用下无守卫改写；报告真实余量</td></tr>
+<tr><td>double-fault</td><td>第一次和第二次 mcause/mepc/mtval</td><td>不依赖 SP，不进入第三层，不破坏首条证据</td></tr>
+</tbody></table></div>
+<h3>11.2 布局、绑定与首帧（A01～A16）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
+<tr><td>A01</td><td>RV32 sizeof/alignof</td><td>context=16 B、rt=8 B、SWITCH=64 B、TRAP=144 B</td></tr>
+<tr><td>A02</td><td>逐偏移静态断言</td><td>ra/gp/tp、mepc/mtval/saved_hwi 与 §2 完全一致</td></tr>
+<tr><td>A03</td><td>tag/address 往返</td><td>两种标签及所有合法对齐地址经访问器后地址无损</td></tr>
+<tr><td>A04</td><td>非法标签</td><td>2..15 在恢复前 CORRUPT，不发生 ret/mret</td></tr>
+<tr><td>A05</td><td>ctx 静态数量</td><td>typical=16、max=255，含 idle，无第二次分配</td></tr>
+<tr><td>A06</td><td>绑定/解绑</td><td>重复绑定拒绝；解绑后 magic/sp/top/bottom 全清</td></tr>
+<tr><td>A07</td><td>量产首帧</td><td>entry/arg/self 位于 s0/s1/s2，sp 最后发布</td></tr>
+<tr><td>A08</td><td>首帧栈不足</td><td>返回 OVERFLOW，sp 保持 0，对象创建可完整回滚</td></tr>
+<tr><td>A09</td><td>首帧栈顶未对齐</td><td>返回 INVAL，不写半帧</td></tr>
+<tr><td>A10</td><td>首次调度 prev=NULL</td><td>不读空 prev，boot 栈不作为恢复目标，switch_cnt 只记一次</td></tr>
+<tr><td>A11</td><td>任务入口参数</td><td>fn 收到原始 arg；gp 正确、tp=0、SP=stack_top</td></tr>
+<tr><td>A12</td><td>首帧中断使能</td><td>trampoline 前 MIE=0，进入 fn 前按契约开启</td></tr>
+<tr><td>A13</td><td>任务正常 return</td><td>以 self 走自删除，不返回无主 RA，槽/tid/ctx 最终回收</td></tr>
+<tr><td>A14</td><td>任务使用 s0～s2</td><td>编译器保存恢复后 trampoline 仍取得正确 self</td></tr>
+<tr><td>A15</td><td>idle 首帧</td><td>tid=0 被识别为合法 idle，不与启动非任务混淆</td></tr>
+<tr><td>A16</td><td>首帧重复恢复</td><td>同一 ctx 不得并发/二次发布；损坏时 CORRUPT</td></tr>
+</tbody></table></div>
+<h3>11.3 普通切换与 ISR 抢占（B01～B20）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
+<tr><td>B01</td><td>yield 普通切换</td><td>prev 为 SWITCH 64 B，post 在调度栈，next 正确 ret</td></tr>
+<tr><td>B02</td><td>block/delay 切换</td><td>caller-saved 由原调用链保持，callee-saved 图样不丢</td></tr>
+<tr><td>B03</td><td>普通恢复中断状态</td><td>arch ret 前 MIE=0，next 原 unlock 后才恢复</td></tr>
+<tr><td>B04</td><td>next=current 快速路径</td><td>不进入 arch，不写 ctx，不计切换</td></tr>
+<tr><td>B05</td><td>自删除 prev</td><td>离开旧栈后才 free/unbind，自删路径永不返回</td></tr>
+<tr><td>B06</td><td>外部 IRQ 无 pending</td><td>IRQ 原帧 mret，prev ctx 完全不变</td></tr>
+<tr><td>B07</td><td>tick 无更高/同级到期</td><td>快速返回，RR 不制造空切换</td></tr>
+<tr><td>B08</td><td>FIXED 高优抢占</td><td>144 B 复制到 prev 栈并标 TRAP，IRQ 栈可复用</td></tr>
+<tr><td>B09</td><td>RR 同级量子抢占</td><td>完整 Trap 帧恢复后 PC/寄存器连续，量子归 sched</td></tr>
+<tr><td>B10</td><td>COOP 高优唤醒</td><td>最外层只清 pending 并快速返回，不发生抢占</td></tr>
+<tr><td>B11</td><td>Trap next 恢复</td><td>mtvec=outer、mscratch=irq_top，mret 到 saved mepc</td></tr>
+<tr><td>B12</td><td>Switch next 恢复</td><td>从调度栈直接 ret 到 next 原调度调用链</td></tr>
+<tr><td>B13</td><td>A→B→A 不同帧型</td><td>A 的 TRAP 与 B 的 SWITCH 可交叉恢复，不串帧</td></tr>
+<tr><td>B14</td><td>连续 10 万次抢占</td><td>寄存器图样、栈守卫、ready/current 均一致</td></tr>
+<tr><td>B15</td><td>prev Trap 栈空间不足</td><td>复制前 fatal，IRQ 原帧和 mcause/mepc 可读取</td></tr>
+<tr><td>B16</td><td>ISR 中调度锁非 0</td><td>只保留 pending，不切任务；任务末级 unlock 补调度</td></tr>
+<tr><td>B17</td><td>spurious IRQ + pending</td><td>仍识别为最外层 Trap 来源，不误存 64 B SWITCH</td></tr>
+<tr><td>B18</td><td>ISR 退出切走不返回</td><td>不恢复原 ISR C 栈，不重复 EOI/schedule</td></tr>
+<tr><td>B19</td><td>current/tid 提交</td><td>恢复 next 前 current/current_hdl/RUNNING/g_rt.tid 一致</td></tr>
+<tr><td>B20</td><td>arch 栈归属检查</td><td>SAVE 在旧栈，POST 在调度栈，Trap 入口在 IRQ 栈</td></tr>
+</tbody></table></div>
+<h3>11.4 嵌套、异常与 BRINGUP（C01～C18）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
+<tr><td>C01</td><td>一层嵌套 ISR</td><td>nested_entry 不换 SP，内层帧位于当前 IRQ 栈</td></tr>
+<tr><td>C02</td><td>嵌套 hwi 恢复</td><td>内层退出从 saved_hwi 恢复外层 hwi，nest 正确递减</td></tr>
+<tr><td>C03</td><td>嵌套退出 pending</td><td>nest&gt;0 不调 sched；最外层才评估一次</td></tr>
+<tr><td>C04</td><td>达到 NEST_MAX=2</td><td>第 2 层不再开 MIE，不发生第 3 层压帧</td></tr>
+<tr><td>C05</td><td>嵌套中同步 fatal</td><td>使用预留帧转异常栈，原任务/ISR 证据不互相覆盖</td></tr>
+<tr><td>C06</td><td>非法指令</td><td>保存 144 B、写 16 B 墓志铭、停核，不返回</td></tr>
+<tr><td>C07</td><td>load/store 访问错误</td><td>mtval 原值保留，无 mem/sched 二次调用</td></tr>
+<tr><td>C08</td><td>任务栈已损坏时 Trap</td><td>outer 不在任务栈压帧，仍能进入异常栈</td></tr>
+<tr><td>C09</td><td>无处理器 ecall</td><td>fatal；有 syscall 时仅其推进 mepc+4</td></tr>
+<tr><td>C10</td><td>ebreak/c.ebreak</td><td>不统一 +4；调试器明确设置返回 mepc</td></tr>
+<tr><td>C11</td><td>double-fault</td><td>入口无 SP 读写、无 call，第二条摘要写入后停核</td></tr>
+<tr><td>C12</td><td>.noinit 复位保留</td><td>启动不清 80 B 环，magic 校验可区分随机值</td></tr>
+<tr><td>C13</td><td>BRINGUP SWITCH 换出</td><td>mem 使用去标签 raw_sp，saved_len 正确</td></tr>
+<tr><td>C14</td><td>BRINGUP TRAP 换出</td><td>144 B 帧随有效区复制，tag/mepc/mstatus 不变</td></tr>
+<tr><td>C15</td><td>BRINGUP BACKED 恢复</td><td>同一公共基址，两种帧型均无需重定位</td></tr>
+<tr><td>C16</td><td>BRINGUP NEW 成功</td><td>首帧成功后才清 entry/arg、NEW→ACTIVE、commit current</td></tr>
+<tr><td>C17</td><td>BRINGUP NEW 失败</td><td>entry/arg 保留，非 ACTIVE，不恢复 next，现场可诊断</td></tr>
+<tr><td>C18</td><td>BRINGUP 自删除/耗尽</td><td>EXITING 不分配后备；普通 prev 耗尽时公共区未提前填毒</td></tr>
+</tbody></table></div>
+<h3>11.5 构建、栈与账目（D01～D06）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
+<tr><td>D01</td><td>量产固定池构建</td><td>无后备算法符号；首帧构造仍存在</td></tr>
+<tr><td>D02</td><td>BRINGUP 构建</td><td>三条独立栈不来自公共运行区/后备区</td></tr>
+<tr><td>D03</td><td>单策略与运行时策略</td><td>arch 帧/代码路径相同；仅 sched 决策和 16 B 控制块不同</td></tr>
+<tr><td>D04</td><td>.su 与栈预算</td><td>post-switch、ISR 总 C 帧和 fatal 帧分别不超过配置预算</td></tr>
+<tr><td>D05</td><td>链接 RAM 账</td><td>对象基线含 g_rt 8 B；arch 独立栈另计 4096 B，不重复记账</td></tr>
+<tr><td>D06</td><td>QEMU/目标板 WCET</td><td>普通、Trap 快速返回、Trap 抢占分别出数，未执行前保持 draft</td></tr>
+</tbody></table></div>
+<h3>11.6 完成判定与未闭环项</h3>
+<ul>
+<li>文档门禁：所有上游钩子名唯一、偏移/尺寸一致、mem 无裸 sp 地址运算、版本与总账同步。</li>
+<li>实现门禁：A01～D06 全部有对应主机静态测试、QEMU 或目标板证据；禁止仅用打印成功替代寄存器/栈/CSR 断言。</li>
+<li>发布门禁：汇编审查、编译器 .su、最大嵌套压力、异常注入、BRINGUP 两种帧型和 WCET 均闭环后，才可将 draft 改为已验证。</li>
+</ul>
+<div class="warn"><b>当前未执行：</b>RV32 汇编实现、主机模型、QEMU、目标板寄存器图样、嵌套压力、异常注入、栈水线、<code>-fstack-usage</code> 和 WCET。本文只定义验收方法，不把上一轮其他模块的文档/打印检查继承为 arch 的运行验证。</div>
+<hr class="sep">
+<p class="foot">OSZ arch 上下文与 Trap 模块详细设计 v1.0.0-draft · 2026-12-01<br>上游：架构 v0.12.0、全局母本 v1.5.0；协作：task v1.1.0、sched v1.2.0、mem v2.5.0。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
+</section>
+</div>
+</body>
+</html>

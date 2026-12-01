@@ -91,12 +91,12 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 调度管理模块 · 详细设计</h1>
     <p class="sub">不可替换调度核心 · 静态策略注册 · 运行时原子切换 · FIXED / RR / COOP · 统一上下文切换编排</p>
     <div class="meta">
-      <span>版本：v1.1.0-draft</span>
+      <span>版本：v1.2.0-draft</span>
       <span>模块：kernel/sched</span>
-      <span>对应架构：v0.11.0</span>
-      <span>全局约定：v1.4.0</span>
+      <span>对应架构：v0.12.0</span>
+      <span>全局约定：v1.5.0</span>
       <span>日期：2026-12-01</span>
-      <span>基线：main @ 4c6f70e</span>
+      <span>基线：main @ 954c6fb</span>
     </div>
   </div>
 </header>
@@ -125,9 +125,9 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <p class="lead">sched 是单 hart 的不可替换调度核心与可替换策略框架：核心独占临界区、调度锁、任务切换顺序和异常处理；静态注册策略只决定“下一个候选是谁、RUNNING 是否应被抢占、tick/yield 如何影响策略状态”。任务对象、寄存器帧和后备块仍分别归 task、arch、mem。</p>
 <h3>1.1 设计目标与输入边界</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:22%">项目</th><th style="width:43%">本文采用</th><th>明确不做</th></tr></thead><tbody>
-<tr><td>唯一上游</td><td>架构 v0.11.0 §5.4～5.6、§8、§9.4.1、ADR-M/N/O</td><td>不读取现有 sched 汇编/C 源码反推目标</td></tr>
-<tr><td>全局契约</td><td>母本 v1.4.0 §6、§8、§12；对象句柄与 SCHED=6 错误编号</td><td>不另定义对象状态、任务状态或子系统编号</td></tr>
-<tr><td>下游输入</td><td>task v1.0.2、struct v2.0.1、mem v2.4.4 的队列、容器和换栈契约</td><td>不复制 ready 队列、delay 队列、current、context 或 min_sp</td></tr>
+<tr><td>唯一上游</td><td>架构 v0.12.0 §5.4～5.6、§8、§9.4.1、ADR-M/N/O/P</td><td>不读取现有 sched 汇编/C 源码反推目标</td></tr>
+<tr><td>全局契约</td><td>母本 v1.5.0 §6、§8、§12；对象句柄与 SCHED=6 错误编号</td><td>不另定义对象状态、任务状态或子系统编号</td></tr>
+<tr><td>下游输入</td><td>task v1.1.0、struct v2.0.1、mem v2.5.0、arch v1.0.0 的队列、容器、换栈与双帧契约</td><td>不复制 ready/delay/current/context/min_sp，不直接操作 CSR</td></tr>
 <tr><td>平台范围</td><td>rv32 单 hart；32 个固定优先级；首批 FIXED/RR/COOP 同构策略</td><td>不承诺 SMP、运行时加载外部代码；EDF/动态优先级/公平调度另立 ADR</td></tr>
 </tbody></table></div>
 <h3>1.2 责任边界</h3>
@@ -317,7 +317,7 @@ irq_flags     /* arch 中断锁保存值 */</code></pre>
 <tr><td>318</td><td>need_resched</td><td>1 B</td><td>sched 请求合并位</td></tr>
 <tr><td>319</td><td>sched_lock_nest</td><td>1 B</td><td>sched 锁嵌套深度</td></tr>
 </tbody></table></div>
-<p>typical 的任务侧静态基线仍为 640 B：控制块 320 B + arch context 256 B + 量产 min_sp 64 B。BRINGUP 由 mem 持水位，task 不再分配 64 B 数组。启用运行时策略时 sched 另有自己的 16 B 控制块，全内核由 3710/6652 B 变为 3726 / 6668 B；单策略构建没有这份第二账本。</p>
+<p>typical 的任务侧静态基线仍为 640 B：控制块 320 B + arch context 256 B + 量产 min_sp 64 B；arch 当前身份 g_rt 另计 8 B。BRINGUP 由 mem 持水位，task 不再分配 64 B 数组。启用运行时策略时 sched 另有自己的 16 B 控制块，对象与静态控制块合计由单策略 3718/6660 B 变为 3734/6676 B；单策略构建没有这份第二账本。arch 调度/中断/异常栈 1K+2K+1K 另计，不混入本表。</p>
 <h3>4.2 运行时策略控制块布局</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:18%">偏移</th><th style="width:28%">字段</th><th style="width:14%">尺寸</th><th>提交规则</th></tr></thead><tbody>
 <tr><td>0..3</td><td>active</td><td>4 B</td><td>指向 const 描述符；只在关中断事务成功后替换</td></tr>
@@ -330,10 +330,10 @@ irq_flags     /* arch 中断锁保存值 */</code></pre>
 <p>“原子切换”是单 hart 在关中断区内对后续调度决策一致可见，不是一个 16 B 原子写指令。活动指针、状态、代际和 pending 必须在同一临界区提交；快照读取也使用关中断区，不能先读指针再无保护地读取另一代状态。</p>
 <h3>4.3 RV32 上下文帧</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:20%">区域</th><th style="width:23%">布局</th><th>sched 约束</th></tr></thead><tbody>
-<tr><td>寄存器帧</td><td>64 B = 14 字 + 2 字对齐</td><td>s0～s11、ra、gp、tp、pad；由 arch 保存/恢复</td></tr>
-<tr><td>关键偏移</td><td>ra sp+48；gp sp+52；tp sp+56</td><td>仅供接口核对，C 调度器不读写这些地址</td></tr>
-<tr><td>上下文实体</td><td><code>g_task_ctx[OSZ_TASK_MAX]</code></td><td>arch 静态持有，task 绑定，sched 只传指针</td></tr>
-<tr><td>独立栈</td><td>调度栈 + 中断 2K + 异常 1K</td><td>离开 prev 栈后才能回收或覆盖；ISR/异常不得借用任务栈</td></tr>
+<tr><td>寄存器帧</td><td>SWITCH 64 B / TRAP 144 B</td><td>普通保存 callee-saved；ISR 抢占保存完整帧；由 arch 标记和恢复</td></tr>
+<tr><td>关键偏移</td><td>SWITCH ra sp+48；TRAP mepc sp+124</td><td>仅供接口核对，C 调度器不读写这些地址</td></tr>
+<tr><td>上下文实体</td><td><code>g_task_ctx[OSZ_TASK_MAX]</code></td><td>arch 静态持有，sp 低 4 位为帧型；sched 只传指针</td></tr>
+<tr><td>独立栈</td><td>调度 1K + 中断 2K + 异常 1K</td><td>离开 prev/公共 ISR 栈后才能回收或覆盖；ISR/异常不得借用任务栈</td></tr>
 </tbody></table></div>
 <div class="redline"><b>sched 不得直接写 ctx-&gt;sp，也不得访问 mepc/mstatus。</b><code>sp</code> 的 volatile 只防止 C 编译器缓存汇编写入，不授权 C 调度器修改。ISR 完整陷阱帧和 mret 细节由 arch/trap 设计承接。</div>
 <h3>4.4 两种构建的切换内存视图</h3>
@@ -383,8 +383,8 @@ irq_flags     /* arch 中断锁保存值 */</code></pre>
 <h3>5.3 arch 与 mem 钩子</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:34%">钩子</th><th style="width:22%">提供方</th><th>sched 依赖的严格契约</th></tr></thead><tbody>
 <tr><td><code>OSZ_INT_LOCK / UNLOCK</code></td><td>arch</td><td>保存/恢复中断状态；不能用调度锁替代</td></tr>
-<tr><td><code>arch_task_save_and_leave(prev)</code></td><td>arch</td><td>完整保存 prev；prev=NULL 跳过；SP 切到独立调度栈后进入 post-switch</td></tr>
-<tr><td><code>arch_task_restore(next)</code></td><td>arch</td><td>从 next ctx 恢复寄存器并按调用来源返回任务/ISR 出口</td></tr>
+<tr><td><code>sz_arch_task_switch(prev,next)</code></td><td>arch</td><td>noreturn 统一切换；prev=NULL 跳过保存；普通来源存 64 B，最外层 Trap 来源把 144 B 复制回 prev 任务栈；SP 切独立调度栈</td></tr>
+<tr><td><code>sz_sched_post_switch(prev,next)</code></td><td>sched，由 arch 回调</td><td>仅在独立调度栈、MIE=0 时执行 task 清理、mem 镜像和 current/tid 提交；返回 arch 后按 next 帧型恢复</td></tr>
 <tr><td><code>sz_bringup_switch(prev,next)</code></td><td>mem，仅 BRINGUP</td><td>普通 prev 换出、公共区填毒、next 换入/首帧；EXITING prev 传 NULL</td></tr>
 <tr><td><code>sz_swap_discard_active(prev)</code></td><td>mem，仅 BRINGUP</td><td>由 task post-switch 在离开公共区后丢弃将死任务现场</td></tr>
 </tbody></table></div>
@@ -394,7 +394,7 @@ static uint32_t    sz_sched_validate_next_locked(osz_task_t *next);
 static bool        sz_sched_should_preempt_locked(const sz_sched_view_t *view,
                                                   osz_task_t *next);
 static void        sz_sched_switch(prev, next, switch_origin);
-static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
+void               sz_sched_post_switch(prev, next); /* 仅 arch 在独立调度栈回调 */</code></pre>
 <ul>
 <li><code>pick</code>：经活动策略 ops 选择；首批共享实现读取 map，ctz 得最低置位，再取该级队首。map=0 返回 NULL，仅“current 正 RUNNING 且无需离开”允许快速返回，其余空表均为 CORRUPT。</li>
 <li><code>should_preempt</code>：只在 current 为 RUNNING 且 next!=current 时调用活动策略；公共核心不得额外按数值优先级否决策略结果。</li>
@@ -587,7 +587,7 @@ static osz_task_t *sz_sched_pick_locked(const sz_sched_view_t *view)
 <path d="M650,244 L650,292 L392,292" fill="none" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc3a)"/>
 <rect x="565" y="308" width="170" height="62" rx="8" fill="#e8f0f9" stroke="#145c9e"/><text x="650" y="334" text-anchor="middle" font-size="12.5" font-weight="700">commit_current(next)</text><text x="650" y="356" text-anchor="middle" font-size="11">current_hdl + RUNNING</text>
 <path d="M565,338 L392,338" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc3a)"/>
-<rect x="292" y="382" width="176" height="70" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="380" y="409" text-anchor="middle" font-size="12.5" font-weight="700">恢复 next 寄存器</text><text x="380" y="434" text-anchor="middle" font-size="11">恢复中断并返回</text>
+<rect x="292" y="382" width="176" height="70" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="380" y="409" text-anchor="middle" font-size="12.5" font-weight="700">恢复 next 寄存器</text><text x="380" y="434" text-anchor="middle" font-size="11">普通 ret / Trap mret</text>
 <path d="M468,418 L856,418" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc3a)"/>
 <rect x="780" y="382" width="180" height="70" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="870" y="409" text-anchor="middle" font-size="12.5" font-weight="700">next 继续执行</text><text x="870" y="434" text-anchor="middle" font-size="11">错误槽归属已是 next</text>
 <rect x="110" y="490" width="760" height="46" rx="8" fill="#fdeeec" stroke="#c0392b"/><text x="490" y="518" text-anchor="middle" font-size="13" font-weight="700" fill="#8e2a1f">保存 prev → 离开旧栈 → post-switch 清理 → 提交 next → 恢复 next</text>
@@ -638,7 +638,7 @@ static osz_task_t *sz_sched_pick_locked(const sz_sched_view_t *view)
 <li>ISR 内 IPC 通过 task 唤醒，调用 <code>sz_sched_request_locked</code>；tick 先调用 <code>sz_task_delay_tick</code>，再调用 <code>sz_sched_on_tick</code>。ISR 不执行任务入口、不做自删除、不切换策略、不直接后备紧凑化。</li>
 <li>arch 最外层 ISR 退出调用 <code>sz_sched_on_irq_exit</code>。无 pending 快速返回；有 pending 且未锁调度则由活动策略重新选择并判断抢占。</li>
 <li>FIXED/RR 仅在策略判定应抢占时切走 RUNNING；RR 的到期同级轮转与 yield 一样先尾插 current。COOP 即使存在更高优先级 READY 也清本次请求并返回 current，唤醒结果留待显式调度点。</li>
-<li>需要切换时，arch 负责被中断任务的完整陷阱现场与返回方式；sched 只使用统一 prev/next 合同，不读陷阱寄存器。</li>
+<li>需要切换时，arch 把最外层 IRQ 栈上的 144 B 完整 Trap 帧复制到 prev 任务栈并标记 TRAP，再切独立调度栈；next 可为 SWITCH 或 TRAP，恢复分别使用 ret/mret。sched 不读陷阱寄存器，也不恢复原 ISR C 调用链。</li>
 <li>BRINGUP 的换栈只能在已经离开公共任务栈后执行；若 arch 的 ISR 出口不能保证这一点，实现不得上线该构建。</li>
 </ol>
 <h3>7.7 切换不变量</h3>
@@ -660,7 +660,7 @@ static osz_task_t *sz_sched_pick_locked(const sz_sched_view_t *view)
 <tr><td>request_locked</td><td>O(1)</td><td>数次写/读</td><td>只置位，不保存候选，不格式化</td></tr>
 <tr><td>next==current</td><td>O(1)</td><td>队列操作 + 选择</td><td>无 arch/mem 切换成本</td></tr>
 <tr><td>READY 尾插/摘除</td><td>O(1)</td><td>固定指针写</td><td>由 task 原语提供，关中断事务</td></tr>
-<tr><td>量产上下文切换</td><td>O(1)</td><td>64 B 帧固定保存/恢复</td><td>回归目标不超过新旧基线 +5%</td></tr>
+<tr><td>量产上下文切换</td><td>O(1)</td><td>普通 64 B；ISR 抢占另复制 144 B</td><td>两条路径分别审计；普通回归目标不超过既有基线 +5%</td></tr>
 <tr><td>tick 到期 + 策略 tick</td><td>O(1+k)</td><td>k 个到期唤醒 + O(1) 策略钩子</td><td>task 先唤醒；RR 查一次同级队首；不在 ISR 内轮转</td></tr>
 <tr><td>policy_set</td><td>O(P)+O(1)，P≤3</td><td>慢路径静态查找 + 临时 init</td><td>不扫描 READY；提交后才可能进入普通切换成本</td></tr>
 <tr><td>BRINGUP 切换</td><td>O(len_out+RUN+len_in)</td><td>无固定上界</td><td>紧凑化还可 O(后备区)，无实时承诺</td></tr>
@@ -845,7 +845,7 @@ static osz_task_t *sz_sched_pick_locked(const sz_sched_view_t *view)
 </ol>
 <div class="ok"><b>模块边界收口：</b>task 管任务与队列，sched 核心管请求、策略事务与切换，静态策略管选择/抢占/tick，arch 管寄存器，mem 管换栈镜像。五者通过受控接口组成一条切换链，不共享可随意写的“全局调度状态”。</div>
 <hr class="sep">
-<p class="foot">OSZ 调度管理模块详细设计 v1.1.0-draft · 2026-12-01<br>唯一上游：架构 v0.11.0 §5.4～5.6 / ADR-M/N/O；全局契约：母本 v1.4.0；任务与队列：task v1.0.2；换栈：mem v2.4.4；容器：struct v2.0.1。<br>本文不参考现有 sched 源码。指令预算和 56 条用例均为设计/验收要求，未执行前不代表目标板、QEMU、随机策略模型或 WCET 已通过。</p>
+<p class="foot">OSZ 调度管理模块详细设计 v1.2.0-draft · 2026-12-01<br>唯一上游：架构 v0.12.0 §5.4～5.6 / ADR-M/N/O/P；全局契约：母本 v1.5.0；任务与队列：task v1.1.0；上下文/Trap：arch v1.0.0；换栈：mem v2.5.0；容器：struct v2.0.1。<br>本文不参考现有 sched 源码。指令预算和 56 条用例均为设计/验收要求，未执行前不代表目标板、QEMU、随机策略模型或 WCET 已通过。</p>
 </section>
 </div>
 </body>
