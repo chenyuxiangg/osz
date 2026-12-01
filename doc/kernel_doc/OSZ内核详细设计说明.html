@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OSZ 内核详细设计说明 · 对应架构 v0.12.0</title>
+<title>OSZ 内核详细设计说明 · 对应架构 v0.13.0</title>
 <style>
 :root{
   --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
@@ -92,8 +92,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核详细设计说明</h1>
     <p class="sub">从架构决策落到可编码的字段、函数、算法与顺序</p>
     <div class="meta">
-      <span>版本：v1.5.0-draft</span>
-      <span>对应架构：v0.12.0</span>
+      <span>版本：v1.6.0-draft</span>
+      <span>对应架构：v0.13.0</span>
       <span>日期：2026-12-01</span>
       <span>基线：main @ 4c6f70e</span>
       <span>范围：kernel 全部子系统</span>
@@ -130,9 +130,9 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h3>1.1 两份文档的分工</h3>
 <div class="tbl-wrap">
 <table>
-<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.12.0）</th><th>本文（v1.5.0-draft）</th></tr></thead>
+<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.13.0）</th><th>本文（v1.6.0-draft）</th></tr></thead>
 <tbody>
-<tr><td>决策与理由</td><td>ADR A~O，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
+<tr><td>决策与理由</td><td>ADR A~Q，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
 <tr><td>数据结构</td><td>字段清单、语义、为什么必须在这</td><td><b>完整定义</b>：类型、顺序、大小、对齐、所在段</td></tr>
 <tr><td>算法</td><td>性质描述（“线性扫描”“O(1)”）</td><td><b>伪码</b>：前置条件、分支、返回值、复杂度</td></tr>
 <tr><td>时序</td><td>关键约束（“先摘除后释放”）</td><td><b>步骤编号 + 时序图</b>，含中断上下文</td></tr>
@@ -142,7 +142,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.2 本文与模块文档的边界</h3>
-<p>模块目标设计已按职责下沉：<code>mem/内存管理模块详细设计.html</code> 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> 管任务与队列，<code>sched/调度管理模块详细设计.html</code> v1.2.0 管不可替换核心与策略，<code>arch/架构上下文与Trap模块详细设计.html</code> v1.0.0 管双帧型、独立栈与 Trap。它们都必须服从架构 v0.12.0 / ADR-O/P；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
+<p>模块目标设计已按职责下沉：<code>mem/内存管理模块详细设计.html</code> 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> 管任务与队列，<code>sched/调度管理模块详细设计.html</code> v1.3.0 管不可替换核心与策略，<code>arch/架构上下文与Trap模块详细设计.html</code> v1.1.0 管双帧型、独立栈与 Trap，<code>hwi/中断管理模块详细设计.html</code> v1.0.0 管静态路由、板级 claim/EOI 与 tick。它们都必须服从架构 v0.13.0 / ADR-O/P/Q；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
 
 <div class="warn"><b>跨模块规则只在本文定义一次，模块内规则下沉到各模块文档。</b>槽表、句柄、错误码、池编号和切换钩子属于前者；后备块格式、紧凑化与换栈统计属于后者。禁止同一字段或算法在两处各写一套。</div>
 
@@ -366,8 +366,8 @@ osz_hdl_t osz_sem_create(uint16_t cnt, int *err);</code></pre>
 <p class="lead">对象是内核里唯一“有身份”的东西。这一章定四件事：对象长什么样、句柄怎么编、池和槽怎么摆、创建与销毁各走几步。</p>
 
 <h3>4.1 对象本体</h3>
-<p>本章服从架构 v0.12.0 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
-<pre><code>/* kernel/comm/include/object.h —— 架构 v0.12.0 目标定义 */
+<p>本章服从架构 v0.13.0 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
+<pre><code>/* kernel/comm/include/object.h —— 架构 v0.13.0 目标定义 */
 typedef struct osz_obj {
     uint8_t             type;       /* OSZ_OT_* 枚举，见 §4.3 */
     uint8_t             state;      /* 与槽表 gen_st[31:24] 同源，可交叉校验 */
@@ -840,7 +840,7 @@ int sz_stack_alloc(uint8_t pool_id, uint8_t *slot_out)
 <div class="note"><b>量产不扩栈也是安全边界。</b>运行中的栈可能保存指向自身的局部变量地址，改变执行基址无法修复这些指针。BRINGUP_STACK_SWAP 的例外只允许“同一运行基址 ↔ 后备区”复制，不把执行中的栈搬到不同地址，详见下节。</div>
 
 <h3>5.6.1 BRINGUP_STACK_SWAP：标定模式契约</h3>
-<p>架构 v0.12.0 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
+<p>架构 v0.13.0 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">跨模块契约</th><th>硬约束</th></tr></thead><tbody>
 <tr><td>容量配置</td><td><code>OSZ_BRINGUP_RUN_STACK_BYTES</code> 默认 8192；<code>OSZ_BRINGUP_BACKING_BYTES</code> 默认 32768；<code>BRINGUP_TASK_MAX</code> 按板卡显式配置。三者依赖 BRINGUP 模式，量产不可见</td></tr>
@@ -957,7 +957,7 @@ static int sz_slab_class(uint32_t bytes)
 <p>每块内存（含内核对象）都带 <code>alloc_ts</code>，目的只有一个：<b>不记日志也能统计泄漏</b>。代价是 4 B，收益是把“这块活了多久”变成一次减法。</p>
 
 <pre><code>/* 唯一的时间源。32 位毫秒，49.7 天回绕一次。 */
-uint32_t osz_tick_ms(void);        /* = tick_cnt × OSZ_TICK_PERIOD_MS */
+uint32_t osz_tick_ms(void);        /* hwi 每 tick 直接累加 OSZ_TICK_PERIOD_MS */
 
 /* 年龄：必须用无符号减法，绝不能写 now &gt; ts */
 static inline uint32_t sz_age_ms(uint32_t ts)
@@ -1058,15 +1058,16 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 <tr><td>任务控制块</td><td>32×8 + 其他固定字段</td><td>320</td><td>320</td><td>task 所有；32 级 FIFO、delay、tid_map 与当前项</td></tr>
 <tr><td>任务 context 实体</td><td>16 × 16 B</td><td>256</td><td>256</td><td>arch 静态数组，含 idle；两种构建都需要</td></tr>
 <tr><td>arch 当前身份</td><td>tid + hwi + nest</td><td>8</td><td>8</td><td><code>osz_rt_context_t</code>；本版补记既有字段</td></tr>
+<tr><td>hwi 固定状态</td><td>threshold 栈/depth + tick_ms；debug 加统计</td><td>16</td><td>32</td><td>hwi 所有；路由表与 board ops 位于 flash，设备缓冲另计</td></tr>
 <tr><td><code>min_sp</code> 记录</td><td>16 × 4 B</td><td>64</td><td>64</td><td>仅量产由任务模块所有；BRINGUP 由 mem 换栈记录承载</td></tr>
 <tr><td>墓志铭（死因留痕）</td><td>5 × 16 B</td><td>80</td><td>80</td><td>DFX 模块所有，release 可裁到 0</td></tr>
-<tr><td><b>合计</b></td><td>—</td><td><b>3718（~3.7 KB）</b></td><td><b>6660（~6.6 KB）</b></td><td>内存模块 2990 / 5932 + 任务控制块/context/水位 640 + arch rt 8 + DFX 80；不含任务执行栈和 arch 独立栈</td></tr>
+<tr><td><b>合计</b></td><td>—</td><td><b>3734（~3.7 KB）</b></td><td><b>6692（~6.7 KB）</b></td><td>内存模块 2990 / 5932 + 任务控制块/context/水位 640 + arch rt 8 + hwi 16 / 32 + DFX 80；不含任务执行栈和 arch 独立栈</td></tr>
 </tbody>
 </table>
 </div>
 
 <div class="warn">
-<b>表内 2990 / 5932 B 属内存模块，另 728 B 属 task、arch 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、arch rt 8 B、量产任务水位 64 B、DFX 墓志铭 80 B；合计 3718 / 6660 B，与架构 v0.12.0 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。arch 调度/中断/异常栈另计 1K+2K+1K=4 KiB，BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，均不混入本表对象口径。
+<b>表内 2990 / 5932 B 属内存模块，另 744 B 属 task、arch、hwi 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、arch rt 8 B、量产任务水位 64 B、hwi 16 B、DFX 墓志铭 80 B；debug 的 hwi 为 32 B，因此合计 3734 / 6692 B，与架构 v0.13.0 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。arch 调度/中断/异常栈另计 1K+2K+1K=4 KiB，BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，均不混入本表对象口径。
 </div>
 <!-- ================= 06 ================= -->
 <section id="d6">
@@ -1223,11 +1224,12 @@ uint32_t osz_task_delete(osz_hdl_t h)
 <tr><td>5</td><td><code>OSZ_SS_TASK</code></td><td>12</td><td><code>OSZ_SS_DFX</code></td></tr>
 <tr><td>6</td><td><code>OSZ_SS_SCHED</code></td><td>13</td><td><code>OSZ_SS_SHELL</code></td></tr>
 <tr><td>7</td><td><code>OSZ_SS_TRAP</code></td><td>14</td><td><code>OSZ_SS_DRV</code></td></tr>
+<tr><td>15</td><td><code>OSZ_SS_STRUCT</code></td><td>16</td><td><code>OSZ_SS_HWI</code></td></tr>
 </tbody>
 </table>
 </div>
 
-<p>子系统号一旦发布就不能改，理由和池号一样：它会进日志、进现场报告、进客户的问题单。1～15 已全部显式分配，其中 15 为 STRUCT；新增子系统从 16 起使用，16～255 保留，禁止复用旧编号。</p>
+<p>子系统号一旦发布就不能改，理由和池号一样：它会进日志、进现场报告、进客户的问题单。1～16 已全部显式分配，其中 15 为 STRUCT、16 为 HWI；新增子系统从 17 起使用，17～255 保留，禁止复用旧编号。</p>
 
 <h3>7.2 双通道：返回值给调用者，存档给事后</h3>
 <div class="tbl-wrap">
@@ -1397,7 +1399,7 @@ static osz_task_t *sz_ready_pick_highest(void)
 <tr><td>tick 顺序</td><td>task 先完成到期唤醒；sched 再调活动策略 O(1) tick 钩子；RR 只置请求，最外层 ISR 退出才评估</td><td>tick 内尾插 current、执行任务入口、策略 set 或 BRINGUP 紧凑化</td></tr>
 <tr><td>量产裁剪</td><td>只编译一个固定策略时，注册表、间接调用、策略代际与运行时 set 全部消失，策略 RAM 为 0 B</td><td>无消费者仍保留注册/切换桩；以框架为由放宽 O(1) 回调约束</td></tr>
 </tbody></table></div>
-<p>具体结构尺寸、ops 签名、三种策略语义、回滚与验收由 <code>sched/调度管理模块详细设计.html</code> v1.2.0 展开；本节只固定跨模块边界。运行时策略与 BRINGUP_STACK_SWAP 正交：前者改变决策，后者只在公共切换骨架已离开旧任务栈后改变镜像位置，二者不得互相调用。arch v1.0.0 的双帧型与 ISR 现场转移对三种策略完全一致。</p>
+<p>具体结构尺寸、ops 签名、三种策略语义、回滚与验收由 <code>sched/调度管理模块详细设计.html</code> v1.3.0 展开；本节只固定跨模块边界。运行时策略与 BRINGUP_STACK_SWAP 正交：前者改变决策，后者只在公共切换骨架已离开旧任务栈后改变镜像位置，二者不得互相调用。arch v1.1.0 的双帧型与 ISR 现场转移对三种策略完全一致。</p>
 
 
 <h3>8.4 当前身份：从混装位域改成两个独立字段</h3>
@@ -1425,11 +1427,14 @@ static osz_task_t *sz_ready_pick_highest(void)
 
 <pre><code>osz_id_t sz_cur_id(void)
 {
-    osz_rt_context_t *c = sz_cur_ctx();
-    if (c-&gt;nest)     return OSZ_ID(OSZ_DOM_ISR, c-&gt;hwi);
-    if (!c-&gt;tid)     return OSZ_ID(OSZ_DOM_SYSTEM, 0);
-    return OSZ_ID(OSZ_DOM_TASK, c-&gt;tid);
+    const osz_rt_context_t *c = sz_cur_ctx();
+    if (c-&gt;nest)
+        return c-&gt;hwi ? OSZ_ID(OSZ_DOM_ISR, c-&gt;hwi) : OSZ_ID_NONE;
+    if (sz_current_task() == NULL)       /* 仅启动期；不是 tid==0 */
+        return OSZ_ID(OSZ_DOM_SYSTEM, 0);
+    return OSZ_ID(OSZ_DOM_TASK, c-&gt;tid); /* tid=0 是合法 idle */
 }</code></pre>
+<p>nest&gt;0 但 hwi=0 只存在于 claim 前或 spurious 的暂态，不允许在该窗口分配对象；若诊断必须取 caller，则使用 OSZ_ID_NONE，不能伪造 ISR 0。任务期是否启动完成由 current 指针判断，不能再把 idle 的 tid=0 当作 SYSTEM。</p>
 
 <div class="note">
 <b>这个函数是</b> <code>caller</code> <b>字段的唯一来源。</b>槽表里所有 <code>caller</code> 都由它写入，绝不允许各模块自己拼。拼错的后果不是崩溃，而是“泄漏报表指向一个不存在的任务”，比崩溃更难查。
@@ -1465,7 +1470,7 @@ static osz_task_t *sz_ready_pick_highest(void)
   +128  mstatus   +132  mcause       +136  mtval     +140  saved_hwi
        31 个 GPR + 4 个 CSR + 进入本层前的 hwi = 36 字 = 144 B</code></pre>
 
-<pre><code>/* 结构伪码；完整偏移/汇编阶段由 arch v1.0.0 定义 */
+<pre><code>/* 结构伪码；完整偏移/汇编阶段由 arch v1.1.0 定义 */
 outer_entry:                       /* 任务运行或最外层 Trap */
     csrrw sp, mscratch, sp         /* sp=IRQ 栈顶；mscratch=原任务 sp */
     addi  sp, sp, -144
@@ -1542,6 +1547,15 @@ outer_irq_exit:
 <div class="redline">
 <b>死机路径禁止调用 <code>osz_*</code> 接口。</b>它们可能加锁、可能写槽表、可能唤醒任务——在已经 fault 的上下文里做这些，等于用可能已损坏的状态去改更多状态。死机路径只能写自己的静态结构。
 </div>
+
+<h3>9.4 hwi：静态路由、板级完成与有界 tick</h3>
+<p>arch 只负责完整帧、嵌套身份和退出调度；<code>hwi/中断管理模块详细设计.html</code> v1.0.0 负责把 mcause 映射为统一中断源并闭合设备处理。外部 PLIC 源为 1..OSZ_HWI_PLIC_MAX，MTIMER=0xFFFF、MSOFT=0xFFFE，0 仅表示 spurious。设备 handler 使用 const 直索引路由，运行时不注销，不接收 Trap frame。</p>
+<div class="tbl-wrap"><table><thead><tr><th style="width:22%">阶段</th><th style="width:38%">hwi/board 责任</th><th>不可越界</th></tr></thead><tbody>
+<tr><td>claim</td><td>分类 mcause；外部 claim 同时保存并提高 threshold，只允许更高优先级嵌套</td><td>未知 mcause/越界 claim 必须 fatal，不能伪装 spurious 后反复 mret</td></tr>
+<tr><td>handler</td><td>静态 handler(hwi,arg) 清设备源；tick 先累加毫秒，再 task delay_tick，再 sched on_tick</td><td>不直接 schedule、不修改 frame/nest/hwi；NO_NEST/tick 经 arch 接口清 MIE 后本层不重开</td></tr>
+<tr><td>EOI</td><td>MIE=0 下 complete + 恢复 threshold；timer 按上一 compare 累加一个周期</td><td>不得先于设备清源；不得用 while 追赶或 now+period 跳过逻辑周期</td></tr>
+</tbody></table></div>
+<p>空路由或 handler 失败时先 mask 再 complete，防止电平中断风暴；恢复由任务/初始化代码修复设备后显式 unmask。hwi 固定 RAM 为 release 16 B / debug 32 B，typical 33 项路由表 528 B 位于 flash；完整接口、裁剪与验收见模块文档。</p>
 </section>
 <!-- ================= 10 ================= -->
 <section id="d10">
@@ -1624,7 +1638,7 @@ static uint8_t      g_log_seq;</code></pre>
 </div>
 
 <div class="warn">
-<b>别在 <code>OSZ_INT_LOCK</code> 里做时间换算。</b><code>osz_tick_ms()</code> 已放进临界区，它自身只读一个 <code>volatile</code> 变量、做一次乘加。如果再套一层循环或调用别的函数，关中断时间会从 ~20 周期涨到几百，直接影响中断延迟。
+<b>别在 <code>OSZ_INT_LOCK</code> 里做时间换算。</b><code>osz_tick_ms()</code> 已放进临界区，它自身只读一个 <code>volatile uint32_t</code>，不再做 tick 计数乘周期。如果再套一层循环或调用别的函数，关中断时间会从 ~20 周期涨到几百，直接影响中断延迟。
 </div>
 
 <h3>10.4 回读：按 <code>seq</code> 判丢，按 <code>ts</code> 排序</h3>
@@ -1948,7 +1962,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内核详细设计说明 · v1.5.0-draft · 对应架构 v0.12.0 · 2026-12-01<br>新增 ADR-P 跨模块索引：arch 统一 64 B SWITCH / 144 B TRAP，ISR 抢占现场先回 prev 任务栈；outer/nested/double-fault 分工、独立调度栈 1K 与 BRINGUP 首帧失败语义由 arch v1.0.0 展开；修正 context 静态归属、Trap 36 字与墓志铭 80 B 口径</p>
+<p class="foot">OSZ 内核详细设计说明 · v1.6.0-draft · 对应架构 v0.13.0 · 2026-12-01<br>新增 ADR-Q 跨模块索引：hwi v1.0.0 统一静态路由、board claim/EOI/threshold 与有界 tick；arch v1.1.0 提供 tick/NO_NEST 的仅清 MIE 内部能力；毫秒时间改为直接累加周期；修正 idle tid=0 的 caller 判定与 hwi RAM 总账</p>
 </section>
 
 </div>

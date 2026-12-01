@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSZ hwi 中断管理模块 · 详细设计</title>
+<style>
+:root{
+  --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
+  --line:#e2e6ec; --accent:#145c9e; --accent-soft:#e8f0f9;
+  --red:#c0392b; --red-soft:#fdeeec; --green:#1d7a54; --green-soft:#e9f5ef;
+  --amber:#a05a00; --amber-soft:#fdf3e4;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px 72px}
+header.hero{background:linear-gradient(135deg,#123c63 0%,#145c9e 55%,#1c7a9c 100%);
+  color:#fff;padding:44px 0 38px;margin-bottom:26px}
+header.hero .wrap{padding-bottom:0}
+.hero h1{font-size:1.9rem;margin:0 0 10px;letter-spacing:.5px;font-weight:650}
+.hero .sub{font-size:1.02rem;opacity:.9;margin:0 0 18px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:.82rem;opacity:.92}
+.meta span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);
+  padding:3px 10px;border-radius:999px}
+.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:26px}
+.toc h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);letter-spacing:.08em;font-weight:600}
+.toc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 18px}
+.toc a{color:var(--accent);text-decoration:none;font-size:.9rem;padding:2px 0;display:block}
+.toc a:hover{text-decoration:underline}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;
+  padding:26px 28px;margin-bottom:22px}
+section h2{font-size:1.18rem;margin:0 0 6px;padding-left:12px;border-left:4px solid var(--accent);line-height:1.5}
+section h2 .no{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:6px}
+section h3{font-size:1.02rem;margin:24px 0 8px;color:#243044}
+section h4{font-size:.95rem;margin:18px 0 6px;color:#2d3a4d}
+section p{margin:10px 0}
+.lead{color:var(--muted);font-size:.94rem;margin:-2px 0 14px;padding-left:12px}
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:#eef2f7;font-weight:600;color:#26313f;white-space:nowrap}
+td code{font-size:.85em}
+code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f3f6;
+  border:1px solid #e4e8ee;border-radius:5px;padding:1px 5px;font-size:.86em;color:#24313f}
+pre{background:#f6f8fa;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:14px 0}
+pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.68}
+.note{background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline{background:var(--red-soft);border-left:4px solid var(--red);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline b{color:var(--red)}
+.ok{background:var(--green-soft);border-left:4px solid var(--green);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.warn{background:var(--amber-soft);border-left:4px solid var(--amber);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.badge{display:inline-block;font-size:.74rem;padding:2px 8px;border-radius:999px;border:1px solid;margin-left:8px;vertical-align:middle;font-weight:600}
+.b-done{color:var(--green);border-color:#b9dfcb;background:#effaf3}
+.b-open{color:var(--amber);border-color:#e8d3ac;background:#fdf8ee}
+.b-risk{color:var(--red);border-color:#f1c6c1;background:#fdf1ef}
+.svgbox{border:1px solid var(--line);border-radius:12px;background:#fbfcfd;padding:12px;margin:18px 0}
+.svgbox figcaption{font-size:.82rem;color:var(--muted);text-align:center;margin-top:6px}
+svg{display:block;width:100%;height:auto}
+ul,ol{margin:10px 0 10px 20px}
+li{margin:5px 0}
+.sig{background:#f6f8fa;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6;white-space:pre-wrap;overflow-x:auto}
+.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:10px}
+hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
+@media (max-width:820px){.toc .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{
+  body{background:#fff}
+  .note,.redline,.ok,.warn,.svgbox,.toc{break-inside:avoid}
+  pre{break-inside:auto;orphans:3;widows:3}
+  tr,td,th{break-inside:avoid}
+  h2,h3,h4{break-after:avoid}
+  section{break-inside:auto;border:none;padding:0 0 10px;margin-bottom:12px}
+  header.hero{padding:20px 0 16px;margin-bottom:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  a{color:inherit;text-decoration:none}
+  table{font-size:.8rem}
+  pre code{font-size:.78rem}
+}
+@media (max-width:640px){
+  body{font-size:15px}.wrap{padding:0 14px 48px}
+  header.hero{padding:30px 0 26px}.hero h1{font-size:1.45rem}
+  section{padding:20px 16px;border-radius:12px}section h2{font-size:1.06rem}
+  table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}
+  pre{padding:11px 12px}
+}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<h1>OSZ hwi 中断管理模块 · 详细设计</h1>
+<p class="sub">静态路由、CLINT/PLIC 适配、嵌套优先级、设备 ISR 边界与毫秒 tick</p>
+<div class="meta">
+<span>版本：v1.0.0-draft</span><span>模块：kernel/drivers/hwi + board</span><span>对应架构：v0.13.0</span><span>全局约定：v1.6.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-01</span>
+</div></div></header>
+<div class="wrap">
+<div class="toc"><h3>目录</h3><div class="grid">
+<a href="#a1">01 设计概述</a><a href="#a2">02 数据结构</a><a href="#a3">03 依赖设计</a><a href="#a4">04 内存布局</a><a href="#a5">05 内部接口设计</a><a href="#a6">06 对外接口设计</a><a href="#a7">07 算法与流程设计</a><a href="#a8">08 实时性设计</a><a href="#a9">09 小型化设计</a><a href="#a10">10 错误处理与安全性设计</a><a href="#a11">11 可测试性设计</a>
+</div></div>
+
+<section id="a1">
+<h2><span class="no">01</span>设计概述</h2>
+<p class="lead">hwi 把 CPU 已捕获的 Trap 变成一次可归属、可完成、可恢复的设备事件或 tick 事件；它不理解寄存器恢复，也不拥有任务选择。</p>
+<h3>1.1 目标与范围</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">本模块负责</th><th style="width:40%">设计结论</th><th>明确不负责</th></tr></thead><tbody>
+<tr><td>中断身份</td><td>把 mcause 与 PLIC claim 映射为唯一 uint16_t hwi；0 表示无已 claim 外部事件</td><td>修改 mepc/mstatus/mtvec/mscratch，决定 mret 或切换</td></tr>
+<tr><td>静态路由</td><td>flash 直索引表把外部 hwi 映射到 handler/arg；启动校验，运行时不注销</td><td>动态加载驱动、堆分配描述符、运行中替换回调</td></tr>
+<tr><td>板级适配</td><td>board ops 独占 CLINT/PLIC 地址、claim/complete、mask、priority/threshold</td><td>在通用 hwi 中写死寄存器地址或板卡设备表</td></tr>
+<tr><td>设备事件</td><td>O(1) 路由、错误归槽、失败源屏蔽、EOI 严格收尾</td><td>设备 FIFO 业务协议、格式化日志、动态内存与阻塞等待</td></tr>
+<tr><td>tick</td><td>唯一毫秒时间源、task 到期扫描入口、sched tick 入口、定时器重装载</td><td>延时链表字段、到期任务选择、RR 量子与策略状态</td></tr>
+<tr><td>嵌套协作</td><td>外部源只允许更高优先级嵌套；NO_NEST/tick 在本层保持 MIE=0</td><td>嵌套深度、IRQ 栈帧、saved_hwi 的保存与恢复</td></tr>
+</tbody></table></div>
+<h3>1.2 七项架构决定</h3>
+<ol>
+<li><b>路由表是 const 直索引数组，不是运行时注册表。</b>hwi 即数组下标，热路径一次索引取得 handler/arg；没有线性查找、引用计数和注销竞态。</li>
+<li><b>内部中断与外部中断使用不重叠的保留 ID。</b>机器定时器为 0xFFFF、机器软件中断为 0xFFFE；PLIC 外部源使用 1..OSZ_HWI_PLIC_MAX，典型上限 32、架构上限 1023。</li>
+<li><b>claim、handler、EOI 是同一 hwi 的固定三段。</b>只有 arch 串行调用它们；hwi 不写 g_rt.hwi/nest，device handler 不接触 Trap frame。</li>
+<li><b>PLIC 优先级阈值由 board 在 claim/complete 中成对保存恢复。</b>同级和低级不能嵌套，只有严格更高优先级能抢占当前外部 ISR。</li>
+<li><b>tick 不做 while 追赶。</b>每次中断只推进一个逻辑周期；重装载按上次 compare 累加，积压由后续立即中断逐拍补齐，不跳拍、不在一次 ISR 内无界扫描。</li>
+<li><b>tick 与 NO_NEST 设备处理期间本层不再重开 MIE。</b>时间提交、延时队列扫描和策略 tick 不会嵌入另一个 ISR；handler 返回后仍由 arch 统一清 MIE 并 EOI。</li>
+<li><b>设备源未路由或处理失败时先屏蔽再返回。</b>避免电平源形成中断风暴；恢复必须由任务/初始化代码修复设备后显式 unmask，不能由 hwi 自动重试。</li>
+</ol>
+<div class="redline"><b>不可破坏的收尾顺序：</b>claim 建立源身份 → handler 清设备源或处理 tick → handler 返回 → 本层 MIE=0 → EOI/complete → 恢复 threshold → arch 才评估调度或 mret。禁止先 EOI 再清设备源，也禁止设备 handler 自己恢复中断。</div>
+<h3>1.3 设计状态</h3>
+<p>ID、结构、接口、RAM 与顺序均为待实现契约。1000 Hz、32 个外部源、2 级嵌套和 ISR 指令预算是设计初值，不是实测最优值。<b>本文不声称 RV32 汇编、QEMU、目标板、PLIC/CLINT 寄存器测试、嵌套压力、WCET 或长时间 tick 测试已执行。</b></p>
+</section>
+
+<section id="a2">
+<h2><span class="no">02</span>数据结构</h2>
+<p class="lead">路由与 board ops 位于 flash；RAM 只保存当前时间、外部嵌套阈值栈和可选统计，不按中断数膨胀。</p>
+<h3>2.1 hwi 命名空间</h3>
+<pre><code>typedef uint16_t sz_hwi_t;
+#define OSZ_HWI_NONE       0x0000u  /* spurious / 无已 claim 事件 */
+#define OSZ_HWI_MSOFT      0xFFFEu  /* 单 hart 默认不启用；保留身份 */
+#define OSZ_HWI_MTIMER     0xFFFFu  /* hwi 内置 tick 源 */
+#define OSZ_HWI_PLIC_MAX   32u      /* typical；可配置 1..1023 */
+
+/* 合法外部源：1..OSZ_HWI_PLIC_MAX；其余值为非法或保留 */</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">ID 区间</th><th style="width:26%">来源</th><th style="width:24%">路由</th><th>EOI</th></tr></thead><tbody>
+<tr><td>0</td><td>PLIC 无 pending/已被竞争清除</td><td>不调用 handler</td><td>无操作，允许快速 mret</td></tr>
+<tr><td>1..MAX</td><td>PLIC claim</td><td><code>g_hwi_routes[hwi]</code></td><td>complete(hwi) + threshold pop</td></tr>
+<tr><td>0xFFFE</td><td>mcause=machine software</td><td>本期无可配置业务路由</td><td>board 清 MSIP；未实现服务须报错</td></tr>
+<tr><td>0xFFFF</td><td>mcause=machine timer</td><td>hwi 内置 tick pipeline</td><td>board ack 并按上一 compare 累加周期</td></tr>
+</tbody></table></div>
+<h3>2.2 静态路由项：16 B/项，flash</h3>
+<pre><code>typedef uint32_t (*sz_hwi_handler_t)(uint16_t hwi, void *arg);
+
+#define SZ_HWI_F_NO_NEST    (1u &lt;&lt; 0)
+
+typedef struct {
+    sz_hwi_handler_t handler; /* 4 B；NULL = 空路由 */
+    void            *arg;     /* 4 B；指向静态设备实例，不拥有生命周期 */
+    uint32_t         priority;/* 4 B；PLIC 优先级，0 仅用于空项 */
+    uint32_t         flags;   /* 4 B；NO_NEST 等 */
+} sz_hwi_route_t;             /* 16 B，const */
+
+static const sz_hwi_route_t g_hwi_routes[OSZ_HWI_PLIC_MAX + 1] = {
+    [10] = { uart0_isr, &amp;g_uart0, 3, 0 },
+    [11] = { gpio_isr,  &amp;g_gpio0, 2, SZ_HWI_F_NO_NEST },
+};</code></pre>
+<p>典型 33 项占 <b>528 B flash</b>，不是 RAM。表项 hwi 由下标隐式表达，不重复存 ID。空项全零；设备实例、rx/tx 环形缓冲等仍由具体驱动另计。</p>
+<div class="note"><b>为什么拒绝运行时 unregister：</b>若任务在某 ISR 已取到 handler 后释放其 arg，仅屏蔽新中断无法阻止在途回调。静态路由让 handler 与 arg 的生命周期等于整个内核镜像，从构造上消除该窗口；板卡变化通过编译配置生成另一张 const 表。</div>
+<h3>2.3 board ops：const，按配置裁剪</h3>
+<pre><code>typedef struct {
+    uint16_t (*claim_external)(void);          /* claim + threshold push/raise */
+    uint32_t (*complete_external)(uint16_t hwi);/* complete + threshold pop/restore */
+    uint32_t (*mask_external)(uint16_t hwi);
+    uint32_t (*unmask_external)(uint16_t hwi);
+    uint32_t (*set_priority)(uint16_t hwi, uint32_t priority);
+    uint32_t (*timer_start)(void);             /* 首次 compare = now + period */
+    bool     (*timer_overdue)(void);           /* debug：是否已落后至少一拍 */
+    uint32_t (*timer_ack_advance)(void);       /* compare += period，不清零时间 */
+    uint32_t (*msoft_clear)(void);
+} sz_board_hwi_ops_t;                          /* const，flash */</code></pre>
+<p><code>claim_external</code> 返回 0 时不得修改 threshold 栈；返回非零时必须已完成旧 threshold 入栈和当前源 priority 提阈。<code>complete_external</code> 失败表示 hwi 与 threshold 栈可能失去对应关系，按不可恢复板级错误处理。board ops 通过链接期常量指针引用，示例中的 <code>g_board</code> 为指向 const ops 的 <code>const</code> 指针并位于 .rodata，不另占 .bss。</p>
+<h3>2.4 hwi 私有运行态：release 16 B / debug 32 B</h3>
+<pre><code>/* board 外部源 threshold 栈；arch 保证深度不超过 OSZ_NEST_MAX=2 */
+static uint32_t g_saved_threshold[2]; /* 8 B */
+static uint32_t g_threshold_depth;    /* 4 B；仅 claim/complete、MIE=0 时写 */
+
+static volatile uint32_t g_tick_ms;   /* 4 B；唯一写者=tick ISR */
+
+#ifdef OSZ_DEBUG
+typedef struct {
+    uint32_t spurious;      /* claim=0 */
+    uint32_t unhandled;     /* 空路由 / MSOFT 无服务 */
+    uint32_t handler_error; /* handler/mask 返回错误 */
+    uint32_t tick_overrun;  /* 至少落后一拍的事件次数，饱和计数 */
+} sz_hwi_stats_t;                    /* 16 B */
+static sz_hwi_stats_t g_hwi_stats;
+#endif</code></pre>
+<p>g_tick_ms 的 32 位读写在 RV32 上原子，读取不加锁。threshold 栈只由 board ops 写，但计入 hwi/board 固定 RAM；它不在任务栈、arch IRQ 栈或 mem 四区中。</p>
+</section>
+
+<section id="a3">
+<h2><span class="no">03</span>依赖设计</h2>
+<p class="lead">调用方向固定为 arch → hwi → board/device，以及 hwi → task/sched 的两个 tick 入口；禁止 device 反向进入 arch 或调度核心。</p>
+<h3>3.1 依赖矩阵</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:18%">对象</th><th style="width:34%">使用 / 提供</th><th style="width:18%">方向</th><th>硬边界</th></tr></thead><tbody>
+<tr><td>arch</td><td>hwi 提供 claim/handle/eoi；arch 提供 MIE 锁与运行身份</td><td>arch → hwi</td><td>hwi 不写 SP、CSR frame、nest、hwi；arch 不读 PLIC/CLINT 地址</td></tr>
+<tr><td>board</td><td>外部 claim/complete、mask/priority、timer/msoft 寄存器</td><td>hwi → board</td><td>板级不知道 task/sched；complete 不触发调度</td></tr>
+<tr><td>device</td><td>静态 handler/arg；可调用 ISR 安全 IPC 唤醒</td><td>hwi → device → IPC</td><td>不传 Trap frame；不 malloc、不格式化、不直接 schedule</td></tr>
+<tr><td>task</td><td>每 tick 调 <code>sz_task_delay_tick()</code></td><td>hwi → task</td><td>task 独占 delay 链表、DEAD 清理与 wake 请求</td></tr>
+<tr><td>sched</td><td>每 tick 调 <code>sz_sched_on_tick()</code></td><td>hwi → sched</td><td>sched 独占量子、ready_map 和 pending_switch</td></tr>
+<tr><td>mem / log</td><td>提供 <code>osz_tick_ms()</code>；错误写 ISR 现场槽</td><td>消费者 → hwi</td><td>读取时间不加锁；hwi 热路径不调用 mem/log</td></tr>
+</tbody></table></div>
+<figure class="svgbox"><svg viewBox="0 0 1000 360" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ar1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#48739c"/></marker></defs>
+<rect x="30" y="35" width="180" height="76" rx="10" fill="#e8f0f9" stroke="#48739c"/><text x="120" y="65" text-anchor="middle" font-size="18" font-weight="600" fill="#243044">arch / Trap</text><text x="120" y="91" text-anchor="middle" font-size="13" fill="#4c5969">CSR · 144 B frame · nest/hwi</text>
+<rect x="285" y="35" width="180" height="76" rx="10" fill="#e8f0f9" stroke="#48739c"/><text x="375" y="65" text-anchor="middle" font-size="18" font-weight="600" fill="#243044">hwi core</text><text x="375" y="91" text-anchor="middle" font-size="13" fill="#4c5969">claim · route · tick · EOI</text>
+<rect x="550" y="20" width="190" height="62" rx="10" fill="#fdf3e4" stroke="#b7802f"/><text x="645" y="48" text-anchor="middle" font-size="17" font-weight="600" fill="#6f4a15">board ops</text><text x="645" y="69" text-anchor="middle" font-size="12" fill="#6f5b39">CLINT / PLIC / threshold</text>
+<rect x="550" y="112" width="190" height="62" rx="10" fill="#e9f5ef" stroke="#4c9271"/><text x="645" y="140" text-anchor="middle" font-size="17" font-weight="600" fill="#285c44">static route + device</text><text x="645" y="161" text-anchor="middle" font-size="12" fill="#486556">handler(hwi,arg) · 无 frame</text>
+<rect x="805" y="20" width="165" height="62" rx="10" fill="#f6f8fa" stroke="#8793a3"/><text x="887" y="48" text-anchor="middle" font-size="16" font-weight="600" fill="#3e4a59">task</text><text x="887" y="69" text-anchor="middle" font-size="12" fill="#5c6675">delay_tick 唯一入口</text>
+<rect x="805" y="112" width="165" height="62" rx="10" fill="#f6f8fa" stroke="#8793a3"/><text x="887" y="140" text-anchor="middle" font-size="16" font-weight="600" fill="#3e4a59">sched</text><text x="887" y="161" text-anchor="middle" font-size="12" fill="#5c6675">on_tick · 不直接切换</text>
+<path d="M210,73 H285" stroke="#48739c" stroke-width="2" marker-end="url(#ar1)"/><path d="M465,62 H550" stroke="#48739c" stroke-width="2" marker-end="url(#ar1)"/><path d="M465,92 L550,137" stroke="#48739c" stroke-width="2" marker-end="url(#ar1)"/><path d="M740,50 H805" stroke="#48739c" stroke-width="2" marker-end="url(#ar1)"/><path d="M740,143 H805" stroke="#48739c" stroke-width="2" marker-end="url(#ar1)"/>
+<rect x="80" y="235" width="840" height="82" rx="12" fill="#fdeeec" stroke="#c0392b"/><text x="500" y="267" text-anchor="middle" font-size="17" font-weight="600" fill="#9d3025">禁止反向捷径</text><text x="500" y="294" text-anchor="middle" font-size="14" fill="#77433d">device ✕ CSR/SP/ready_map/current/schedule　　board ✕ task object　　hwi ✕ delay 字段/RR 量子</text>
+</svg><figcaption>图 3-1　hwi 只编排事件，不吞并 arch、task、sched 或设备职责</figcaption></figure>
+<h3>3.2 初始化顺序</h3>
+<ol>
+<li>.bss 清零后，arch 保持 MIE=0；board 屏蔽全部外部源并清 threshold depth，hwi 校验 ops 和 const 路由表。</li>
+<li>hwi 遍历一次路由表：空项保持屏蔽，非空项校验 priority 并写 PLIC priority；此循环只在初始化，O(MAX)。</li>
+<li>mem/task/sched 完成初始化；各设备驱动先清 pending、初始化静态缓冲，再调用 <code>sz_hwi_unmask(hwi)</code>。</li>
+<li>若启用 tick，hwi 清 g_tick_ms 并调用 timer_start；MIE 仍保持 0，首帧 trampoline 才允许第一次 tick 进入。</li>
+<li>运行时不再有路由增删。新增/移除设备只发生在下一次编译与完整启动初始化。</li>
+</ol>
+</section>
+
+<section id="a4">
+<h2><span class="no">04</span>内存布局</h2>
+<p class="lead">按中断数增长的是 flash 路由表；固定 RAM 与 typical 32 源或最大 1023 源无关。设备缓冲和 board 其他实例状态另列，不藏入“hwi 16 B”。</p>
+<h3>4.1 本模块账目</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:28%">对象</th><th style="width:20%">release</th><th style="width:20%">debug</th><th>段与备注</th></tr></thead><tbody>
+<tr><td>threshold 栈 + depth</td><td>12 B</td><td>12 B</td><td>.bss；2×4 + 4，外部嵌套固定容量</td></tr>
+<tr><td>g_tick_ms</td><td>4 B</td><td>4 B</td><td>.bss；启用 tick 时存在</td></tr>
+<tr><td>hwi stats</td><td>0</td><td>16 B</td><td>.bss；四个饱和计数器</td></tr>
+<tr><td><b>合计</b></td><td><b>16 B</b></td><td><b>32 B</b></td><td>完整典型配置；关 tick 可再减 4 B</td></tr>
+<tr><td>路由表</td><td colspan="2">16×(MAX+1) B；typical 528 B</td><td>.rodata / flash，不计 RAM</td></tr>
+<tr><td>board ops</td><td colspan="2">9 个函数指针及常量</td><td>.rodata / flash；具体链接尺寸以 map 为准</td></tr>
+</tbody></table></div>
+<h3>4.2 全局对象与静态控制块总账</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:32%">配置</th><th style="width:22%">既有基线</th><th style="width:20%">hwi 增量</th><th>新合计</th></tr></thead><tbody>
+<tr><td>单策略 release</td><td>3718 B</td><td>16 B</td><td><b>3734 B</b></td></tr>
+<tr><td>单策略 debug</td><td>6660 B</td><td>32 B</td><td><b>6692 B</b></td></tr>
+<tr><td>运行时策略 release</td><td>3734 B</td><td>16 B</td><td><b>3750 B</b></td></tr>
+<tr><td>运行时策略 debug</td><td>6676 B</td><td>32 B</td><td><b>6708 B</b></td></tr>
+</tbody></table></div>
+<p>mem 模块自身仍为 2990 / 5932 B，arch 三条独立栈仍为 4096 B，任务执行栈、BRINGUP 运行/后备区和设备 DMA/环形缓冲均另计。新合计是设计算术，不替代最终链接 map。</p>
+<div class="warn"><b>32 源与 1023 源的差异在 flash，不在 hwi RAM。</b>若某产品无法承受直索引 flash 表，可另行评审分段表；不得在不改变热路径复杂度论证的情况下直接换成线性链表。</div>
+</section>
+
+<section id="a5">
+<h2><span class="no">05</span>内部接口设计</h2>
+<p class="lead">arch 只看见三个 void/ID 入口；board 只看见 hwi 编号和固定 ops。所有失败都有返回码或 ISR 错误槽，不做静默忽略。</p>
+<h3>5.1 arch 三入口</h3>
+<div class="sig">uint16_t sz_hwi_claim(uint32_t mcause);
+void     sz_hwi_handle(uint16_t hwi, const sz_arch_trap_frame_t *frame);
+void     sz_hwi_eoi(uint16_t hwi);</div>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">接口</th><th style="width:24%">调用条件</th><th style="width:26%">允许行为</th><th>禁止行为</th></tr></thead><tbody>
+<tr><td>claim</td><td>当前 ISR 帧完整、MIE=0</td><td>分类 mcause；外部 claim + threshold push；读 debug overdue</td><td>调用 task/sched/device；写 g_rt</td></tr>
+<tr><td>handle</td><td>g_rt.hwi 已发布；可能按 arch 规则开 MIE</td><td>静态路由；tick pipeline；错误归槽和失败源 mask</td><td>修改 frame、直接 schedule、自动重试失败源</td></tr>
+<tr><td>eoi</td><td>handle 已返回，本层 MIE=0</td><td>timer advance / msoft clear / external complete + threshold pop</td><td>调用任务/策略、清 Trap frame、再次进入 handler</td></tr>
+</tbody></table></div>
+<h3>5.2 claim 参考流程</h3>
+<pre><code>uint16_t sz_hwi_claim(uint32_t mcause)
+{
+    if (!(mcause &amp; MCAUSE_INTERRUPT)) {
+        sz_hwi_fatal(OSZ_ERR_HWI_NOT_INTERRUPT, mcause); /* noreturn */
+    }
+    switch (MCAUSE_CODE(mcause)) {
+    case MCAUSE_M_TIMER:
+#if OSZ_DEBUG
+        if (g_board-&gt;timer_overdue()) SAT_INC(g_hwi_stats.tick_overrun);
+#endif
+        return OSZ_HWI_MTIMER;
+    case MCAUSE_M_SOFTWARE:
+        return OSZ_HWI_MSOFT;
+    case MCAUSE_M_EXTERNAL: {
+        uint16_t hwi = g_board-&gt;claim_external();
+        if (hwi == 0) { DBG_INC(spurious); return 0; }
+        if (hwi &gt; OSZ_HWI_PLIC_MAX)
+            sz_hwi_fatal(OSZ_ERR_HWI_CLAIM_RANGE, hwi); /* noreturn */
+        return hwi;
+    }
+    default:
+        sz_hwi_fatal(OSZ_ERR_HWI_UNSUPPORTED, mcause);  /* 避免未知源反复 trap */
+    }
+}</code></pre>
+<p>未知 mcause 不能伪装成 spurious 后 mret，否则对应 mie 位仍开启时会形成无进展中断环。claim 越界同理属于 board 配置/实现破坏，不进入普通设备恢复路径。</p>
+<h3>5.3 handle/eoi 参考流程</h3>
+<pre><code>void sz_hwi_handle(uint16_t hwi, const sz_arch_trap_frame_t *frame)
+{
+    uint32_t rc = OSZ_OK;
+    if (hwi == OSZ_HWI_NONE) return;
+    if (hwi == OSZ_HWI_MTIMER) { sz_tick_one(frame); return; }
+    if (hwi == OSZ_HWI_MSOFT) { sz_hwi_unhandled(hwi, frame); return; }
+
+    const sz_hwi_route_t *r = &amp;g_hwi_routes[hwi];
+    if (r-&gt;handler == NULL) { sz_hwi_mask_failed_source(hwi, frame); return; }
+    if (r-&gt;flags &amp; SZ_HWI_F_NO_NEST) sz_arch_irq_mie_disable();
+    rc = r-&gt;handler(hwi, r-&gt;arg);
+    if (rc != OSZ_OK) sz_hwi_mask_failed_source(hwi, frame);
+}
+
+void sz_hwi_eoi(uint16_t hwi)
+{
+    uint32_t rc = OSZ_OK;
+    if (hwi == OSZ_HWI_NONE) return;
+    if (hwi == OSZ_HWI_MTIMER) rc = g_board-&gt;timer_ack_advance();
+    else if (hwi == OSZ_HWI_MSOFT) rc = g_board-&gt;msoft_clear();
+    else rc = g_board-&gt;complete_external(hwi);
+    if (rc != OSZ_OK) sz_hwi_fatal(OSZ_ERR_HWI_EOI, ((uint32_t)hwi &lt;&lt; 16) | rc);
+}</code></pre>
+<p><code>sz_arch_irq_mie_disable()</code> 是 arch 提供的内部能力，不是新增 hwi 写 mstatus 的许可；hwi 只能调用它，不能在本层 handler 内配对 UNLOCK 或直接操作 CSR。</p>
+</section>
+
+<section id="a6">
+<h2><span class="no">06</span>对外接口设计</h2>
+<p class="lead">驱动只看到静态 route、mask/unmask 和时间读取。没有 register/unregister，也没有向设备暴露调度与寄存器现场。</p>
+<h3>6.1 驱动与初始化接口</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:28%">接口</th><th style="width:22%">调用上下文</th><th style="width:22%">返回</th><th>语义</th></tr></thead><tbody>
+<tr><td><code>sz_hwi_init()</code></td><td>启动，MIE=0</td><td>errno</td><td>校验 ops/路由、全源屏蔽、配置 priority；失败不启动调度</td></tr>
+<tr><td><code>sz_hwi_mask(hwi)</code></td><td>任务或当前 ISR</td><td>errno</td><td>仅外部 ID；屏蔽指定源，不修改 route</td></tr>
+<tr><td><code>sz_hwi_unmask(hwi)</code></td><td>启动/任务；ISR 禁止</td><td>errno</td><td>驱动已完成设备清 pending 和缓冲初始化后显式开启</td></tr>
+<tr><td><code>sz_hwi_stats(out)</code></td><td>非 ISR 诊断</td><td>errno</td><td>debug 复制四个计数；release 返回 NOT_SUPPORTED</td></tr>
+</tbody></table></div>
+<p>mask/unmask 对内部保留 ID、0 和越界 ID 返回 INVAL。公共包装先校验再关中断调用 board；hwi 内部错误路径直接调 board mask，避免在 ISR 中 UNLOCK 提前重开 MIE。</p>
+<h3>6.2 设备 handler 合同</h3>
+<pre><code>uint32_t uart0_isr(uint16_t hwi, void *arg)
+{
+    uart0_t *u = (uart0_t *)arg;
+    /* 1. 读状态并清设备源；2. 固定上限搬移 FIFO；3. 必要时 IPC wake */
+    return OSZ_OK; /* 非 OK：hwi 归槽并屏蔽该源 */
+}</code></pre>
+<ul>
+<li>必须幂等处理“状态已空”的竞态；不得假定每次进入都有固定字节数。</li>
+<li>电平源必须在 return 前清除/屏蔽设备本地源；边沿源必须消费并清 pending。PLIC complete 不能替代设备 acknowledge。</li>
+<li>允许静态内存访问、固定上限 FIFO 操作和 ISR 安全 IPC；禁止动态内存、阻塞、任务自删、直接调度、printf 和文件操作。</li>
+<li>需要 NO_NEST 的设备在 route.flags 显式声明；可重入设备也必须保护其共享环形缓冲索引。</li>
+</ul>
+<h3>6.3 时间接口</h3>
+<div class="sig">uint32_t osz_tick_ms(void);   /* O(1)，task/ISR 均可调用，不加锁 */
+static void sz_tick_one(const sz_arch_trap_frame_t *frame); /* 仅 hwi 内部 */</div>
+<p><code>OSZ_TICK_HZ</code> 设计初值 1000，构建要求 <code>1000 % OSZ_TICK_HZ == 0</code> 且 <code>OSZ_TIMER_HZ % OSZ_TICK_HZ == 0</code>。<code>OSZ_TIMER_HZ</code> 是 board 提供的 CLINT/mtime 实际计数频率，不得用 CPU 主频代替；本版 compare 周期为 <code>OSZ_TIMER_HZ / OSZ_TICK_HZ</code>，不支持的小数分频配置直接拒绝，不能静默漂移。<code>OSZ_TICK_PERIOD_MS = 1000 / OSZ_TICK_HZ</code>，每次 tick 直接执行 <code>g_tick_ms += PERIOD</code>，不再用会提前溢出的 <code>tick_cnt * PERIOD</code>。</p>
+<div class="note"><b>回绕语义：</b>g_tick_ms 是模 2<sup>32</sup> 的毫秒时钟，约 49.7 天回绕，与 100/1000 Hz 无关。年龄使用无符号差，且只有差值小于 2<sup>31</sup> 时可作先后判断；task 延时仍按 tick 差处理，不能把 ms 值直接当绝对日历时间。</div>
+</section>
+
+<section id="a7">
+<h2><span class="no">07</span>算法与流程设计</h2>
+<p class="lead">外部事件以 claim/complete 守恒为核心，tick 以“单拍提交 + 单拍唤醒 + 不累丢周期”为核心。</p>
+<h3>7.1 外部 ISR 完整时序</h3>
+<figure class="svgbox"><svg viewBox="0 0 1000 470" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#48739c"/></marker></defs>
+<g font-size="14" fill="#243044">
+<rect x="55" y="25" width="180" height="54" rx="9" fill="#e8f0f9" stroke="#48739c"/><text x="145" y="48" text-anchor="middle">arch：完整帧 / nest++</text><text x="145" y="68" text-anchor="middle">mtvec=nested，MIE=0</text>
+<rect x="290" y="25" width="180" height="54" rx="9" fill="#fdf3e4" stroke="#b7802f"/><text x="380" y="48" text-anchor="middle">hwi.claim(mcause)</text><text x="380" y="68" text-anchor="middle">PLIC claim + threshold push</text>
+<rect x="525" y="25" width="180" height="54" rx="9" fill="#e8f0f9" stroke="#48739c"/><text x="615" y="48" text-anchor="middle">arch 发布 g_rt.hwi</text><text x="615" y="68" text-anchor="middle">随后才允许嵌套</text>
+<rect x="760" y="25" width="180" height="54" rx="9" fill="#e9f5ef" stroke="#4c9271"/><text x="850" y="48" text-anchor="middle">handler(hwi,arg)</text><text x="850" y="68" text-anchor="middle">清设备源 / 固定工作</text>
+<rect x="760" y="135" width="180" height="54" rx="9" fill="#e8f0f9" stroke="#48739c"/><text x="850" y="158" text-anchor="middle">arch 清 MIE</text><text x="850" y="178" text-anchor="middle">EOI 前封住同层重开</text>
+<rect x="525" y="135" width="180" height="54" rx="9" fill="#fdf3e4" stroke="#b7802f"/><text x="615" y="158" text-anchor="middle">complete(hwi)</text><text x="615" y="178" text-anchor="middle">threshold pop / restore</text>
+<rect x="290" y="135" width="180" height="54" rx="9" fill="#e8f0f9" stroke="#48739c"/><text x="380" y="158" text-anchor="middle">最外层退出才评估调度</text><text x="380" y="178" text-anchor="middle">嵌套退出仅恢复外层现场</text>
+<rect x="55" y="135" width="180" height="54" rx="9" fill="#e9f5ef" stroke="#4c9271"/><text x="145" y="158" text-anchor="middle">mret / Trap 抢占复制</text><text x="145" y="178" text-anchor="middle">由 arch 独占</text>
+<path d="M235,52 H290" stroke="#48739c" stroke-width="2" marker-end="url(#ar2)"/><path d="M470,52 H525" stroke="#48739c" stroke-width="2" marker-end="url(#ar2)"/><path d="M705,52 H760" stroke="#48739c" stroke-width="2" marker-end="url(#ar2)"/><path d="M850,79 V135" stroke="#48739c" stroke-width="2" marker-end="url(#ar2)"/><path d="M760,162 H705" stroke="#48739c" stroke-width="2" marker-end="url(#ar2)"/><path d="M525,162 H470" stroke="#48739c" stroke-width="2" marker-end="url(#ar2)"/><path d="M290,162 H235" stroke="#48739c" stroke-width="2" marker-end="url(#ar2)"/>
+</g><rect x="85" y="260" width="830" height="150" rx="12" fill="#f6f8fa" stroke="#8793a3"/><text x="110" y="293" font-size="16" font-weight="600" fill="#243044">三条守恒</text><text x="110" y="326" font-size="14" fill="#4c5969">① 非零 claim 必须恰好一次 complete；spurious 无 complete。</text><text x="110" y="356" font-size="14" fill="#4c5969">② 每次 threshold push 必须恰好一次 pop；depth 不得超过 NEST_MAX。</text><text x="110" y="386" font-size="14" fill="#4c5969">③ hwi 在 g_rt 中的恢复由 arch 负责，EOI 不提前清 hwi。</text>
+</svg><figcaption>图 7-1　外部 ISR 的源身份、threshold 与 hwi 身份分别由 hwi/board/arch 闭合</figcaption></figure>
+<h3>7.2 tick 单拍提交</h3>
+<pre><code>static void sz_tick_one(const sz_arch_trap_frame_t *frame)
+{
+    sz_arch_irq_mie_disable();             /* 本层余程保持 MIE=0 */
+    g_tick_ms += OSZ_TICK_PERIOD_MS;   /* 时间唯一提交点 */
+    sz_task_delay_tick();              /* 只扫到期项；由 task 请求切换 */
+    sz_sched_on_tick();                /* 更新策略时钟状态；不直接切换 */
+    (void)frame;                       /* 错误归因时由上层现场槽关联 */
+}</code></pre>
+<p>提交顺序是有意的：先让新时间对嵌套外观察者可见，再在 MIE=0 的同一 ISR 内完成到期队列和策略状态，最后才允许退出。task 只把到期对象转为 ready/请求调度，sched 只更新当前策略状态；真正的切换仍由最外层 arch 出口执行。</p>
+<h3>7.3 定时器积压与重装载</h3>
+<figure class="svgbox"><svg viewBox="0 0 1000 300" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#48739c"/></marker></defs>
+<line x1="70" y1="95" x2="930" y2="95" stroke="#5f6d7e" stroke-width="2"/>
+<g font-size="13" fill="#243044" text-anchor="middle"><line x1="140" y1="75" x2="140" y2="115" stroke="#145c9e" stroke-width="3"/><text x="140" y="58">C0</text><text x="140" y="140">首次 compare</text><line x1="310" y1="75" x2="310" y2="115" stroke="#145c9e" stroke-width="3"/><text x="310" y="58">C1=C0+P</text><text x="310" y="140">tick 1</text><line x1="480" y1="75" x2="480" y2="115" stroke="#a05a00" stroke-width="3"/><text x="480" y="58">C2=C1+P</text><text x="480" y="140">已逾期：下一次 ISR</text><line x1="650" y1="75" x2="650" y2="115" stroke="#a05a00" stroke-width="3"/><text x="650" y="58">C3=C2+P</text><text x="650" y="140">再补一拍</text><line x1="820" y1="75" x2="820" y2="115" stroke="#1d7a54" stroke-width="3"/><text x="820" y="58">C4=C3+P</text><text x="820" y="140">恢复节拍</text></g>
+<path d="M170,190 H450" stroke="#b7802f" stroke-width="2" marker-end="url(#ar3)"/><text x="310" y="218" text-anchor="middle" font-size="14" fill="#6f4a15">长关中断 / 高负载造成落后</text>
+<rect x="95" y="240" width="810" height="38" rx="8" fill="#e8f0f9" stroke="#48739c"/><text x="500" y="265" text-anchor="middle" font-size="14" fill="#243044">每次 ISR 仅 +1 拍；compare += P；禁止 while(now&gt;=next) 和 next=now+P 跳拍</text>
+</svg><figcaption>图 7-3　有界 ISR 与不丢逻辑周期可以同时成立，但恢复期间 tick 时间会暂时落后硬件时间</figcaption></figure>
+<p>若 now 已超过下一 compare，EOI 仍按上一 compare 累加，因此退出后会立即再次请求 tick。debug 的 tick_overrun 只记录“发生过至少一拍落后”的事件，不声称给出精确实时漂移；精确漂移由板级 mtime 采样测试另测。</p>
+<h3>7.4 spurious、空路由与失败恢复</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">场景</th><th style="width:34%">当次处理</th><th style="width:22%">是否 EOI</th><th>恢复</th></tr></thead><tbody>
+<tr><td>external claim=0</td><td>debug 计数，直接返回</td><td>否</td><td>快速 mret；不视为设备故障</td></tr>
+<tr><td>合法 hwi 空路由</td><td>mask + unhandled 计数 + 错误槽</td><td>是，complete 配对</td><td>修复镜像/设备后启动或显式 unmask</td></tr>
+<tr><td>handler 返回错误</td><td>mask + handler_error + 错误槽</td><td>是</td><td>任务侧修设备、清 pending 后 unmask</td></tr>
+<tr><td>EOI/threshold 失败</td><td>记录最小现场并 fatal</td><td>状态未知</td><td>不继续调度；由复位/板级诊断恢复</td></tr>
+<tr><td>未知 mcause / 越界 claim</td><td>fatal</td><td>不伪装成功</td><td>检查 board/mie 配置和路由上限</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="a8">
+<h2><span class="no">08</span>实时性设计</h2>
+<p class="lead">hwi 自身热路径 O(1)；总 ISR 上界由固定 hwi 工作、设备 handler 预算和 tick 的到期数量 k 共同构成，不能用 O(1) 路由掩盖无界设备循环。</p>
+<h3>8.1 工作项与预算</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">工作</th><th style="width:18%">复杂度</th><th style="width:30%">固定内容</th><th>待测预算 / 上界</th></tr></thead><tbody>
+<tr><td>mcause 分类</td><td>O(1)</td><td>位判断 + switch</td><td>主机/QEMU/目标板分别出数</td></tr>
+<tr><td>PLIC claim/complete</td><td>O(1)</td><td>固定 MMIO + threshold push/pop</td><td>board 提供 MMIO 等待上界</td></tr>
+<tr><td>路由</td><td>O(1)</td><td>一次 bounds + 一次 const 索引</td><td>禁止链表扫描</td></tr>
+<tr><td>普通设备 handler</td><td>O(1) 或固定 k</td><td>由设备状态与固定 FIFO 上限决定</td><td>每设备 .su + WCET；不得只测 hwi 壳</td></tr>
+<tr><td>tick</td><td>O(k)</td><td>时间提交 + task 扫 k 个到期 + sched 时钟状态</td><td>k 为同 tick 到期任务数，受任务上限约束</td></tr>
+<tr><td>错误记录</td><td>O(1)</td><td>定长 ISR 错误槽 + 饱和计数 + mask</td><td>无格式化、无日志锁、无堆</td></tr>
+</tbody></table></div>
+<h3>8.2 嵌套优先级</h3>
+<ul>
+<li>外部源 claim 后 threshold=当前 priority，只允许数值严格更高者嵌套；相同 priority 不嵌套，避免同优先级设备相互重入。</li>
+<li>达到 arch NEST_MAX=2 后 arch 不重开 MIE，hwi 不另设第三套深度限制。</li>
+<li>NO_NEST 与 tick 在本层 handler 期间清 MIE，直接排除设备重入和 tick 中嵌套；其代价计入该源最大关中断时间。</li>
+<li>timer 属于 CLINT，不受 PLIC threshold 限制；是否允许其抢占外部 ISR由 mie 与 arch 嵌套规则决定，不能误以为 threshold 能屏蔽 timer。</li>
+</ul>
+<h3>8.3 延迟定义与测试点</h3>
+<p>分别测“硬件 pending→arch 入口”“arch→claim 完成”“handler 固定工作”“MIE=0→EOI 完成”“EOI→mret/切换”。tick 还测单拍到期 k=0/1/8/16 与多拍积压恢复。所有阈值在目标板测量前保持待标定，不把指令估算写成 WCET。</p>
+</section>
+
+<section id="a9">
+<h2><span class="no">09</span>小型化设计</h2>
+<p class="lead">裁剪优先删除统计、tick 和未使用板级 ops；路由身份、错误归因与 EOI 配对不可裁。</p>
+<h3>9.1 配置矩阵</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">配置</th><th style="width:30%">删除内容</th><th style="width:22%">RAM 效果</th><th>保留红线</th></tr></thead><tbody>
+<tr><td>OSZ_DEBUG=n</td><td>四个 stats、overdue 采样与快照接口</td><td>-16 B</td><td>错误仍进 ISR 现场槽</td></tr>
+<tr><td>tick 无消费者</td><td>g_tick_ms、timer ops、tick pipeline</td><td>-4 B</td><td>task delay、RR、IPC timeout、mem alloc_ts 不得偷偷降级</td></tr>
+<tr><td>单 hart 无 MSOFT</td><td>msoft_clear 与 MSOFT 服务路径</td><td>代码/flash 减少</td><td>MSIE 必须关闭；意外 MSOFT 仍 fatal</td></tr>
+<tr><td>无外部 PLIC</td><td>路由表、threshold 栈与外部 ops</td><td>-12 B</td><td>arch 对不支持的外部中断 fatal，不快速返回</td></tr>
+<tr><td>纯 COOP + 无延时/超时</td><td>可关闭 tick</td><td>进一步缩小</td><td>mem 时间字段按显式能力依赖裁剪，不填伪时间</td></tr>
+</tbody></table></div>
+<h3>9.2 依赖派生</h3>
+<pre><code>OSZ_NEED_TICK = OSZ_TASK_DELAY || OSZ_IPC_TIMEOUT ||
+                OSZ_SCHED_RR || OSZ_MEM_ALLOC_TS || OSZ_LOG_TIMESTAMP;
+OSZ_NEED_PLIC = BOARD_HAS_PLIC &amp;&amp; OSZ_EXTERNAL_DEVICE_COUNT &gt; 0;</code></pre>
+<p>若 NEED_TICK=0，则所有时间消费者必须由同一配置系统裁掉；若 NEED_TICK=1 而 board timer ops 缺失，构建或 hwi_init 必须失败。禁止保留一个永远返回 0 的 osz_tick_ms 让系统“看起来可链接”。</p>
+<h3>9.3 不建议的缩减</h3>
+<ul>
+<li>把 const 直索引表换成运行时单向链表：flash 可能下降，但路由变 O(N)，并引入注销/在途回调生命周期。</li>
+<li>删除 threshold 栈却仍允许外部嵌套：保存不住外层 threshold，EOI 后可能长期屏蔽或错误放开中断。</li>
+<li>为省 4 B 用 16 位毫秒时间：回绕过快且破坏 mem/task/log 共用时间合同。</li>
+</ul>
+</section>
+
+<section id="a10">
+<h2><span class="no">10</span>错误处理与安全性设计</h2>
+<p class="lead">新增 OSZ_SS_HWI=16，只追加不重排既有子系统；软件定时器 OSZ_SS_TIMER=9 保持原义。ISR 使用共享错误槽与饱和统计，错误路径不引入动态内存。</p>
+<h3>10.1 错误分类</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:25%">原因</th><th style="width:18%">严重级</th><th style="width:28%">证据</th><th>动作</th></tr></thead><tbody>
+<tr><td>ops/route 初始化无效</td><td>FATAL</td><td>hwi、字段、配置值</td><td>启动失败，不进入 sched_start</td></tr>
+<tr><td>claim 越界 / 非中断 mcause</td><td>FATAL</td><td>mcause、claim、nest、当前 tid</td><td>记录后停核；不伪装 spurious</td></tr>
+<tr><td>空路由 / 无 MSOFT 服务</td><td>DEGRADED</td><td>hwi、frame 关联、unhandled 计数</td><td>mask/clear + EOI；显式恢复</td></tr>
+<tr><td>handler/mask 失败</td><td>DEGRADED 或 FATAL</td><td>hwi、errno、设备静态身份</td><td>mask 成功则隔离；mask 也失败则 fatal</td></tr>
+<tr><td>EOI / threshold 失败</td><td>FATAL</td><td>hwi、depth、errno</td><td>不继续调度，避免中断风暴或身份错配</td></tr>
+<tr><td>spurious</td><td>INFO</td><td>饱和 spurious 计数</td><td>无 handler、无 EOI，快速返回</td></tr>
+</tbody></table></div>
+<h3>10.2 安全不变量</h3>
+<ol>
+<li>handler 来自 const 表且 hwi 已 bounds check；arg 只能指向编译期静态实例，hwi 不释放它。</li>
+<li>device 收不到 frame 指针，不能借 hwi 修改 mepc、寄存器或 saved_hwi。</li>
+<li>所有计数饱和，不因长期运行回绕成 0；统计不是精确审计日志，完整序列由 DFX 环形记录负责。</li>
+<li>空路由与 handler 失败不会自动反复 unmask；恢复动作必须来自明确管理上下文。</li>
+<li>MMIO 访问仅存在 board/device；通用 hwi 不包含魔法地址，host 测试可用内存桩替代。</li>
+</ol>
+<div class="redline"><b>不能把“已 mask”当成“设备已恢复”。</b>mask 只阻止继续打断 CPU，设备 pending、FIFO 状态和阈值配置仍需驱动修复；未经清 pending/状态检查就 unmask 属于调用方错误。</div>
+</section>
+
+<section id="a11" style="margin-bottom:0;padding-bottom:0">
+<h2><span class="no">11</span>可测试性设计</h2>
+<p class="lead">主机桩验证路由、守恒、失败与回绕；QEMU 验证 CLINT/PLIC 和嵌套；目标板验证真实 MMIO、设备电平/边沿、延迟和长期 tick。</p>
+<h3>11.1 身份与路由（A01～A16）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
+<tr><td>A01</td><td>mcause timer</td><td>返回 0xFFFF，不访问 PLIC claim</td></tr>
+<tr><td>A02</td><td>mcause software</td><td>返回 0xFFFE，无外部 threshold push</td></tr>
+<tr><td>A03</td><td>外部合法最小 ID=1</td><td>索引 route[1]，ID 与 handler/arg 一致</td></tr>
+<tr><td>A04</td><td>外部合法最大 ID=MAX</td><td>不越界；typical MAX=32</td></tr>
+<tr><td>A05</td><td>claim=0</td><td>返回 NONE，threshold 不变，handle/eoi 均空</td></tr>
+<tr><td>A06</td><td>claim=MAX+1</td><td>fatal，不索引路由、不继续 mret</td></tr>
+<tr><td>A07</td><td>非中断 mcause</td><td>fatal；同步异常不能进入普通 ISR 路由</td></tr>
+<tr><td>A08</td><td>未知 interrupt code</td><td>fatal，不返回 NONE 形成中断环</td></tr>
+<tr><td>A09</td><td>空 route</td><td>mask 一次、unhandled 饱和计数、complete 一次</td></tr>
+<tr><td>A10</td><td>handler/arg 静态绑定</td><td>不同 hwi 取得各自 arg，无串线</td></tr>
+<tr><td>A11</td><td>重复初始化</td><td>按契约拒绝或完整复位私有状态，不叠加 threshold depth</td></tr>
+<tr><td>A12</td><td>无 unregister 符号</td><td>链接/map 中不存在动态路由增删接口</td></tr>
+<tr><td>A13</td><td>mask/unmask 非法 ID</td><td>0、保留内部 ID、MAX+1 返回 INVAL，无 MMIO</td></tr>
+<tr><td>A14</td><td>路由 flash 属性</td><td>map 显示表位于 .rodata；typical 528 B，不占 .bss</td></tr>
+<tr><td>A15</td><td>RAM 与源数无关</td><td>MAX=32/1023 的 hwi .bss 同尺寸，仅 flash 表增长</td></tr>
+<tr><td>A16</td><td>新增子系统号</td><td>HWI=16，1..15 值与既有错误码不变</td></tr>
+</tbody></table></div>
+<h3>11.2 tick 与时间（B01～B18）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
+<tr><td>B01</td><td>1000 Hz 单拍</td><td>g_tick_ms +1，task/sched 各调用一次</td></tr>
+<tr><td>B02</td><td>100 Hz 单拍</td><td>g_tick_ms +10，task/sched 各调用一次</td></tr>
+<tr><td>B03</td><td>非法频率</td><td>1000 或 OSZ_TIMER_HZ 不能整除时构建/init 失败；CPU_HZ 不参与分频</td></tr>
+<tr><td>B04</td><td>毫秒回绕</td><td>0xFFFFFFFF + 1ms 后为 0，无锁、无未定义行为</td></tr>
+<tr><td>B05</td><td>100 Hz 回绕</td><td>0xFFFFFFFA +10ms 后为 4，年龄无符号差正确</td></tr>
+<tr><td>B06</td><td>tick 调用顺序</td><td>时间提交→delay_tick→sched_on_tick→EOI</td></tr>
+<tr><td>B07</td><td>k=0 到期</td><td>task 不唤醒，sched 仍收到 tick</td></tr>
+<tr><td>B08</td><td>k&gt;1 到期</td><td>task 只扫到期 k 项，hwi 不遍历任务数组</td></tr>
+<tr><td>B09</td><td>同 tick 请求切换</td><td>task/sched 只置请求，最外层 arch 出口执行一次评估</td></tr>
+<tr><td>B10</td><td>tick 中禁止嵌套</td><td>时间提交到本层 handler 返回期间 MIE=0</td></tr>
+<tr><td>B11</td><td>落后一拍</td><td>当次只 +1 周期；compare=旧 compare+P</td></tr>
+<tr><td>B12</td><td>落后三拍</td><td>三次独立 ISR 各补一拍，无 while、无跳拍</td></tr>
+<tr><td>B13</td><td>overrun 统计</td><td>debug 饱和计数；release 无 stats 符号</td></tr>
+<tr><td>B14</td><td>首次 timer_start</td><td>compare=now+P，g_tick_ms 从 0 开始，MIE 仍 0</td></tr>
+<tr><td>B15</td><td>timer EOI 失败</td><td>fatal，不继续任务或伪造时间推进</td></tr>
+<tr><td>B16</td><td>tick 与外部 ISR 嵌套</td><td>nest≤2、hwi 恢复正确、tick 不被第三层打断</td></tr>
+<tr><td>B17</td><td>mem 时间消费者</td><td>NEED_TICK=1 时 alloc_ts 与 osz_tick_ms 同源</td></tr>
+<tr><td>B18</td><td>tick 裁剪</td><td>无消费者时 timer/tick 符号和 4 B 消失；有消费者缺 ops 则失败</td></tr>
+</tbody></table></div>
+<h3>11.3 嵌套、设备与错误（C01～C18）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
+<tr><td>C01</td><td>外部 claim/complete 守恒</td><td>非零 claim 恰好一次 complete，spurious 为 0 次</td></tr>
+<tr><td>C02</td><td>threshold push/pop</td><td>进入保存旧值并提阈，退出恢复原值</td></tr>
+<tr><td>C03</td><td>同优先级 pending</td><td>当前外部 ISR 中不嵌套，EOI 后再进入</td></tr>
+<tr><td>C04</td><td>低优先级 pending</td><td>不嵌套；高优先级可嵌套</td></tr>
+<tr><td>C05</td><td>两层外部嵌套</td><td>depth=2，逆序 pop，saved_hwi 与 threshold 均恢复</td></tr>
+<tr><td>C06</td><td>达到 NEST_MAX</td><td>第 2 层不重开 MIE，无第 3 次 push</td></tr>
+<tr><td>C07</td><td>NO_NEST 设备</td><td>本层 handler 开始清 MIE，至返回不 UNLOCK</td></tr>
+<tr><td>C08</td><td>普通可嵌套设备</td><td>只允许严格更高优先级，共享缓冲仍一致</td></tr>
+<tr><td>C09</td><td>电平设备未清源</td><td>故障注入可检测；hwi 不用 EOI 冒充设备 ack</td></tr>
+<tr><td>C10</td><td>边沿设备清 pending</td><td>一次事件不重复处理，complete 后无残留</td></tr>
+<tr><td>C11</td><td>handler 返回错误</td><td>记录错误并 mask；complete 仍配对</td></tr>
+<tr><td>C12</td><td>mask 也失败</td><td>升级 fatal，不自动重试/unmask</td></tr>
+<tr><td>C13</td><td>complete 失败</td><td>fatal；threshold 不继续弹出未知状态</td></tr>
+<tr><td>C14</td><td>设备 FIFO 固定上限</td><td>持续 pending 时单次 ISR 不超限，剩余工作有后续事件依据</td></tr>
+<tr><td>C15</td><td>设备调用 IPC wake</td><td>只请求调度；device 未访问 ready_map/current/frame</td></tr>
+<tr><td>C16</td><td>spurious+pending_switch</td><td>无 EOI、无设备回调，arch 仍按已有契约处理 pending</td></tr>
+<tr><td>C17</td><td>统计饱和</td><td>0xFFFFFFFF 再增加保持不变，不回绕为 0</td></tr>
+<tr><td>C18</td><td>错误路径资源</td><td>主机桩断言无 malloc/free/printf/log lock/直接 schedule</td></tr>
+</tbody></table></div>
+<h3>11.4 构建、性能与交付（D01～D08）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
+<tr><td>D01</td><td>typical RAM/flash map</td><td>hwi 16/32 B，路由 528 B flash；总账 3734/6692/3750/6708 B</td></tr>
+<tr><td>D02</td><td>无 PLIC 构建</td><td>路由和 threshold 12 B 消失；意外外部中断 fatal</td></tr>
+<tr><td>D03</td><td>无 tick 构建</td><td>g_tick_ms/timer/tick pipeline 消失，无消费者残留</td></tr>
+<tr><td>D04</td><td>单策略/运行时策略</td><td>hwi 路径和 16/32 B 相同，仅既有 sched 控制块不同</td></tr>
+<tr><td>D05</td><td>.su 栈检查</td><td>hwi、board、每设备 handler 纳入 arch ISR C 总预算 1024 B</td></tr>
+<tr><td>D06</td><td>QEMU CLINT/PLIC</td><td>真实 claim/complete/threshold/timer 序列与 host 模型一致</td></tr>
+<tr><td>D07</td><td>目标板 WCET/延迟</td><td>普通设备、NO_NEST、tick k 档、嵌套与多拍积压均有实测</td></tr>
+<tr><td>D08</td><td>长期运行</td><td>回绕、统计饱和、重复中断风暴隔离后系统仍可诊断</td></tr>
+</tbody></table></div>
+<h3>11.5 完成判定</h3>
+<ul>
+<li>文档门禁：arch 三入口不变，task/sched tick 钩子和 hwi 子系统号唯一，mem 时间依赖与 RAM 总账同步。</li>
+<li>实现门禁：A01～D08 均有主机、QEMU 或目标板证据；不得用打印成功替代寄存器、MMIO、调用顺序与 map 断言。</li>
+<li>发布门禁：设备 WCET、最大嵌套、tick 回绕/积压和故障隔离闭环后，才可将 draft 改为已验证。</li>
+</ul>
+<div class="warn"><b>当前未执行：</b>RV32 实现、主机模型、QEMU、目标板寄存器图样、设备电平/边沿注入、嵌套压力、tick 长稳、<code>-fstack-usage</code> 和 WCET。本文只定义目标契约与验收方法。</div>
+<hr class="sep">
+<p class="foot">OSZ hwi 中断管理模块详细设计 v1.0.0-draft · 2026-12-01<br>上游：架构 v0.13.0、全局母本 v1.6.0；协作：arch v1.1.0、task v1.2.0、sched v1.3.0、mem v2.6.0。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
+</section>
+</div>
+</body>
+</html>

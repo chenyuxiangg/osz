@@ -90,7 +90,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ arch 上下文与 Trap 模块 · 详细设计</h1>
 <p class="sub">RV32 寄存器现场、首次调度、独立栈、ISR 抢占、异常留痕与 BRINGUP 首帧</p>
 <div class="meta">
-<span>版本：v1.0.0-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.12.0</span><span>全局约定：v1.5.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-01</span>
+<span>版本：v1.1.0-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.13.0</span><span>全局约定：v1.6.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-01</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -300,9 +300,10 @@ SCHED_BYTES &gt;= 16 + POST_SWITCH_C_FRAME_MAX
 <h3>5.3 Trap 分发与平台适配</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:38%">接口</th><th style="width:22%">提供方</th><th>契约</th></tr></thead><tbody>
 <tr><td><code>sz_trap_dispatch(frame)</code></td><td>arch/trap</td><td>读 mcause 分类；ISR、可恢复异常和致命异常分流</td></tr>
-<tr><td><code>sz_hwi_claim(mcause)</code></td><td>hwi/board</td><td>返回 1..65535；无实际中断返回 0，由 arch 记内部 spurious 身份</td></tr>
-<tr><td><code>sz_hwi_handle(hwi,frame)</code></td><td>hwi/设备</td><td>可唤醒任务和置 pending；不得直接换栈、换策略或回收任务</td></tr>
-<tr><td><code>sz_hwi_eoi(hwi)</code></td><td>hwi/board</td><td>MIE=0 时完成；不得改变 nest/hwi</td></tr>
+<tr><td><code>sz_hwi_claim(mcause)</code></td><td>hwi/board</td><td>返回统一 hwi：外部 1..PLIC_MAX，MSOFT=0xFFFE，MTIMER=0xFFFF；spurious 返回 0。未知中断/越界 claim 必须 fatal，不能伪装 0 后反复 mret</td></tr>
+<tr><td><code>sz_hwi_handle(hwi,frame)</code></td><td>hwi/设备</td><td>可唤醒任务和置 pending；设备回调不接收 frame；不得直接换栈、换策略或回收任务</td></tr>
+<tr><td><code>sz_hwi_eoi(hwi)</code></td><td>hwi/board</td><td>MIE=0 时完成；非零 claim 必须恰好一次 EOI；不得改变 nest/hwi</td></tr>
+<tr><td><code>sz_arch_irq_mie_disable()</code></td><td>arch</td><td>仅供 hwi 的 tick/NO_NEST 路径在本层 handler 开头清 MIE；本层不自行重开，arch 出口仍统一清 MIE/EOI</td></tr>
 <tr><td><code>sz_dfx_epitaph_commit(frame,snapshot)</code></td><td>DFX</td><td>仅固定地址写 16 B 摘要；无错误槽加锁、无分配、无格式化</td></tr>
 <tr><td><code>sz_sched_on_irq_exit()</code></td><td>sched</td><td>仅最外层、nest 已降为 0、MIE=0 时调用；切走则不返回</td></tr>
 </tbody></table></div>
@@ -332,13 +333,14 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 <tr><td><code>uint8_t sz_arch_ctx_frame_kind(ctx)</code></td><td>sched 预检、测试</td><td>仅 SWITCH/TRAP 合法，其余恢复前 CORRUPT</td></tr>
 <tr><td><code>void sz_arch_current_set(tid)</code></td><td>task commit_current 内</td><td>与 current/current_hdl/RUNNING 同一临界区提交</td></tr>
 <tr><td><code>bool sz_in_isr(void)</code></td><td>任务/ISR</td><td>返回 nest&gt;0；spurious ISR 也仍属 ISR</td></tr>
+<tr><td><code>void sz_arch_irq_mie_disable(void)</code></td><td>仅 hwi tick/NO_NEST handler 开头</td><td>清 MIE 且本层不配对重开；普通 lock/unlock 语义不变，arch 出口仍负责最终清 MIE/EOI</td></tr>
 </tbody></table></div>
 <h3>6.2 中断锁与嵌套重开</h3>
 <pre><code>#define OSZ_INT_LOCK(flags)   sz_arch_irq_lock(&amp;flags)
 #define OSZ_INT_UNLOCK(flags) sz_arch_irq_unlock(flags)
 /* lock：flags = 原 mstatus.MIE；随后清 MIE。
  * unlock：仅当 flags 表示原 MIE=1 时置 MIE，不能无条件打开。 */</code></pre>
-<p>普通 ISR 中的 lock/unlock 看到的 MIE 通常为 0，不能借此开启嵌套。只有 arch 在 <code>mtvec=nested</code>、当前 nest&lt;上限、栈预算检查完成后，才可在 handler 前设置 MIE；handler 返回先清 MIE，再 EOI 和退出。</p>
+<p>普通 ISR 中的 lock/unlock 看到的 MIE 通常为 0，不能借此开启嵌套。只有 arch 在 <code>mtvec=nested</code>、当前 nest&lt;上限、栈预算检查完成后，才可在 handler 前设置 MIE。hwi 的 tick 或 NO_NEST 设备可在实际处理前调用 <code>sz_arch_irq_mie_disable()</code>，本层余程保持 MIE=0；这不改变 arch 的嵌套计数，也不允许 hwi 直接写 mstatus。handler 返回先清 MIE，再 EOI 和退出。</p>
 <h3>6.3 当前身份</h3>
 <p>mem 的 <code>sz_cur_id()</code> 继续作为调用者统一来源：nest&gt;0 且 hwi 有效时返回 HWI 身份；任务期结合 current 返回 TASK 身份，idle 的 tid=0 是合法任务；启动 current=NULL 使用保留的系统 caller。arch 只提供一致的 rt 快照，不让业务直接读三个分散字段。</p>
 <div class="redline"><b>禁止 ISR 正文调用 <code>sz_arch_task_switch</code>。</b>它只能由 sched 在已选 next 后调用；ISR 唤醒只置 pending，真正切换点是最外层退出或普通任务显式调度点。</div>
@@ -582,7 +584,7 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 </ul>
 <div class="warn"><b>当前未执行：</b>RV32 汇编实现、主机模型、QEMU、目标板寄存器图样、嵌套压力、异常注入、栈水线、<code>-fstack-usage</code> 和 WCET。本文只定义验收方法，不把上一轮其他模块的文档/打印检查继承为 arch 的运行验证。</div>
 <hr class="sep">
-<p class="foot">OSZ arch 上下文与 Trap 模块详细设计 v1.0.0-draft · 2026-12-01<br>上游：架构 v0.12.0、全局母本 v1.5.0；协作：task v1.1.0、sched v1.2.0、mem v2.5.0。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
+<p class="foot">OSZ arch 上下文与 Trap 模块详细设计 v1.1.0-draft · 2026-12-01<br>上游：架构 v0.13.0、全局母本 v1.6.0；协作：task v1.2.0、sched v1.3.0、mem v2.6.0、hwi v1.0.0。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
 </section>
 </div>
 </body>
