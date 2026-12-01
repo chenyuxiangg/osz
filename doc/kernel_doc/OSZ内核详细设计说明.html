@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OSZ 内核详细设计说明 · 对应架构 v0.9</title>
+<title>OSZ 内核详细设计说明 · 对应架构 v0.10</title>
 <style>
 :root{
   --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
@@ -92,10 +92,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核详细设计说明</h1>
     <p class="sub">从架构决策落到可编码的字段、函数、算法与顺序</p>
     <div class="meta">
-      <span>版本：v1.2-draft</span>
-      <span>对应架构：v0.9</span>
-      <span>日期：2026-11-30</span>
-      <span>基线：main @ 920bcc5</span>
+      <span>版本：v1.3-draft</span>
+      <span>对应架构：v0.10</span>
+      <span>日期：2026-12-01</span>
+      <span>基线：main @ eef5ce1</span>
       <span>范围：kernel 全部子系统</span>
     </div>
   </div>
@@ -130,9 +130,9 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h3>1.1 两份文档的分工</h3>
 <div class="tbl-wrap">
 <table>
-<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.9）</th><th>本文（v1.2-draft）</th></tr></thead>
+<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.10）</th><th>本文（v1.3-draft）</th></tr></thead>
 <tbody>
-<tr><td>决策与理由</td><td>ADR A~J，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
+<tr><td>决策与理由</td><td>ADR A~M，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
 <tr><td>数据结构</td><td>字段清单、语义、为什么必须在这</td><td><b>完整定义</b>：类型、顺序、大小、对齐、所在段</td></tr>
 <tr><td>算法</td><td>性质描述（“线性扫描”“O(1)”）</td><td><b>伪码</b>：前置条件、分支、返回值、复杂度</td></tr>
 <tr><td>时序</td><td>关键约束（“先摘除后释放”）</td><td><b>步骤编号 + 时序图</b>，含中断上下文</td></tr>
@@ -141,12 +141,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </table>
 </div>
 
-<h3>1.2 本文对旧文档的处置</h3>
-<p><code>doc/kernel_doc/mem/内存管理模块详细设计.html</code> 描述的是 <b>bestfit 单堆</b> 模型（全文 24 处 <code>bestfit</code>、0 处“四区”），已被架构 v0.2 起的内存模型取代。<b>本文取代该文档</b>，旧文件保留作历史对照，不再维护。</p>
+<h3>1.2 本文与模块文档的边界</h3>
+<p><code>doc/kernel_doc/mem/内存管理模块详细设计.html</code> 是当前四区模型的模块级目标设计，本文保留跨模块契约索引。两者都必须服从架构；模块文档展开字段、函数、算法和测试，本文不再复制完整实现细节。</p>
 
-<div class="warn">
-<b>不要按模块拆分本文。</b>四区模型的关键性质是“跨子系统的约束”（栈池与对象槽共用句柄编码、错误槽按 context 分配、裁剪影响池表条目）。按模块拆开后，这些约束会退化成“参见另一份文档”，而写代码的人恰恰会在那一刻跳过它。所以本文保持单文件。
-</div>
+<div class="warn"><b>跨模块规则只在本文定义一次，模块内规则下沉到各模块文档。</b>槽表、句柄、错误码、池编号和切换钩子属于前者；后备块格式、紧凑化与换栈统计属于后者。禁止同一字段或算法在两处各写一套。</div>
 
 <h3>1.3 计量口径</h3>
 <ul>
@@ -368,8 +366,8 @@ osz_hdl_t osz_sem_create(uint16_t cnt, int *err);</code></pre>
 <p class="lead">对象是内核里唯一“有身份”的东西。这一章定四件事：对象长什么样、句柄怎么编、池和槽怎么摆、创建与销毁各走几步。</p>
 
 <h3>4.1 对象本体</h3>
-<p>本章服从架构 v0.9 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
-<pre><code>/* kernel/comm/include/object.h —— 架构 v0.9 目标定义 */
+<p>本章服从架构 v0.10 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
+<pre><code>/* kernel/comm/include/object.h —— 架构 v0.10 目标定义 */
 typedef struct osz_obj {
     uint8_t             type;       /* OSZ_OT_* 枚举，见 §4.3 */
     uint8_t             state;      /* 与槽表 gen_st[31:24] 同源，可交叉校验 */
@@ -529,7 +527,7 @@ typedef struct sz_slot {
 <tr><td>11</td><td><code>slab_64</code></td><td>SLAB</td><td>按容量</td><td>64 + 4</td><td><code>.osz_aslb</code></td></tr>
 <tr><td>12</td><td><code>slab_128</code></td><td>SLAB</td><td>按容量</td><td>128 + 4</td><td><code>.osz_aslb</code></td></tr>
 <tr><td>13</td><td>保留 <code>dma</code></td><td>—</td><td>—</td><td>—</td><td>预留：DMA 描述符需物理连续</td></tr>
-<tr><td>14</td><td>保留</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>14</td><td><code>task_bringup</code></td><td>TASK</td><td><code>BRINGUP_TASK_MAX</code></td><td>40 + 4 守卫 = 44</td><td>仅 BRINGUP_STACK_SWAP：TCB 在 <code>.osz_kobj</code>，栈另管</td></tr>
 <tr><td>15</td><td>保留</td><td>—</td><td>—</td><td>—</td><td>保留给“非法池”断言值</td></tr>
 </tbody>
 </table>
@@ -538,6 +536,7 @@ typedef struct sz_slot {
 <div class="redline">
 <b>编号只追加，不重排，不回收。</b>句柄里冻着 pool 号，一旦某个构建把 <code>sem</code> 从 5 挪到 6，所有跨版本保存的句柄（NVM 里的、调试器里抓的、日志里记的）全部指向错误对象，而且不会报错——它仍然是一个合法句柄。裁剪掉某个池时，编号留空洞，<code>g_pools[5].slot_cnt = 0</code> 即可。
 </div>
+<div class="note"><b>BRINGUP 的任务对象与栈解耦。</b><code>OSZ_CFG_BRINGUP_STACK_SWAP=1</code> 时，池 1~4 的 <code>slot_cnt=0</code>，池 14 按 <code>BRINGUP_TASK_MAX</code> 提供 44 B TCB 槽；公共运行栈和后备区不经过对象句柄。量产时池 14 为 0，池 1~4 恢复固定档位，原 typical 容量账本不变。换栈只放宽栈容量，TCB 数量仍有明确编译期上限。</div>
 
 <h3>4.7 创建：五步，顺序不能换</h3>
 <pre><code>uint32_t sz_obj_create(uint8_t pool_id, uint8_t type, osz_id_t owner,
@@ -838,7 +837,20 @@ int sz_stack_alloc(uint8_t pool_id, uint8_t *slot_out)
 <tr><td>栈需求超过 8K</td><td>参数校验失败，不转 heap</td><td>创建参数需要重新评审</td></tr>
 </tbody></table></div>
 <div class="redline"><b>跨档借用会让容量报表说反话。</b>1K 不足却占用 2K，会让 2K 的 hwm 上升，而 1K 的真实缺口被藏起来。固定档位的价值正是“哪个档不够一眼可见”；耗尽计数与失败注入必须成对验收。</div>
-<div class="note"><b>不扩栈也是安全边界。</b>运行中的栈可能保存指向自身的局部变量地址，整体搬栈无法修复这些指针。本设计只在创建前选档，创建后栈尺寸不变。</div>
+<div class="note"><b>量产不扩栈也是安全边界。</b>运行中的栈可能保存指向自身的局部变量地址，改变执行基址无法修复这些指针。BRINGUP_STACK_SWAP 的例外只允许“同一运行基址 ↔ 后备区”复制，不把执行中的栈搬到不同地址，详见下节。</div>
+
+<h3>5.6.1 BRINGUP_STACK_SWAP：标定模式契约</h3>
+<p>架构 v0.10 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一 8K 运行基址，非运行任务的有效栈保存到 32K 连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。</p>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:24%">跨模块契约</th><th>硬约束</th></tr></thead><tbody>
+<tr><td>任务对象</td><td>池 14 提供独立 44 B TCB 槽，<code>BRINGUP_TASK_MAX</code> 是线程数上限；池 1~4 在本模式为空</td></tr>
+<tr><td>调度钩子</td><td>完整寄存器保存且切到独立调度/异常栈后调用；先换出 prev，再填毒并恢复 next，最后恢复寄存器</td></tr>
+<tr><td>镜像范围</td><td>连续保存 <code>[saved_sp, stack_top)</code>；填充值只做高水位统计，不逐字跳过有效区</td></tr>
+<tr><td>后备区失败</td><td>先紧凑化；仍不足触发 <code>OSZ_ERR_SWAP_EXHAUST</code> 系统异常，记录 needed/free/largest_hole，不返回普通 NOMEM</td></tr>
+<tr><td>异步引用</td><td>等待节点放 TCB/静态对象；DMA、异步驱动、延迟 IPC 不得跨切换持有任务栈地址</td></tr>
+<tr><td>溢出边界</td><td>避免因初始档位配小而溢出；单任务超过公共 8K 或守卫损坏仍立即报 <code>OSZ_ERR_OVERFLOW</code></td></tr>
+</tbody></table></div>
+<p>标定报告至少包含峰值并存任务数、每任务 <code>min_sp / peak_saved / fill_hwm</code>、后备区占用峰值、最大空洞、紧凑化次数与移动量。后备块格式、空闲块合并、紧凑化伪码和测试由《内存管理模块详细设计》§2.10 / §7.6 定义，本文不另建第二套算法。</p>
 
 <h3>5.7 隔离区：让“释放后还写”留下证据</h3>
 <p>释放之后，原主人仍持有指针并继续写入，是最难查的一类 bug——因为槽一旦被复用，写坏的是<b>别人的</b>数据，现场和肇事者完全无关。隔离区把“释放”和“可用”之间插一段等待，让越界写落在还没人用的槽上，至少能定位。</p>
@@ -1049,7 +1061,7 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 </div>
 
 <div class="warn">
-<b>表内 2990 / 5932 B 属内存模块，另 144 B 属任务与 DFX。</b>三者相加为 3134 / 6076 B，与架构 v0.9 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。四舍五入后仍为 3.1 / 5.9 KB，因此预算级结论不变，变化的是可逐项复核的精确值。
+<b>表内 2990 / 5932 B 属内存模块，另 144 B 属任务与 DFX。</b>三者相加为 3134 / 6076 B，与架构 v0.10 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，不改变本表量产口径。
 </div>
 <!-- ================= 06 ================= -->
 <section id="d6">
@@ -1898,7 +1910,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内核详细设计说明 · v1.2-draft · 对应架构 v0.9 · 2026-11-30</p>
+<p class="foot">OSZ 内核详细设计说明 · v1.3-draft · 对应架构 v0.10 · 2026-12-01<br>新增 BRINGUP_STACK_SWAP 跨模块契约；后备块、紧凑化、异常与验收细节由内存管理模块详细设计承载</p>
 </section>
 
 </div>

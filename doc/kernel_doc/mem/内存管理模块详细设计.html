@@ -92,11 +92,11 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.3-draft</span>
+      <span>版本：v2.4-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.9</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.2 §4 / §5</span>
-      <span>日期：2026-11-30</span>
+      <span>对应架构：v0.10</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.3 §4 / §5</span>
+      <span>日期：2026-12-01</span>
     </div>
   </div>
 </header>
@@ -133,7 +133,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <thead><tr><th style="width:16%">通路</th><th style="width:26%">管什么</th><th style="width:22%">失败模式</th><th>本模块是否管</th></tr></thead>
 <tbody>
 <tr><td>内核对象区</td><td>task / sem / evt / mtx / swt 的槽</td><td>槽耗尽</td><td><b>管</b>：池描述符、位图、槽表</td></tr>
-<tr><td>栈区</td><td>任务栈的四个档位</td><td>槽耗尽 / 栈溢出</td><td><b>管</b>：档位选择、耗尽、守卫、水线</td></tr>
+<tr><td>栈区</td><td>量产四档任务栈；BRINGUP 公共运行栈与后备区</td><td>槽耗尽 / 栈溢出 / 后备区耗尽</td><td><b>管</b>：档位、换入换出、紧凑化、守卫、水线</td></tr>
 <tr><td>应用 slab</td><td>16/32/64/128 定长块</td><td>某一尺寸类不足</td><td><b>管</b>：选档、槽表（可选）</td></tr>
 <tr><td>应用堆</td><td>变长块</td><td>碎片、慢、失败</td><td><b>管</b>：块头、切分、合并、尾标记</td></tr>
 </tbody>
@@ -144,7 +144,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <ul>
 <li><b>不做页表、不做 MMU 映射</b>。全部是物理地址直接寻址，PMP 分区不在本期（架构 §15.2 已列外）。</li>
 <li><b>不做对象语义</b>。信号量的计数、事件的位、任务的优先级由各模块自己维护；本模块只负责“给它一块合法内存，并在释放后让它失效”。</li>
-<li><b>不做调度</b>。但提供“当前上下文是谁”（<code>sz_cur_id()</code>），因为 <code>caller</code> 字段必须由它填。</li>
+<li><b>不做调度决策</b>。但提供 <code>sz_cur_id()</code>，并在 BRINGUP 构建提供由 arch/schedule 调用的换栈原语；选择 prev/next、保存与恢复寄存器仍归调度/arch。</li>
 <li><b>不做日志落盘</b>。泄漏统计靠槽表遍历 + 年龄排序，不依赖日志系统是否初始化。</li>
 </ul>
 
@@ -155,8 +155,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <table>
 <thead><tr><th style="width:22%">文档</th><th style="width:26%">回答什么</th><th style="width:22%">改它的触发条件</th><th>本模块怎么用它</th></tr></thead>
 <tbody>
-<tr><td>架构 v0.9</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
-<tr><td>全局约定 v1.2</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
+<tr><td>架构 v0.10</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
+<tr><td>全局约定 v1.3</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
 <tr><td>本文</td><td>本模块每个函数、每个字段、每条顺序</td><td>实现变更</td><td>—</td></tr>
 </tbody>
 </table>
@@ -167,13 +167,14 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.3 目标模型：从架构约束展开</h3>
-<p>本文不从现有实现反推设计。架构 v0.9 已确定四区模型、固定池号、对象槽表和档位边界，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
+<p>本文不从现有实现反推设计。架构 v0.10 已确定四区模型、固定池号、对象槽表、量产档位边界和 BRINGUP 换栈 ADR-M，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">架构输入</th><th style="width:30%">本模块展开</th><th>不可回退的结果</th></tr></thead><tbody>
 <tr><td>C2 确定性 / C3 可证明</td><td>池 + 位图，分配与释放按固定步骤执行</td><td>对象路径不依赖变长堆搜索</td></tr>
 <tr><td>ADR-D 可证明可追溯</td><td>槽表记录 owner/caller/ts，debug 可补 site</td><td>释放瞬间 gen 失效，不等槽复用</td></tr>
 <tr><td>ADR-K 对象模型</td><td>obj 8 B、TCB 40 B；对象遍历走池与槽表</td><td>对象体不增加诊断链</td></tr>
-<tr><td>§9.2 档位红线</td><td>按栈需求选一档，耗尽返回 NOMEM</td><td>不跨档、不转 heap、不动态扩栈</td></tr>
+<tr><td>§9.2 档位红线</td><td>量产按栈需求选一档，耗尽返回 NOMEM</td><td>不跨档、不转 heap、不动态扩栈</td></tr>
+<tr><td>ADR-M BRINGUP 换栈</td><td>公共 8K 运行栈 + 32K 后备区，同基址换入换出与紧凑化</td><td>仅独立 BRINGUP 构建；耗尽系统异常；量产无符号</td></tr>
 </tbody></table></div>
 <div class="warn"><b>本文的变更顺序固定。</b>如果某个目标字段、接口或容量值在架构里没有依据，先回到架构补 ADR，再同步全局约定与本文。禁止用旧代码里“已经这么写”充当设计理由。</div>
 
@@ -493,6 +494,50 @@ BUILD_BUG_ON(sizeof(sz_bitmap_t) != 32);</code></pre>
 <div class="redline">
 <b>前四条任何一条被改动，都是 ABI 破坏。</b><code>sz_slot_t</code> 从 12 变 16、<code>sz_pool_t</code> 从 16 变 20、<code>obj</code> 不在偏移 0——这三种改动都不会让编译失败，只会让运行期出现“句柄指向隔壁槽”“task 字段全部错位”这类无法用断点定位的现象。断言是唯一防线。
 </div>
+
+<h3>2.10 BRINGUP 换栈元数据（仅 ADR-M 构建）</h3>
+<p>本模式把 TCB 与栈存储解耦：池 14 的每个任务对象只有 <b>44 B</b>（TCB 40 + 守卫 4），不再附带 1/2/4/8K 栈体。所有任务共用一块公共运行区；每任务换栈记录常驻 <code>.bss</code>，后备块头位于 32K 后备区内部。量产构建这些类型和变量均不参与链接。</p>
+
+<pre><code>#define SZ_SWAP_NONE  0xFFFFFFFFu
+
+typedef struct {                    /* 24 B / 任务 */
+    uint32_t back_off;              /* 后备块相对基址；NONE=无镜像 */
+    uint16_t saved_len;             /* 当前镜像有效载荷，0..8192 */
+    uint16_t peak_saved;            /* 各次换出长度的最大值 */
+    uint16_t fill_hwm;              /* 填毒扫描估计的历史最高字节数 */
+    uint16_t state;                 /* FREE=0 / NEW=1 / BACKED=2 / ACTIVE=3 */
+    uint32_t swap_out_cnt;          /* 饱和或异常时也不回绕 */
+    uint32_t min_sp;                /* 切换点观察到的最低 SP（绝对地址） */
+    uint32_t last_ts;               /* 最近换出时刻，供报告排序 */
+} sz_swap_task_t;
+
+typedef struct {                    /* 16 B / 后备物理块 */
+    uint32_t size;                  /* 含本块头，16 B 对齐，不得为 0 */
+    uint32_t owner;                 /* 任务句柄；0=空闲块 */
+    uint32_t alloc_seq;             /* 换出序号，供碎片与年龄分析 */
+    uint32_t magic;                 /* 0x53575041，遍历前校验 */
+} sz_swap_blk_t;</code></pre>
+
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:24%">区域/变量</th><th style="width:24%">尺寸口径</th><th>说明</th></tr></thead><tbody>
+<tr><td>公共运行区</td><td>4 B 守卫 + 12 B 对齐 + 8192 B 栈 = <b>8208 B</b></td><td>栈体起址和 stack_top 均 16 B 对齐；所有任务使用同一地址</td></tr>
+<tr><td>后备区</td><td>标称 <b>32768 B</b>，Kconfig 可改</td><td>含全部 16 B 块头与碎片；不是可用净载荷</td></tr>
+<tr><td><code>g_swap_tasks[N]</code></td><td><code>24 × BRINGUP_TASK_MAX</code> B</td><td>按任务槽索引；ACTIVE 记录无后备镜像</td></tr>
+<tr><td>任务对象池 14</td><td><code>44 × BRINGUP_TASK_MAX</code> B，槽表另计</td><td>换栈不提供无限 TCB；达到上限仍按任务对象耗尽处理</td></tr>
+<tr><td>BRINGUP 位图/槽表</td><td>位图共 15×32 = 480 B；池 14 槽表 N×12/16 B</td><td>量产仍为 13×32 = 416 B；池 14 随模式裁掉</td></tr>
+<tr><td>中断/异常栈</td><td>2K / 1K，与量产一致</td><td>切换、紧凑化和异常记录不得使用公共任务栈</td></tr>
+</tbody></table></div>
+
+<div class="warn"><b>镜像目的地由长度推导。</b>镜像总是覆盖栈的高端连续区间，恢复地址为 <code>stack_top - saved_len</code>；<code>back_off</code> 只指向后备存储，绝不成为任务执行 SP。块头随紧凑化移动，任务记录通过 owner 句柄更新，外部不得缓存后备载荷指针。</div>
+
+<pre><code>BUILD_BUG_ON(sizeof(sz_swap_task_t) != 24);
+BUILD_BUG_ON(sizeof(sz_swap_blk_t)  != 16);
+BUILD_BUG_ON(OSZ_BRINGUP_RUN_STACK_BYTES == 0);
+BUILD_BUG_ON((OSZ_BRINGUP_RUN_STACK_BYTES &amp; 15u) != 0);
+BUILD_BUG_ON(OSZ_BRINGUP_RUN_STACK_BYTES &gt; 65535);
+BUILD_BUG_ON((OSZ_BRINGUP_BACKING_BYTES &amp; 15u) != 0);
+BUILD_BUG_ON(OSZ_BRINGUP_BACKING_BYTES &lt; 16 + OSZ_BRINGUP_RUN_STACK_BYTES);
+BUILD_BUG_ON(BRINGUP_TASK_MAX &gt; 255);</code></pre>
 </section>
 
 <!-- ================= 03 ================= -->
@@ -574,6 +619,10 @@ OSZ_CFG_SLAB_TRACK       → MEM_FEATURE_SLAB_TRACK
 <tbody>
 <tr><td><code>OSZ_CFG_MEM_DEBUG</code></td><td>n</td><td><b>y</b></td><td><code>site</code> 字段、槽表 12→16 B、隔离区、堆校验</td></tr>
 <tr><td><code>OSZ_CFG_SLAB_TRACK</code></td><td>n</td><td><b>y</b></td><td>slab 逐块溯源能力（1656 B）</td></tr>
+<tr><td><code>OSZ_CFG_BRINGUP_STACK_SWAP</code></td><td><b>n</b></td><td><b>n</b>，仅 bringup 显式 y</td><td>关闭即量产固定四档；开启才编译公共运行栈、后备区与换栈钩子</td></tr>
+<tr><td><code>OSZ_BRINGUP_RUN_STACK_BYTES</code></td><td>—</td><td>8192</td><td>公共运行栈上限；不是后备区容量</td></tr>
+<tr><td><code>OSZ_BRINGUP_BACKING_BYTES</code></td><td>—</td><td>32768</td><td>变长镜像总预算，含块头；耗尽系统异常</td></tr>
+<tr><td><code>BRINGUP_TASK_MAX</code></td><td>—</td><td>按板卡 RAM 显式配置</td><td>独立 TCB 上限，不能由后备区大小代替</td></tr>
 </tbody>
 </table>
 </div>
@@ -581,6 +630,7 @@ OSZ_CFG_SLAB_TRACK       → MEM_FEATURE_SLAB_TRACK
 <div class="note">
 <b>“debug 默认全开”是一条整体口径，不是逐项开关。</b>两个配置在 <code>OSZ_DEBUG</code> 下全部默认 y，理由是：debug 构建的目的就是“出问题时能查”，关掉任何一项都会在真正需要时发现没有。按 typical 精算，debug 相对 release 多 2942 B 静态开销，这在开发机上不构成约束。
 </div>
+<div class="redline"><b>BRINGUP_STACK_SWAP 不属于“debug 默认全开”。</b>它必须由独立构建显式开启，并与 PRODUCT_RELEASE 互斥；开启时池 1~4 为空、池 14 提供 TCB，关闭时池 14 为空且所有换栈符号、后备段和调度钩子调用均消失。禁止同一固件同时启用固定任务栈槽与公共运行栈。</div>
 
 <h3>3.5 依赖强度分级与环依赖禁令</h3>
 
@@ -803,7 +853,7 @@ static inline int sz_heap_ptr_ok(void *p)
 </div>
 
 <div class="warn">
-<b>精确合计与架构 v0.9 §12 对齐。</b>本表内存模块为 2990 / 5932 B；加上任务 <code>min_sp</code> 64 B 与 DFX 墓志铭环 80 B，全内核为 3134 / 6076 B，四舍五入仍是 3.1 / 5.9 KB。typical 槽数是 107（48+13+30+16），不是 105；守卫分为对象区 94 槽与栈区 13 槽，不能重复记账。
+<b>精确合计与架构 v0.10 §12 对齐。</b>本表只统计量产固定池，内存模块为 2990 / 5932 B；加上任务 <code>min_sp</code> 64 B 与 DFX 墓志铭环 80 B，全内核为 3134 / 6076 B，四舍五入仍是 3.1 / 5.9 KB。typical 槽数仍为 107（48+13+30+16），对象区 94 槽与栈区 13 槽的守卫不重复记账。BRINGUP 的 TCB、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
 </div>
 
 <h3>4.7 链接脚本要提供的段</h3>
@@ -840,6 +890,26 @@ static inline int sz_heap_ptr_ok(void *p)
 </tbody>
 </table>
 </div>
+
+<h3>4.8 BRINGUP 容量口径与标定报告</h3>
+<p>BRINGUP 不复用 §4.6 的量产 typical 账本。其任务相关 RAM 按 <code>44×N（TCB）+ 12/16×N（池14槽表）+ 24×N（换栈记录）+ 480（15池位图）+ 8208（默认运行区）+ BACKING_BYTES（后备区）</code> 单独计算，其他非任务池描述符与槽表仍按实际配置另计；后备块头已含在后备区内。默认 8K + 32K 的目的只是提供测量空间，不声称比固定池省 RAM。</p>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:28%">报告字段</th><th style="width:30%">采集方式</th><th>量产用途</th></tr></thead><tbody>
+<tr><td><code>task_count / task_count_peak</code></td><td>池 14 创建/销毁与 used 高水位</td><td>推导量产任务对象总量</td></tr>
+<tr><td><code>min_sp / peak_saved</code></td><td>完整保存上下文后的 SP 与换出长度</td><td>切换点实际用量的精确证据</td></tr>
+<tr><td><code>fill_hwm</code></td><td>换出前扫描本任务留下的填毒区域</td><td>补充切换间曾经到达的深度；属于估算，需加安全余量</td></tr>
+<tr><td><code>backing_used_peak / largest_hole</code></td><td>后备物理块遍历</td><td>区分总量不足与碎片不足</td></tr>
+<tr><td><code>compact_cnt / compact_bytes_peak</code></td><td>每次紧凑化累计</td><td>说明测试是否覆盖移动与元数据更新</td></tr>
+<tr><td><code>needed / free / largest_hole</code></td><td>后备耗尽异常快照</td><td>给出下一次 BRINGUP 扩容依据</td></tr>
+</tbody></table></div>
+<pre><code>&gt; stk-swap report
+TASK  last_len  peak_saved  fill_hwm  min_sp      swaps  suggested_tier
+3     640       1216        1480      0x20001B50  42     2K
+7     384       768         960       0x20001D10  19     2K
+9     0         3072        3584      0x20001410  8      8K
+SUMMARY tasks=12 peak=12 backing_peak=17360 compact=3 max_move=8192
+NOTE suggested_tier 仅由 BRINGUP 数据初筛；量产仍须叠加静态调用链与 §4.2 安全系数。</code></pre>
+<div class="warn"><b>不能用后备区总峰值直接给任务分档。</b>后备区峰值反映多个任务镜像的总和；每任务档位数必须由该任务自己的高水位决定。填充扫描可能遇到“真实数据恰好等于填充值”，因此它是高水位估计而非形式化证明。</div>
 </section>
 
 <!-- ================= 05 ================= -->
@@ -866,6 +936,9 @@ static inline int sz_heap_ptr_ok(void *p)
 <tr><td><code>sz_quarantine_expire</code></td><td>到期归还</td><td>任务 / ISR</td><td>随 alloc</td><td>最多 8 次检查</td></tr>
 <tr><td><code>sz_leak_find_or_add</code></td><td>按 owner 聚合</td><td>仅 shell</td><td>不需要</td><td>16 次线性查</td></tr>
 <tr><td><code>sz_slot_guard_arm / check</code></td><td>布守卫 / 校验守卫</td><td>创建 / 销毁</td><td>随槽操作</td><td>2 条</td></tr>
+<tr><td><code>sz_swap_out / sz_swap_in</code></td><td>BRINGUP 镜像保存 / 同基址恢复</td><td>仅切换钩子</td><td>调度临界区</td><td>O(len)</td></tr>
+<tr><td><code>sz_swap_compact</code></td><td>后备区紧凑化并更新任务记录</td><td>仅换出分配失败时</td><td>调度临界区</td><td>O(后备区)</td></tr>
+<tr><td><code>sz_swap_free_coalesce</code></td><td>释放后备块并物理相邻合并</td><td>换入后 / 销毁</td><td>调度临界区</td><td>O(物理块数)</td></tr>
 </tbody>
 </table>
 </div>
@@ -1121,9 +1194,31 @@ static inline int sz_slot_guard_ok(void *slot_mem, uint16_t sz)
 </tbody>
 </table>
 </div>
-</section>
 
-<!-- ================= 06 ================= -->
+<h3>5.10 BRINGUP 后备块分配、释放与紧凑化</h3>
+<p>后备区是物理块序列，不使用应用堆，也不返回堆指针。每块至少 16 B，长度 16 B 对齐；有效镜像紧跟块头。分配所需总长度为 <code>align16(16 + saved_len)</code>，剩余不足 32 B 时不切出碎块。</p>
+<pre><code>sz_swap_blk_t *sz_swap_alloc(osz_hdl_t owner, uint16_t len)
+{
+    need = ALIGN16(16 + len);
+    blk = sz_swap_first_fit(need);       /* 遍历时校验 size/边界/magic */
+    if (!blk) {
+        sz_swap_compact();               /* 全部存活块向低地址 memmove */
+        blk = sz_swap_first_fit(need);   /* 紧凑化后只再扫描一次 */
+    }
+    if (!blk)
+        sz_swap_exhaust(owner, len);     /* 记录后系统异常，不返回 */
+
+    sz_swap_split_or_merge_tail(blk, need);
+    blk-&gt;owner = owner;
+    blk-&gt;alloc_seq = ++g_swap_seq;
+    blk-&gt;magic = SZ_SWAP_MAGIC;
+    g_swap_tasks[slot_of(owner)].back_off = byte_off(blk, g_swap_base);
+    return blk;
+}</code></pre>
+<p><b>紧凑化按地址从低到高执行。</b>遇到存活块时，用 <code>memmove</code> 把“块头 + 载荷”移动到下一个低地址写游标，并根据 owner 更新对应 <code>g_swap_tasks[].back_off</code>；空闲块不复制。所有存活块写完后，剩余高端空间只保留一个合法空闲块。块大小为 0、非 16 B 对齐、越过区尾或 magic 错误都视为状态损坏，直接 <code>CORRUPT</code> 系统异常。</p>
+<p>换入或任务销毁后，先把块 owner 清零，再重新遍历物理块并合并所有相邻空闲块。采用全扫描换实现简单：该路径只存在 BRINGUP，允许 O(块数)，但禁止把同一函数复用到量产应用堆热路径。</p>
+<div class="redline"><b>换出分配必须先于公共运行区填毒。</b>如果最终容量不足，prev 的完整上下文和运行栈仍在原处，异常现场可以同时转储当前任务与后备区；禁止先清公共栈再尝试分配。</div>
+</section>
 <section id="m6">
 <h2><span class="no">06</span>对外接口设计</h2>
 <p class="lead">9 个对外接口。每个都给完整签名、参数含义、错误码、以及“在什么上下文里不许调用”。</p>
@@ -1160,6 +1255,7 @@ static inline int sz_slot_guard_ok(void *slot_mem, uint16_t sz)
 <tr><td>3</td><td>写 16 个池描述符（含 <code>slot_cnt=0</code> 的空池）</td><td>空池不写：句柄 pool 域指向它时读到垃圾 <code>slot_cnt</code></td></tr>
 <tr><td>4</td><td>槽表全清 0，状态置 FREE</td><td>—</td></tr>
 <tr><td>5</td><td>堆两端写哨兵，建首个空闲块</td><td>先建块后写哨兵：首块 <code>size</code> 可能覆盖尾哨兵</td></tr>
+<tr><td>6</td><td>BRINGUP：初始化任务记录与后备区首块，布公共栈守卫并整栈填毒</td><td>漏掉则首次调度无法区分 NEW/FREE，或把上电垃圾算进高水位</td></tr>
 </tbody>
 </table>
 </div>
@@ -1171,6 +1267,9 @@ static inline int sz_slot_guard_ok(void *slot_mem, uint16_t sz)
     sz_pools_init();               /* ③ 16 个描述符 */
     sz_slots_clear_all();          /* ④ 槽表归零 */
     sz_heap_init();                /* ⑤ 哨兵 + 首块 */
+#if OSZ_CFG_BRINGUP_STACK_SWAP
+    sz_swap_init();                /* ⑥ 记录 FREE、后备首块、公共守卫与填毒 */
+#endif
 }</code></pre>
 
 <h3>6.3 osz_alloc_tracked：唯一允许被调用的分配入口</h3>
@@ -1294,21 +1393,25 @@ DEAD(task:5)    3    360      42  app/xfer.c:57</code></pre>
 <table>
 <thead><tr><th style="width:26%">宏</th><th style="width:12%">code</th><th style="width:26%">触发点</th><th>是否可恢复</th></tr></thead>
 <tbody>
-<tr><td><code>OSZ_ERR_NOMEM</code></td><td>1</td><td>池无空槽 / 堆无连续块</td><td>可：换档、延迟重试</td></tr>
+<tr><td><code>OSZ_ERR_NOMEM</code></td><td>1</td><td>池无空槽 / 堆无连续块</td><td>可：延迟重试或修改配置</td></tr>
 <tr><td><code>OSZ_ERR_INVAL</code></td><td>2</td><td>指针不在堆区间、未对齐</td><td>不可：调用方 bug</td></tr>
 <tr><td><code>OSZ_ERR_DEAD</code></td><td>3</td><td>重复释放、句柄已失效</td><td>不可：逻辑 bug</td></tr>
 <tr><td><code>OSZ_ERR_CORRUPT</code></td><td>4</td><td>位图与槽表不一致、块头被踩</td><td>不可：内存已被破坏</td></tr>
 <tr><td><code>OSZ_ERR_NOSYS</code></td><td>5</td><td>目标池 <code>slot_cnt = 0</code>（被裁）</td><td>不可：配置问题</td></tr>
-<tr><td><code>OSZ_ERR_OVERFLOW</code></td><td>6</td><td>栈守卫被改写</td><td>不可：栈已溢出</td></tr>
+<tr><td><code>OSZ_ERR_OVERFLOW</code></td><td>6</td><td>栈守卫被改写或公共栈 SP 越界</td><td>不可：栈已溢出，BRINGUP 直接系统异常</td></tr>
+<tr><td><code>OSZ_ERR_SWAP_EXHAUST</code></td><td>7</td><td>BRINGUP 后备区紧凑化后仍无连续块</td><td>不可：保存标定现场后系统异常</td></tr>
 </tbody>
 </table>
 </div>
+
+<h3>6.9 BRINGUP 标定报告接口</h3>
+<p><code>os_mem --stack-swap</code> 输出 §4.8 的逐任务与汇总报告；<code>os_mem --stack-swap-reset</code> 只在系统静止或外部调度已停止时清统计并重新填毒，运行中禁止重置。接口直接读取静态记录，不分配堆内存；量产构建命令返回 <code>NOSYS</code>，不得输出一份全 0 的伪报告。</p>
 </section>
 
 <!-- ================= 07 ================= -->
 <section id="m7">
 <h2><span class="no">07</span>算法与流程设计</h2>
-<p class="lead">五条流程：分配分流、栈耗尽、释放与隔离、堆切分合并、泄漏扫描。每条都给完整框图与逐判定说明。</p>
+<p class="lead">六条流程：分配分流、栈耗尽、释放与隔离、堆切分合并、泄漏扫描、BRINGUP 换栈。每条都给完整框图与逐判定说明。</p>
 
 <h3>7.1 一次分配走哪条路</h3>
 <p>分配请求分两类，<b>分流发生在最外层，不在池内部</b>：</p>
@@ -1406,7 +1509,7 @@ DEAD(task:5)    3    360      42  app/xfer.c:57</code></pre>
 <tr><td>成功</td><td>槽表、任务头、守卫和上下文全部初始化后再发布句柄</td></tr>
 <tr><td>失败</td><td><code>exhaust_cnt++</code> 并返回 NOMEM，任务创建整体失败</td></tr>
 </tbody></table></div>
-<div class="redline"><b>不允许“先建后扩”。</b>栈内可能有指向栈自身的指针，搬栈后无法逐一修复。创建前选错档可以改配置，创建后扩栈不是本设计提供的补救路径。</div>
+<div class="redline"><b>量产不允许“先建后扩”。</b>固定栈的执行基址不能迁移，创建前选错档只能改配置。BRINGUP_STACK_SWAP 是另一套互斥构建：它不改变执行基址，只按 §7.6 在同基址运行区与后备区之间复制有效镜像。</div>
 
 <h3>7.3 释放与隔离的状态迁移</h3>
 
@@ -1532,7 +1635,73 @@ sz_leak_sort(g_leak, n);
 <b>“活的久”与“泄漏”是两个判断，绝不能合并成一个分数。</b>常驻对象（系统日志信号量）天生活得久，按年龄排在最前但它不是泄漏。只有 <code>owner</code> 已销毁、对象仍在，才是无争议的泄漏——这也是为什么 <code>owner</code> 必须存，且必须能判定“这个 owner 还活着吗”。
 </div>
 
-<h3>7.6 复杂度汇总</h3>
+<h3>7.6 BRINGUP 换出、换入与耗尽</h3>
+<p>该流程只在完整寄存器现场已经保存、CPU 已切到独立调度/异常栈之后进入。prev 可以为空（首次调度），next 必须是 NEW 或 BACKED；不得出现两个 ACTIVE 任务。池 14 创建成功时将记录从 FREE 改为 NEW；销毁 BACKED 任务时释放后备块并回到 FREE，销毁 ACTIVE 任务则先由切换钩子完成换出。</p>
+
+<div class="svgbox"><svg viewBox="0 0 900 700" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="BRINGUP换栈流程">
+<defs><marker id="swap-arrow" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#6b7788"/></marker><marker id="swap-red-arrow" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#c0392b"/></marker></defs>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="235" y="18" width="430" height="58" rx="10" fill="#e8f0f9" stroke="#145c9e" stroke-width="1.5"/>
+<text x="450" y="43" font-size="16" text-anchor="middle" fill="#123c63" font-weight="700">进入调度切换钩子</text><text x="450" y="65" font-size="13" text-anchor="middle" fill="#526375">寄存器已保存，当前使用独立调度栈</text>
+<line x1="450" y1="76" x2="450" y2="96" stroke="#6b7788" stroke-width="1.6" marker-end="url(#swap-arrow)"/>
+<rect x="235" y="98" width="430" height="62" rx="10" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/>
+<text x="450" y="124" font-size="15" text-anchor="middle" fill="#24313f" font-weight="700">校验 prev：SP 范围 + 低位守卫</text><text x="450" y="148" font-size="12.5" text-anchor="middle" fill="#5c6675">失败立即 OVERFLOW，不复制任何镜像</text>
+<line x1="450" y1="160" x2="450" y2="180" stroke="#6b7788" stroke-width="1.6" marker-end="url(#swap-arrow)"/>
+<rect x="235" y="182" width="430" height="62" rx="10" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/>
+<text x="450" y="208" font-size="15" text-anchor="middle" fill="#24313f" font-weight="700">计算 len = stack_top - saved_sp</text><text x="450" y="232" font-size="12.5" text-anchor="middle" fill="#5c6675">更新 min_sp / peak_saved / fill_hwm</text>
+<line x1="450" y1="244" x2="450" y2="264" stroke="#6b7788" stroke-width="1.6" marker-end="url(#swap-arrow)"/>
+<polygon points="450,266 585,312 450,358 315,312" fill="#fff" stroke="#a05a00" stroke-width="1.5"/>
+<text x="450" y="307" font-size="14.5" text-anchor="middle" fill="#7a4400" font-weight="700">后备块分配成功？</text><text x="450" y="329" font-size="12" text-anchor="middle" fill="#7b664c">首次适配失败则先紧凑化</text>
+<path d="M585,312 L775,312 L775,334" fill="none" stroke="#c0392b" stroke-width="1.7" marker-end="url(#swap-red-arrow)"/><text x="650" y="300" font-size="13" text-anchor="middle" fill="#c0392b" font-weight="700">否</text>
+<rect x="680" y="336" width="190" height="110" rx="10" fill="#fdeeec" stroke="#c0392b" stroke-width="1.5"/>
+<text x="775" y="362" font-size="14" text-anchor="middle" fill="#8e2a1f" font-weight="700">SWAP_EXHAUST</text><text x="775" y="386" font-size="11.5" text-anchor="middle" fill="#7c4038">记录 needed / free</text><text x="775" y="406" font-size="11.5" text-anchor="middle" fill="#7c4038">与 largest_hole</text><text x="775" y="430" font-size="11.5" text-anchor="middle" fill="#865d57">prev 栈完整，系统异常</text>
+<line x1="450" y1="358" x2="450" y2="378" stroke="#6b7788" stroke-width="1.6" marker-end="url(#swap-arrow)"/><text x="468" y="375" font-size="13" fill="#1d7a54" font-weight="700">是</text>
+<rect x="235" y="380" width="430" height="58" rx="10" fill="#eef7f2" stroke="#1d7a54" stroke-width="1.5"/>
+<text x="450" y="405" font-size="15" text-anchor="middle" fill="#14543a" font-weight="700">复制 prev 有效区到后备载荷</text><text x="450" y="428" font-size="12.5" text-anchor="middle" fill="#526c60">状态 ACTIVE → BACKED</text>
+<line x1="450" y1="438" x2="450" y2="458" stroke="#6b7788" stroke-width="1.6" marker-end="url(#swap-arrow)"/>
+<rect x="235" y="460" width="430" height="62" rx="10" fill="#eef7f2" stroke="#1d7a54" stroke-width="1.5"/>
+<text x="450" y="486" font-size="15" text-anchor="middle" fill="#14543a" font-weight="700">公共 8K 填毒，再恢复 next</text><text x="450" y="510" font-size="12.5" text-anchor="middle" fill="#526c60">复制到 stack_top-next.len；NEW 则构造首帧</text>
+<line x1="450" y1="522" x2="450" y2="542" stroke="#6b7788" stroke-width="1.6" marker-end="url(#swap-arrow)"/>
+<rect x="235" y="544" width="430" height="58" rx="10" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/>
+<text x="450" y="569" font-size="15" text-anchor="middle" fill="#24313f" font-weight="700">释放 next 后备块并合并空洞</text><text x="450" y="592" font-size="12.5" text-anchor="middle" fill="#5c6675">next 标记 ACTIVE，后备偏移置 NONE</text>
+<line x1="450" y1="602" x2="450" y2="622" stroke="#6b7788" stroke-width="1.6" marker-end="url(#swap-arrow)"/>
+<rect x="285" y="624" width="330" height="52" rx="10" fill="#e8f0f9" stroke="#145c9e" stroke-width="1.5"/>
+<text x="450" y="656" font-size="15" text-anchor="middle" fill="#123c63" font-weight="700">恢复寄存器，返回同一运行基址</text>
+</g></svg><figcaption>图 6　BRINGUP 换栈顺序：prev 未安全换出前，公共运行区绝不清空；容量失败是带现场的系统异常。</figcaption></div>
+
+<pre><code>void sz_bringup_switch(task prev, task next)
+{
+    /* 调用者：寄存器已保存，已离开公共任务栈，调度临界区已建立 */
+    if (prev) {
+        sp  = prev-&gt;ctx-&gt;sp;
+        if (sp &lt; g_run_base || sp &gt; g_run_top || !guard_ok())
+            sz_swap_panic(OSZ_ERR_OVERFLOW, prev);
+
+        sz_swap_measure(prev, sp);       /* min_sp/peak_saved/fill_hwm */
+        len = g_run_top - sp;            /* 连续有效区，16 B 对齐 */
+        blk = sz_swap_alloc(prev-&gt;handle, len);  /* 内含紧凑化/耗尽异常 */
+        memcpy(blk + 1, (void *)sp, len);
+        prev-&gt;swap.saved_len = len;
+        prev-&gt;swap.state = SZ_SWAP_BACKED;
+    }
+
+    memset(g_run_base, SZ_STACK_FILL, OSZ_BRINGUP_RUN_STACK_BYTES);
+    if (next-&gt;swap.state == SZ_SWAP_BACKED) {
+        blk = swap_blk_of(next);
+        memcpy(g_run_top - next-&gt;swap.saved_len,
+               blk + 1, next-&gt;swap.saved_len);
+        sz_swap_free_coalesce(blk);      /* 复制完成之后才释放 */
+    } else if (next-&gt;swap.state == SZ_SWAP_NEW) {
+        arch_task_init_frame(next, g_run_top);
+    } else {
+        sz_swap_panic(OSZ_ERR_CORRUPT, next);
+    }
+    next-&gt;swap.back_off = SZ_SWAP_NONE;
+    next-&gt;swap.state = SZ_SWAP_ACTIVE;
+}</code></pre>
+<div class="warn"><b>任务销毁也走同一所有权。</b>BACKED 任务可直接释放后备块；ACTIVE 任务必须先完成换出，不能在公共栈仍被使用时销毁其镜像或记录。任何异步等待节点、DMA 或延迟 IPC 引用都必须放 TCB/静态对象，禁止指向将被另一任务覆盖的公共栈。</div>
+
+<h3>7.7 复杂度汇总</h3>
 <div class="tbl-wrap">
 <table>
 <thead><tr><th style="width:26%">操作</th><th style="width:18%">时间复杂度</th><th style="width:20%">最坏指令量级</th><th>是否热路径</th></tr></thead>
@@ -1545,6 +1714,8 @@ sz_leak_sort(g_leak, n);
 <tr><td>heap 释放 + 合并</td><td>O(1)</td><td>~20</td><td>否</td></tr>
 <tr><td>泄漏扫描</td><td>O(槽数 × 行数)</td><td>数千</td><td><b>否</b>（仅 shell）</td></tr>
 <tr><td>栈水线扫描</td><td>O(栈大小/4)</td><td>2K 栈 ~512 次</td><td><b>否</b>（仅命令）</td></tr>
+<tr><td>BRINGUP 换出/换入</td><td>O(len_out + 8K 填毒 + len_in)</td><td>随镜像变化</td><td>是，但仅 BRINGUP，无实时承诺</td></tr>
+<tr><td>BRINGUP 紧凑化</td><td>O(后备区字节数)</td><td>最坏移动全部存活镜像</td><td>仅容量碎片触发</td></tr>
 </tbody>
 </table>
 </div>
@@ -1564,7 +1735,7 @@ sz_leak_sort(g_leak, n);
 <tbody>
 <tr><td><code>sz_slot_take</code></td><td>~30</td><td>0.3 μs</td><td>位图 8 次比较 + 槽表 4 次写</td><td>不能：写槽表必须原子</td></tr>
 <tr><td><code>sz_slot_release</code></td><td>~15</td><td>0.15 μs</td><td>gen++ + 摘链 + 计数</td><td>不能：摘链必须原子</td></tr>
-<tr><td><code>sz_stack_alloc</code></td><td>~90</td><td>0.5 μs</td><td>最多 3 次 <code>sz_slot_take</code></td><td>可：仅任务创建期，不在运行热路径</td></tr>
+<tr><td><code>sz_stack_alloc</code></td><td>~30</td><td>0.3 μs</td><td>请求池 1 次 <code>sz_slot_take</code></td><td>仅任务创建期，不在运行热路径</td></tr>
 <tr><td><code>sz_heap_carve</code></td><td>O(n)</td><td><b>不可预测</b></td><td>遍历块数</td><td>不可：这就是堆被限制在初始化期的原因</td></tr>
 </tbody>
 </table>
@@ -1612,13 +1783,22 @@ sz_leak_sort(g_leak, n);
 <table>
 <thead><tr><th style="width:26%">约束</th><th style="width:26%">原因</th><th>检查方式</th></tr></thead>
 <tbody>
-<tr><td>切换路径不许调用本模块</td><td>切换是 μs 级热路径，任何分配都会摊薄</td><td>编译期符号检查：<code>switch.S</code> 不引用 <code>osz_mem_*</code></td></tr>
+<tr><td>切换路径不许调用本模块</td><td>量产切换是 μs 级热路径，任何分配都会摊薄</td><td>量产符号检查：<code>switch.S</code> 不引用 <code>osz_mem_*</code>；BRINGUP 仅允许专用换栈钩子</td></tr>
 <tr><td>ISR 只允许池操作，不允许 heap</td><td>heap 是 O(n) 且有随机访存</td><td><code>sz_heap_alloc</code> 入口加 <code>OSZ_ASSERT(!sz_in_isr())</code></td></tr>
 <tr><td>销毁钩子必须在“已不在该栈上执行”之后</td><td>见全局约定 §6.2：先换 sp 再清理</td><td>销毁接口文档写明，代码中不起作用</td></tr>
 <tr><td>耗尽只在任务上下文发生</td><td>ISR 里创建任务不合法（任务必须有栈帧初始化）</td><td>入口断言</td></tr>
 </tbody>
 </table>
 </div>
+
+<h3>8.5 BRINGUP 实时性豁免的边界</h3>
+<p>BRINGUP 换栈明确不继承本章的量产延迟承诺。一次切换包含换出复制、8K 填毒、换入复制；碎片不足时还增加紧凑化移动。其耗时随镜像长度、块数和后备区占用变化，不能写成固定 O(1)。</p>
+<ul>
+<li>整个换栈原语在调度临界区执行，不允许嵌套触发第二次换栈；ISR 若被允许进入，只能使用独立中断栈且不得访问换栈元数据。</li>
+<li>异常记录使用静态缓冲和已保存寄存器，不能再调用后备区分配；否则容量异常会递归。</li>
+<li>BRINGUP 可以用于功能跑通和容量标定，不能据此签署控制周期、中断延迟或 WCET 结论。</li>
+<li>量产验收同时检查换栈符号、后备段和钩子引用均为 0；只把开关设为 n 但仍链入代码不算闭环。</li>
+</ul>
 </section>
 
 <!-- ================= 09 ================= -->
@@ -1639,6 +1819,7 @@ sz_leak_sort(g_leak, n);
 <tr><td><code>OSZ_CFG_MEM_DEBUG</code></td><td>n</td><td>仅 debug</td><td>仅 debug</td><td>858 + 槽表 ×4/槽</td><td>无 <code>site</code>、无隔离区、无堆校验</td></tr>
 <tr><td><code>OSZ_CFG_LEAK_SCAN</code></td><td>n</td><td>y</td><td>y</td><td>192</td><td>无泄漏报表（<code>os_mem --leak</code> 不可用）</td></tr>
 <tr><td><code>OSZ_CFG_STACK_WATERMARK</code></td><td>n</td><td>y</td><td>y</td><td>0（只省代码）</td><td>无剩余栈查询</td></tr>
+<tr><td><code>OSZ_CFG_BRINGUP_STACK_SWAP</code></td><td>n</td><td>n（独立构建 y）</td><td>n</td><td>8208 + 后备区 + 24×N + 换栈代码</td><td>关闭即固定四档；无换栈报告</td></tr>
 </tbody>
 </table>
 </div>
@@ -1769,7 +1950,17 @@ if (sz_stack_overflowed(t)) {
     sz_task_stack_report(t);   /* 打印剩余为 0 + 任务 id */
     return OSZ_E(OSZ_SS_MEM, OSZ_ERR_OVERFLOW);
 }</code></pre>
-<p>栈溢出<b>不自动修复、不自动扩栈</b>。能做的只有：让下次调度跳过该任务（如果调用点在销毁路径），或上报后由业务决定。</p>
+<p>量产栈溢出<b>不自动修复、不自动扩栈</b>。BRINGUP 模式下，公共栈守卫损坏或 SP 越界直接进系统异常；公共 8K 只消除初始档位配小造成的提前溢出，不允许把超过 8K 的任务继续运行到后备区。</p>
+
+<h4>路径 5：BRINGUP 后备区耗尽（标定异常）</h4>
+<pre><code>/* 首次适配与紧凑化后仍失败；此时 prev 运行栈尚未清毒 */
+g_swap_fault.needed       = ALIGN16(16 + len);
+g_swap_fault.free         = sz_swap_free_bytes();
+g_swap_fault.largest_hole = sz_swap_largest_hole();
+g_swap_fault.owner        = owner;
+g_swap_fault.task_count   = g_pools[14].used;
+return osz_panic(OSZ_E(OSZ_SS_MEM, OSZ_ERR_SWAP_EXHAUST));</code></pre>
+<p>该路径不是 L1 分配失败，而是 BRINGUP 标定配置不足。异常快照还必须包含后备区峰值、紧凑化次数和块表摘要；紧凑化已解决全部可合并碎片后仍不足，才允许定性为真实容量不足。禁止返回 NOMEM 让调度继续，也禁止先清公共栈再上报。</p>
 
 <h3>10.3 三道守卫的能力对照</h3>
 <div class="tbl-wrap">
@@ -1777,7 +1968,7 @@ if (sz_stack_overflowed(t)) {
 <thead><tr><th style="width:18%">守卫</th><th style="width:22%">位置</th><th style="width:26%">能抓到</th><th style="width:24%">抓不到</th></tr></thead>
 <tbody>
 <tr><td>槽尾 canary</td><td>槽末 4 B</td><td>对象内部越界写（超过载荷边界）</td><td>写到别的槽里（跨槽越界）</td></tr>
-<tr><td>栈守卫</td><td>任务槽偏移 44</td><td>栈向下溢出</td><td>栈内局部数组越界但未触底</td></tr>
+<tr><td>栈守卫</td><td>任务槽偏移 44；BRINGUP 为公共运行区低位 4 B</td><td>栈向下溢出</td><td>栈内局部数组越界但未触底</td></tr>
 <tr><td>堆尾标记</td><td>每块末 4 B</td><td>块内越界 + 支撑反向合并</td><td>跨多块的远距离越界</td></tr>
 </tbody>
 </table>
@@ -1888,7 +2079,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <h3>11.3 用例清单</h3>
-<p>22 条，每条都给“构造 / 断言 / 覆盖的风险”。前 12 条对应全局约定 §14.1 的验证点，后 10 条是本模块新增的边界：</p>
+<p>31 条，每条都给“构造 / 断言 / 覆盖的风险”。前 12 条对应全局约定 §14.1 的验证点，13~22 覆盖固定内存路径，23~31 覆盖独立 BRINGUP 换栈模式：</p>
 
 <div class="tbl-wrap">
 <table>
@@ -1916,6 +2107,15 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 <tr><td>20</td><td>debug 构建释放后连分 8 次</td><td>第 8 次时该槽才可用</td><td>隔离到期</td></tr>
 <tr><td>21</td><td>裁掉 sem 池（<code>slot_cnt=0</code>）</td><td>创建返回 <code>NOSYS</code>，不影响其他池</td><td>裁剪</td></tr>
 <tr><td>22</td><td>init 前后各调一次 stat</td><td>init 前全 0，init 后容量正确</td><td>顺序</td></tr>
+<tr><td>23</td><td>两个任务持有各自栈内指针并反复换入换出</td><td>有效区逐字节一致，恢复后指针仍指同一公共基址且内容正确</td><td>同基址恢复</td></tr>
+<tr><td>24</td><td>有效栈区写入等于填充值的变量与寄存器现场</td><td>这些字节随连续镜像保存，不被填毒逻辑跳过</td><td>有效数据判定</td></tr>
+<tr><td>25</td><td>NEW 任务首次调度</td><td>公共区先填毒，初始帧构造在 stack_top 下，next 无后备块</td><td>首次调度</td></tr>
+<tr><td>26</td><td>换入中间任务并释放其前后均空闲的块</td><td>三块合成一个物理空闲块，size 等于总和</td><td>双向空洞合并</td></tr>
+<tr><td>27</td><td>构造总空闲足够、最大空洞不足的碎片</td><td>发生一次紧凑化；全部存活镜像一致，back_off 全部更新</td><td>紧凑化</td></tr>
+<tr><td>28</td><td>紧凑化后仍不足</td><td>触发 SWAP_EXHAUST；needed/free/largest_hole 正确；prev 栈未清</td><td>异常现场</td></tr>
+<tr><td>29</td><td>公共栈 SP 越界或守卫被改</td><td>触发 OVERFLOW，不执行后备分配和换入</td><td>8K 硬上限</td></tr>
+<tr><td>30</td><td>随机换入换出、变长分配、销毁与紧凑化</td><td>至少 200 种子；镜像、块覆盖、owner、总容量守恒均通过</td><td>随机模型</td></tr>
+<tr><td>31</td><td>PRODUCT_RELEASE 构建</td><td>池 1~4 正常、池 14 为 0；换栈符号/后备段/钩子引用均为 0</td><td>量产隔离</td></tr>
 </tbody>
 </table>
 </div>
@@ -1926,7 +2126,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 <thead><tr><th style="width:24%">维度</th><th style="width:26%">目标</th><th>怎么测</th></tr></thead>
 <tbody>
 <tr><td>行覆盖</td><td>≥ 95%</td><td><code>gcov</code>，排除 panic 分支</td></tr>
-<tr><td>分支覆盖</td><td>≥ 90%</td><td>同上；失败分支必须被 22 条用例覆盖到</td></tr>
+<tr><td>分支覆盖</td><td>≥ 90%</td><td>同上；失败分支必须被 31 条用例覆盖到</td></tr>
 <tr><td>关中断平衡</td><td>100%</td><td>桩里计数，每个用例结束时断言归零</td></tr>
 <tr><td>尺寸断言</td><td>编译期通过</td><td><code>BUILD_BUG_ON</code> 全部编译通过</td></tr>
 <tr><td>静态开销</td><td>与 §4.6 表逐项一致</td><td><code>size</code> 工具读 <code>.bss</code> 差值</td></tr>
@@ -1951,6 +2151,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 <tr><td>5</td><td>位图 416 B 是否接受</td><td>minimal 档占静态 8.4%</td><td>可退化为 <code>next_hint</code>（+107 B）</td></tr>
 <tr><td>6</td><td>多 hart 分段锁</td><td>结构体留位，本期不实现</td><td>—</td></tr>
 <tr><td>7</td><td>PMP 分区</td><td>明确排在本期之后</td><td>—</td></tr>
+<tr><td>8</td><td>BRINGUP 8K 运行区 / 32K 后备区</td><td>设计已闭环；默认值是标定起点，TASK_MAX 独立配置</td><td>不阻塞编码；容量不足按设计系统异常并据报告调整</td></tr>
 </tbody>
 </table>
 </div>
@@ -1960,8 +2161,8 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块详细设计 · v2.3-draft · 2026-11-30<br>
-全局约定见 <code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.2 §4 / §5；<br>架构决策见 <code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.9</p>
+<p class="foot">OSZ 内存管理模块详细设计 · v2.4-draft · 2026-12-01<br>
+全局约定见 <code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.3 §4 / §5；<br>架构决策见 <code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.10 ADR-M；BRINGUP 换栈仅用于标定，量产固定四档语义不变</p>
 </section>
 
 </div>

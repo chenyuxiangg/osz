@@ -98,10 +98,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.9 定稿 · 待复审</span>
-      <span>版本：v0.9</span>
-      <span>日期：2026-11-30</span>
-      <span>基线：main @ 920bcc5</span>
+      <span>状态：v0.10 定稿 · 待复审</span>
+      <span>版本：v0.10</span>
+      <span>日期：2026-12-01</span>
+      <span>基线：main @ eef5ce1</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
     </div>
   </div>
@@ -828,7 +828,7 @@ OSZ 两者都要：<b>槽内无头（元数据健壮）+ 槽表记 type/owner/si
 <table>
 <thead><tr><th style="width:26%">表象</th><th style="width:24%">根因</th><th>机制</th></tr></thead>
 <tbody>
-<tr><td>踩内存、踩栈</td><td>越界写</td><td>槽首尾 canary + 每栈 16 B 守卫 + 槽表 size 与实际类型比对</td></tr>
+<tr><td>踩内存、踩栈</td><td>越界写</td><td>槽首尾 canary + 每栈 4 B 守卫（对齐填充另计）+ 槽表 size 与实际类型比对</td></tr>
 <tr><td>重复释放、释放后使用</td><td>释放后状态没变</td><td><code>state</code> + <code>gen</code> + 毒值（§8 已定，不重复）</td></tr>
 <tr><td>泄漏</td><td>归属丢失</td><td><b>周期对账</b>：槽表 <code>state=ALIVE</code> 但 owner 任务已 DEAD → 孤儿</td></tr>
 </tbody>
@@ -896,23 +896,21 @@ OSZ 两者都要：<b>槽内无头（元数据健壮）+ 槽表记 type/owner/si
 分子池只是“一个区内的若干段”，对外仍是一个区——隔离强度不变，容量可解释性完全不同。
 </div>
 
-<p><b>大槽降用（默认开启）：</b>申请 N KB 的栈，先找 N 档；该档空了，就向上找 2N、4N，最多降两档。这是对“档位错配”唯一的结构性补丁——否则一个空着的 8K 槽对一个 2K 任务毫无价值。</p>
+<p><b>量产固定档位：</b>申请 N KB 的栈只访问 N 档；该档空了，任务创建返回 <code>NOMEM</code>。即使更大档位全部空闲，也不借用、不拆分、不合并。1K 池满而 4K 池空闲时仍然失败，这是固定配额的可解释失败边界，不是跨档回退入口。</p>
 
 <div class="tbl-wrap">
 <table>
 <thead><tr><th style="width:22%">规则</th><th style="width:30%">取值</th><th>理由</th></tr></thead>
 <tbody>
-<tr><td>方向</td><td>只能<b>大槽降用</b>，不能小槽超用</td><td>2K 任务用 8K 槽只是浪费；1K 槽塞 8K 栈是直接踩坏邻居</td></tr>
-<tr><td>上限</td><td>最多降 2 档（2K→4K→8K）</td><td>不限档位的话，1K 任务也能吃 8K 槽，退化成“一个大池”</td></tr>
-<tr><td>生效时机</td><td>运行期也允许</td><td>只限启动期会让“运行期动态创建任务”这个场景失效，而这正是降用的主要用途</td></tr>
-<tr><td>统计</td><td>每池一个 <code>demote_cnt</code>，<code>memmap</code> 显示</td><td><b>不加这个计数，hwm 会骗人</b>：8K 档 hwm 满了，但里面装的可能全是 2K 任务</td></tr>
+<tr><td>分配范围</td><td>只访问请求档</td><td>其他档位的空闲量不改变请求档容量</td></tr>
+<tr><td>耗尽行为</td><td>返回 <code>NOMEM</code>，请求池 <code>exhaust_cnt++</code></td><td>缺口必须暴露在真正不足的档位，不能转嫁成大档 hwm</td></tr>
+<tr><td>禁止路径</td><td>不跨档、不转 heap、不运行期拆槽/并槽</td><td>保持 O(1)、零外部碎片和静态容量可证明</td></tr>
+<tr><td>BRINGUP 例外</td><td>仅 <code>OSZ_CFG_BRINGUP_STACK_SWAP=1</code> 的独立构建</td><td>走 §9.4.1 的公共运行栈与后备区，不改变量产池语义</td></tr>
 </tbody>
 </table>
 </div>
 
-<div class="redline">
-<b>降用必须留痕，否则它会把统计的可解释性吃掉。</b><code>hwm</code> 回答的是“这一档的槽被占过几个”，降用之后这个答案不再等于“这一档的需求量”。所以 <code>demote_cnt</code> 不是可选项——没有它，配置调优会拿着错的数据做决策。
-</div>
+<div class="redline"><b>固定档位与 BRINGUP 换栈是两个互斥构建，不能混成一条分配链。</b>量产构建没有换栈符号、后备区和紧凑化路径；BRINGUP 构建也不通过“大槽降用”伪装成固定池。</div>
 
 <div class="warn">
 <b>已否决：内核“共享 slab 缓冲区”。</b>曾讨论过“专用池不足时从共享池溢出”，最终否决。理由是它把归属和承载拆开：对象语义上属于某模块，内存物理上属于共享池，越界一坏就是所有借用者一起坏，<b>对象级隔离直接降级为池级隔离</b>。而它换来的只是“峰值弹性”，那点收益不值得动模型的根基。
@@ -961,7 +959,7 @@ OSZ 两者都要：<b>槽内无头（元数据健壮）+ 槽表记 type/owner/si
   <rect x="450" y="44" width="4" height="96" fill="#c0392b"/>
   <rect x="620" y="44" width="4" height="96" fill="#c0392b"/>
   <rect x="750" y="44" width="4" height="96" fill="#c0392b"/>
-  <text x="40" y="158" font-size="9.5" fill="#c0392b">红条 = 每栈低地址端 16 B 守卫（栈向下生长的溢出点）</text>
+  <text x="40" y="158" font-size="9.5" fill="#c0392b">红条 = 每栈低地址端 4 B 守卫（栈向下生长的溢出点；对齐填充另计）</text>
 
   <line x1="860" y1="186" x2="60" y2="186" stroke="#145c9e" stroke-width="1.4" marker-end="url(#ar9)"/>
   <defs><marker id="ar9" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#145c9e"/></marker></defs>
@@ -996,9 +994,42 @@ OSZ 两者都要：<b>槽内无头（元数据健壮）+ 槽表记 type/owner/si
 <p><b>中断嵌套模型（先定结构，再谈 2 KB 够不够）：</b>所有中断级<b>共用同一条 2 KB 中断栈</b>，不按级分栈；嵌套深度上限默认 2 级，由 Kconfig 给出。超过上限时<b>不切栈、直接进异常路径</b>——因为再往下压就是踩守卫，与其静默踩坏，不如立刻停在异常栈上留证据。分栈看着更安全，但它把“2 KB 够不够”拆成“每级多少”，配置复杂度翻倍，收益却只是省几十字节。</p>
 
 <div class="redline">
-<b>栈不搬迁，这是硬约束。</b>“任务切换时把栈向前压缩”在 C 里不可实现：栈上可能存着指向栈内的绝对地址（<code>char *p = buf;</code>、callee-saved 寄存器 spill、<code>alloca</code>/VLA/<code>setjmp</code>、<code>sem_pend(&local)</code>、硬件压入的中断上下文帧），搬完只能改 TCB 里的 <code>sp</code>，改不了这些。Linux 从不搬栈，只做栈扩展，就是这个原因。<br/>
-所以“省栈”只能靠<b>档位 + 实测调配置</b>，不能靠运行期挪边界。
+<b>量产栈的执行基址不搬迁，这是硬约束。</b>运行中的栈可能保存指向栈内的绝对地址，改变执行基址无法逐一修复。§9.4.1 的 BRINGUP 模式没有放松这条约束：所有任务始终在<b>同一个运行基址</b>执行，只有“运行区 ↔ 后备区”的保存与恢复，不把正在执行的栈搬到另一个地址。
 </div>
+
+<h3>9.4.1 BRINGUP_STACK_SWAP：弹性换栈与量产标定<span class="badge b-done">已定</span></h3>
+<p class="lead">目的不是量产省 RAM，而是在业务线程数量和栈需求尚未确定时先把系统跑起来，采集每任务栈高水位与并存任务数，再反推量产四档槽数。它是独立的 BRINGUP 构建能力，默认关闭。</p>
+
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:22%">维度</th><th style="width:35%">量产固定栈池</th><th>BRINGUP_STACK_SWAP</th></tr></thead><tbody>
+<tr><td>任务执行栈</td><td>每任务独占 1/2/4/8K 槽</td><td>单 hart 只有一块公共运行栈，标称 8K，可配置</td></tr>
+<tr><td>非运行任务</td><td>栈内容留在原槽</td><td>有效栈镜像保存在连续后备区，标称 32K，可配置</td></tr>
+<tr><td>切换成本</td><td>固定上下文保存/恢复</td><td>换出 + 填毒 + 换入，必要时紧凑化；不承诺实时上界</td></tr>
+<tr><td>容量失败</td><td>请求档 <code>NOMEM</code></td><td>后备区紧凑化后仍不足，直接系统异常并保留标定现场</td></tr>
+<tr><td>最终去向</td><td>产品构建</td><td>只用于 bringup；用量产报告配置固定池后关闭</td></tr>
+</tbody></table></div>
+
+<ol>
+<li><b>保存上下文并离开任务栈。</b>调度器、切换代码、ISR 和异常路径使用独立内核/中断/异常栈。</li>
+<li><b>校验公共栈。</b>检查保存 SP 范围和低位守卫；越界立即报 <code>OSZ_ERR_OVERFLOW</code>，不得继续复制。</li>
+<li><b>计算有效镜像。</b>只保存连续区间 <code>[saved_sp, stack_top)</code>，长度按 16 B 对齐；填充值只用于高水位统计，不能逐字跳过有效区中的同值数据。</li>
+<li><b>换出当前任务。</b>后备区找不到足够大的连续块时先紧凑化；仍不足则触发 <code>OSZ_ERR_SWAP_EXHAUST</code> 系统异常。当前运行栈尚未被覆盖，异常现场必须可读。</li>
+<li><b>恢复下一任务。</b>公共运行区整段填毒后，将下一任务镜像复制回原来的 <code>[stack_top-len, stack_top)</code>；首次调度的新任务直接构造初始帧。</li>
+<li><b>释放并合并。</b>换入完成后释放下一任务的后备块，与物理相邻空闲块合并；紧凑化时更新所有任务的后备偏移。</li>
+<li><b>恢复寄存器并返回。</b>运行基址不变，因此任务内部合法栈指针无需修复。</li>
+</ol>
+
+<div class="warn"><b>编程模型有两条硬限制。</b>①仅单 hart；②任何跨任务切换存活的等待节点、DMA 描述、异步驱动或延迟 IPC 都不得引用任务栈。阻塞节点放 TCB 或静态对象，禁止 <code>sem_pend(&amp;local)</code>。内部局部变量地址在任务恢复后仍指向同一运行基址，不属于被禁的跨任务引用。</div>
+
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:28%">标定输出</th><th>量产用途</th></tr></thead><tbody>
+<tr><td>峰值并存任务数、任务对象池耗尽</td><td>确定任务对象槽上限；换栈只解除栈配额，不提供无限 TCB</td></tr>
+<tr><td>每任务 <code>min_sp / peak_saved / fill_hwm</code></td><td>结合 <code>-fstack-usage</code> 与安全系数选择 1/2/4/8K 档</td></tr>
+<tr><td>后备区占用峰值、最大空洞、紧凑化次数与移动量</td><td>解释弹性容量与碎片，不能替代任务级分档依据</td></tr>
+<tr><td>换入换出次数、最大镜像、异常时缺口</td><td>判断工况覆盖和失败原因；异常必须记录 needed/free/largest_hole</td></tr>
+</tbody></table></div>
+
+<div class="ok"><b>对栈溢出的准确改善：</b>公共 8K 运行栈消除了“业务尚未标定、初始 1/2/4K 档位配小”这一类溢出；任务实际用量不超过 8K 时，不再因档位错配提前触底。<b>它不等于永远不会溢出</b>：单任务超过公共 8K、非法指针踩守卫或栈内局部越界仍是错误，前两者必须立即报系统异常，后者仍可能只有通用内存错误检测才能发现。</div>
 
 <h3>9.5 应用侧：slab 与堆</h3>
 <div class="tbl-wrap">
@@ -1055,7 +1086,7 @@ release 构建下：全部收回，只留 <code>owner/caller/alloc_ts</code> 这
 <tbody>
 <tr><td>各池 <code>used / hwm</code></td><td>每个 Pool 描述符三个 <code>uint16</code>，出槽时 <code>hwm = max(hwm, ++used)</code></td><td>6 B/池 + 自增比较</td><td>“这个档位/类型到底用满过几次”</td></tr>
 <tr><td>每任务栈深度</td><td><code>min_sp</code> 每次切换比较取小；debug 下叠加 canary 全扫</td><td>4 B/任务 + 1 次比较</td><td>“这个任务该给多大栈”</td></tr>
-<tr><td>栈区总水位</td><td>由上面两项推出：<code>Σ(档位 hwm × 槽大小) + 中断栈 + 异常栈</code></td><td>0（推导值）</td><td>“32 KB 池预算里到底用掉多少”</td></tr>
+<tr><td>栈区总水位</td><td>量产由 <code>Σ(档位 hwm × 槽大小) + 中断栈 + 异常栈</code> 推出；BRINGUP 另报公共栈高水位与后备区占用峰值</td><td>量产 0；BRINGUP 有换栈统计</td><td>“固定池预算怎么配、弹性后备区是否够”</td></tr>
 <tr><td><b>按年龄排序</b></td><td>遍历槽表按 <code>alloc_ts</code> 升序，取前 N</td><td>O(槽数)，仅在查询时</td><td>“<b>哪一块活得异常久</b>”——泄漏的主线索，不需要日志</td></tr>
 </tbody>
 </table>
@@ -1069,11 +1100,11 @@ APPSLAB       6.0     2.1 ALIVE    4 个尺寸类
 APPHEAP     405.5   312.0 ALIVE    = 总 − 前三区（静态可算）
 
 &gt; mempool                     # 池级：hwm 是调配置的唯一依据
-POOL      cap  used  hwm  peak   demote
-obj        48    31   38   79%   –
-task_1k     4     4    4  100%   0
-task_2k     6     3    5   83%   2   ; 有 2 次是从 4K 槽降下来的
-task_4k     2     2    2  100%   0
+POOL      cap  used  hwm  peak   exhaust
+obj        48    31   38   79%   0
+task_1k     4     4    4  100%   3
+task_2k     6     3    5   83%   0
+task_4k     2     2    2  100%   1
 task_8k     1     1    1  100%   0   ; 启动栈已归还，现由一块真 8K 任务占用
 sem        10     4    7   70%   –
 evt        10     1    3   30%   –
@@ -1095,7 +1126,7 @@ task7 "uart_rx"  tier 2K  top 0x8001A000  min_sp 0x80019B44  depth 1212 B / 2048
 </div>
 
 <h3>9.7 “固定”不是限制，是把不确定性提前</h3>
-<p>产品前期定不下任务数，这不需要“运行期动态”来解决，只需要<b>把配置粒度从“任务数 × 大小”换成“栈总预算”</b>：总量是产品级决策（板子多少 RAM 是已知的），怎么切是形态级决策（可反复改）。</p>
+<p>产品前期定不下任务数，分为两个阶段处理：<b>BRINGUP 用 §9.4.1 的公共运行栈与后备区先跑通并采集每任务高水位；量产把报告转成四档槽数。</b>量产配置粒度仍是“栈总预算 + 各档槽数”，区边界和池容量在编译期固定，不把 BRINGUP 的变长后备区带进产品。</p>
 <p><b>四套预设都至少含 1 个 8K 槽，原因只有一个：启动栈必须落在 8K 档位里。</b>它不是一个额外开销，而是“这 8 KB 无论如何都要有”，所以干脆让它成为池里的第一个槽，启动后直接转给最大任务。</p>
 <p><b>口径说明：</b>上表的预算只算<b>档位池</b>；栈区实际占用还要再加中断栈 2 KB 与异常栈 1 KB。所以 typical 的栈区总量是 <b>35 KB</b>（池 32 + 固定 3）。这两个数在 <code>memregion</code> 里分成两行显示，不会混。</p>
 
@@ -1125,12 +1156,13 @@ task7 "uart_rx"  tier 2K  top 0x8001A000  min_sp 0x80019B44  depth 1212 B / 2048
 <tr><td>区段对齐</td><td>32 B</td><td>只作用于区边界；槽内按 8 B 取整</td></tr>
 <tr><td>内核对象区</td><td>按类型分子池</td><td>不设共享缓冲池；每类型独立上限</td></tr>
 <tr><td>槽内元数据</td><td><b>无块头</b></td><td>元数据全在池描述符 + 槽表；槽内只有载荷 + 守卫</td></tr>
-<tr><td>大槽降用</td><td><b>默认开启</b>，最多降 2 档，运行期允许</td><td>必须配 <code>demote_cnt</code> 统计，否则 hwm 失真</td></tr>
+<tr><td>固定栈档耗尽</td><td><b>只访问请求档</b>，返回 NOMEM 并记 exhaust_cnt</td><td>不跨档、不转 heap、不运行期拆槽/并槽</td></tr>
 <tr><td>对象句柄</td><td><code>pool(4) | slot(8) | gen(20)</code>，32 bit</td><td>单池上限 255 槽、池类型上限 16 类；gen 回绕 104.8 万次（§5.2）</td></tr>
 <tr><td>槽表记录</td><td>release 12 B / debug 16 B：gen / type / state / owner / caller / alloc_ts（debug + <code>site</code>）</td><td>常驻 <code>.bss</code>；泄漏靠按 <code>alloc_ts</code> 排序，不靠日志</td></tr>
 <tr><td>debug 观测口径</td><td><b>默认全开</b>：site / 应用 slab 槽表 / 块尾 canary / 隔离区</td><td>release 全部收回，只留“谁 + 何时”；分界线是<b>位置</b>（file:line）vs <b>身份</b>（owner/caller/ts）</td></tr>
 <tr><td>栈区</td><td>预算 + 四档池 + 中断栈 2 KB + 异常栈 1 KB</td><td>启动栈占 8K 档位首槽，启动后归还</td></tr>
-<tr><td>每栈守卫</td><td>16 B（低地址端）</td><td>栈向下生长的溢出点</td></tr>
+<tr><td>BRINGUP_STACK_SWAP</td><td>独立构建：公共 8K 运行栈 + 32K 变长后备区</td><td>默认关闭；用于采集任务数和每任务高水位，容量耗尽进系统异常</td></tr>
+<tr><td>每栈守卫</td><td>4 B（低地址端，另按对齐需要填充）</td><td>栈向下生长的溢出点；BRINGUP 公共栈也必须有</td></tr>
 <tr><td>中断栈</td><td>独立 2 KB</td><td>不借用任务栈；trap 入口 <code>csrrw sp, mscratch, sp</code></td></tr>
 <tr><td>异常栈</td><td>独立 1 KB，置于最高处</td><td>上方是固定 slab，下方是中断栈，不会被邻居连坐</td></tr>
 <tr><td>应用 slab</td><td>尺寸类 4 ~ <code>max_slot_size</code></td><td>固定容量，O(1)，零外部碎片</td></tr>
@@ -1269,7 +1301,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 
 <div class="redline">
 <b>真正的开销是“档位错配”，不是这些字节。</b>零外部碎片的代价是“8K 槽装不下 2K 任务”：一个空着的 8K 槽，不能拆给两个 2K 任务用。typical 预设下若每档各空 1 槽，闲置 ≈ 1K+2K+4K+8K = 15 KB，按 32 KB 标称算占 47%（按复算的 41.4 KB 算是 36%——两个口径结论一样：闲置比元数据贵一个量级）。<br/>
-三条缓解，按优先级：①档位越少越好，四档是上限；②用 <code>hwm</code> 实测把空档挪到紧张的档位；③<b>“大槽降用”已默认开启</b>（最多降 2 档、运行期允许、配 <code>demote_cnt</code> 留痕），这一条从“缓解”升级为“已落地机制”。
+三条缓解，按优先级：①档位越少越好，四档是上限；②BRINGUP 先用 ADR-M 采集每任务高水位，再调整各档槽数；③量产耗尽保留 <code>exhaust_cnt</code>，让缺口暴露在真实请求档。<b>不采用大槽降用</b>，也不把空大槽拆成小槽。
 </div>
 
 <div class="warn">
@@ -1317,12 +1349,13 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>D</td><td>生命周期四规则 + gen 存槽表 + 隔离区 D=8；槽表每条记 <code>gen/type/state/owner/caller/alloc_ts</code>（release 12 B / debug 16 B，debug 带 <code>site</code>）</td><td>运行期引用计数热路径；全量句柄化；靠日志查泄漏</td><td>热路径不能加原子操作；gen 存对象体则复用即失效；日志会被冲掉且写入有开销</td><td><code>objtrace</code> 可复现 stale 记录；<code>mempool --age</code> 能列出存活最久的块</td></tr>
 <tr><td>E</td><td>“摘除先于释放”作硬不变量</td><td>先 free 后摘链</td><td>遍历者可能拿到已释放内存，等同 B004 变体</td><td>grep 拦截 + 删除后链表断言</td></tr>
 <tr><td>F</td><td>四区布局（内核对象 / 栈 / app slab / app heap）+ 固定槽 + <b>槽内无块头</b></td><td>单堆；域×类型 slab（20+ 区段）；块头内嵌</td><td>元数据搬出数据区才能在踩坏后仍可归因；三区零外部碎片；heap 可用量静态可算</td><td>内核镜像无 bestfit 符号；槽内无块头（<code>sizeof(槽) == 载荷</code>）</td></tr>
-<tr><td>G</td><td>栈区四类栈：启动栈占 8K 档位首槽 / 中断栈独立 2 K / 异常栈 1 K 置顶</td><td>中断栈借用任务栈；启动栈单独划块；运行期压缩栈</td><td>栈不搬迁是 C 语言硬约束；中断栈独立才有干净的任务栈水位；启动栈复用槽则零特殊机制</td><td><code>memmap</code> 8K 档位可用 +1、启动栈槽 used 归零；任务栈 depth 不含中断嵌套</td></tr>
+<tr><td>G</td><td>量产栈区四类栈：启动栈占 8K 档位首槽 / 中断栈独立 2 K / 异常栈 1 K 置顶；执行基址不搬迁</td><td>中断栈借用任务栈；启动栈单独划块；改变运行中任务栈的执行基址</td><td>内部栈指针无法随执行基址迁移；中断栈独立才有干净水位；启动栈复用槽则零特殊机制</td><td><code>memmap</code> 8K 档位可用 +1；任务栈 depth 不含中断嵌套</td></tr>
 <tr><td>H</td><td>否决运行期跨区租借与内核共享 slab 缓冲池</td><td>跨时刻轮换；专用池不足时共享池溢出</td><td>租借的“可撤销”依赖不可移植的最大临界区测量；共享池把对象级隔离降为池级</td><td>代码里无 <code>revoke</code>/<code>lease</code> 符号；<code>memmap</code> 无“共享池”行</td></tr>
-<tr><td>I</td><td>大槽降用<b>默认开启</b>：最多降 2 档、运行期允许、每池记 <code>demote_cnt</code></td><td>只在启动期允许；默认关闭；不限档位；全局共享大池</td><td>档位错配下空着的大槽毫无价值，这是唯一的结构性补丁；限启动期会让动态建任务失效；不限档位则退化成一个大池</td><td><code>mempool</code> 有 <code>demote</code> 列；8K 空槽能被 2K 任务吃下</td></tr>
+<tr><td>I</td><td>量产固定档耗尽<b>只失败</b>：不跨档、不转 heap，请求池记 <code>exhaust_cnt</code></td><td>大槽降用；拆 4K 槽补 1K；全局共享大池</td><td>跨档会隐藏真实缺口并抬高其他档 hwm；固定失败边界才能直接反推槽数</td><td>1K 满、4K 空闲时仍 NOMEM；仅 1K exhaust_cnt 增加</td></tr>
 <tr><td>J</td><td>对象句柄 <code>pool(4) | slot(8) | gen(20)</code>；槽表 gen 与 type/state 共用一个 32 位字</td><td><code>pool(6)|slot(10)|gen(16)</code>；gen 用 16 位独立字段</td><td>单池实际最多 48 槽、实际只有 13 类池，多给的 slot/pool 位用不上；把这 8 位给 gen，回绕从 6.5 万次提到 104.8 万次</td><td>槽表仍 12 B；<code>OSZ_H_GEN</code> 掩码 0xFFFFF；单池上限 255 有编译期断言</td></tr>
 <tr><td>K</td><td>对象体 8 B、TCB 40 B；取消 <code>obj_list</code> 与运行期 <code>refcnt</code>；对象遍历走池与槽表</td><td>对象内嵌全局诊断链；对象体保存引用计数；TCB 重复保存栈边界</td><td>对象固定在类型池中，池本身已是可遍历集合；gen 管句柄存活；字段唯一所有权消除同步副本</td><td><code>sizeof(obj)==8</code>、<code>sizeof(task)==40</code>；按类型 dump 不需对象链</td></tr>
 <tr><td>L</td><td>L1 容器零动态分配；链表接口用 before/after；FIFO 静态缓冲 + 显式 count；sortlink 存差值</td><td>容器自行 malloc；head/tail 插入命名；指针相遇区分满空</td><td>满足 C2/C3：热路径无不确定分配，队列顺序在调用点显式选择，满空语义无歧义</td><td>容器模块无分配器符号；FIFO 容量等于 size；差值增删守恒单测通过</td></tr>
+<tr><td>M</td><td>新增独立 <code>BRINGUP_STACK_SWAP</code>：单 hart 公共 8K 运行栈 + 32K 变长后备区；同基址换入换出、紧凑化、容量耗尽系统异常、逐任务标定</td><td>量产默认启用换栈；把换栈伪装成跨档借用；改变任务执行基址；容量不足继续调度</td><td>未知业务线程先跑通并取得分档证据；变长复制与碎片只留在 BRINGUP，不污染量产确定性</td><td>量产符号归零；随机换入换出后栈字节一致；紧凑化元数据一致；耗尽现场完整；报告可生成四档配置</td></tr>
 </tbody>
 </table>
 </div>
@@ -1343,6 +1376,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>debug/release 语义差异</td><td>隔离区、canary、体检只在 debug</td><td>单列“构建语义差异”一节；门禁按 release</td></tr>
 <tr><td>弱符号 + LTO</td><td>gc-sections 回收 fallback</td><td>P6 前先做一次实测，确认覆盖与保留行为</td></tr>
 <tr><td>PMP 预期落空</td><td>误以为可做内核模块硬件隔离</td><td>明确 PMP 仅用于非可信应用域，不进本期范围</td></tr>
+<tr><td>BRINGUP 换栈误入产品</td><td>构建配置复用或异步代码持有栈地址</td><td>独立配置与符号门禁；量产符号必须为 0；BRINGUP 禁止跨切换栈引用</td></tr>
 </tbody>
 </table>
 </div>
@@ -1350,7 +1384,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <h3>15.2 未决项</h3>
 <ul>
 <li><span class="badge b-open">待定</span>中断栈 2 KB / 异常栈 1 KB 是否够（需在最长 ISR 与最深异常嵌套上实测；这两个值定错是系统级崩溃，不是单任务失败，建议保守起步）。</li>
-<li><span class="badge b-open">待定</span>四档栈池的具体槽数（用 <code>hwm</code> + <code>min_sp</code> 实测后定，预设只给出起点）。</li>
+<li><span class="badge b-open">待定</span>四档栈池的具体槽数（先由 BRINGUP_STACK_SWAP 采集每任务 <code>min_sp / peak_saved / fill_hwm</code> 与峰值并存任务数，再叠加 <code>-fstack-usage</code> 和安全系数定档）。</li>
 <li><span class="badge b-open">待定</span>应用堆是否保留 bestfit，还是改成固定尺寸类（影响应用侧碎片上限）。</li>
 <li><span class="badge b-open">待定</span><code>max_slot_size</code> 取值与应用 slab 总容量（决定尺寸类个数与闲置量）。</li>
 <li><span class="badge b-open">待定</span>多 hart 预留：<code>osz_context_t</code> 与中断栈是否天然按 hart 一份。</li>
@@ -1374,7 +1408,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.9 · 2026-11-30 · v0.8 精算静态元数据；v0.9 明确模块详细设计只能以本架构为上游基线，定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器零分配契约（ADR-K/L），并按同一槽数修正 typical 四区容量为 41.4 KB · 后续模块文档引用 §14 决策清单，不得以旧实现反推目标设计</p>
+<p class="foot">OSZ 内核架构重构设计方案 v0.10 · 2026-12-01 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10 新增 ADR-M：BRINGUP 公共运行栈 + 变长后备区，用于未知线程与栈需求标定，并统一量产固定档耗尽语义 · 后续模块文档引用 §14 决策清单，不得以旧实现反推目标设计</p>
 
 </div>
 </body>
