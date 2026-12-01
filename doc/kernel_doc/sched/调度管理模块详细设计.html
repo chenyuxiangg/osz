@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OSZ 调度管理模块 · 详细设计</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2027;--muted:#5c6675;--line:#e2e6ec;--accent:#145c9e;--soft:#e8f0f9;--green:#1d7a54;--amber:#a05a00;--red:#c0392b;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:18px}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+.hero{color:#fff;background:linear-gradient(120deg,#0d2e4e,#145c9e 65%,#2582bc);padding:44px 24px 36px}.hero-inner,main,.footer-inner{max-width:1180px;margin:auto}.eyebrow{font:700 12px var(--mono);letter-spacing:2px;color:#a9d4f4;text-transform:uppercase}.hero h1{margin:8px 0 4px;font-size:34px;line-height:1.25}.subtitle{margin:0;color:#d5e8f7;font-size:17px}.meta{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:18px;font-size:12.5px;color:#d5e8f7}.meta span{padding:3px 9px;border:1px solid #ffffff35;border-radius:5px;background:#ffffff0c}
+nav.toc{max-width:1180px;margin:-14px auto 24px;padding:0 20px;display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.toc a{display:block;background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 10px;color:#344454;text-decoration:none;font-size:12px;box-shadow:0 4px 15px #163a5a0a}.toc a:hover{border-color:var(--accent);color:var(--accent)}.toc b{display:block;color:var(--accent);font:700 11px var(--mono)}
+main{padding:0 20px 36px}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px 32px;margin:0 0 22px;box-shadow:0 3px 14px #173b5a06}h2{margin:0 0 18px;padding-bottom:12px;border-bottom:1px solid var(--line);font-size:25px;line-height:1.35}h2 .no{display:inline-block;margin-right:12px;color:var(--accent);font:700 20px var(--mono)}h3{margin:28px 0 10px;color:#123c63;font-size:19px}h4{margin:20px 0 8px;font-size:16px}.lead{margin-top:-5px;color:#415166;font-size:16px}p{margin:10px 0}ul,ol{padding-left:24px}li{margin:5px 0}code{font-family:var(--mono);font-size:.9em;background:#f0f3f6;border-radius:4px;padding:1px 4px;color:#194f78}pre{margin:12px 0;padding:17px 19px;background:#14212d;color:#dbe8f2;border-radius:8px;overflow:auto;font:12.5px/1.65 var(--mono)}pre code{padding:0;background:none;color:inherit;font-size:inherit}.sig{padding:12px 15px;border-left:4px solid var(--accent);background:#f3f7fb;font:13px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.tbl-wrap{overflow:auto;margin:12px 0 18px;border:1px solid var(--line);border-radius:8px}table{width:100%;border-collapse:collapse;min-width:650px}th,td{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}th{background:#f1f5f8;color:#2c445b;font-size:13px;font-weight:700}td{font-size:13.5px}tr:last-child td{border-bottom:0}tbody tr:nth-child(even){background:#fafbfc}.note,.warn,.redline,.ok{margin:14px 0;padding:13px 16px;border-radius:7px;border-left:4px solid}.note{background:#edf5fb;border-color:var(--accent)}.warn{background:#fdf6e8;border-color:var(--amber)}.redline{background:#fdeeec;border-color:var(--red)}.ok{background:#eef7f2;border-color:var(--green)}.badge{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:4px;background:#e7eef4;color:#3d566d;font-size:11px;vertical-align:2px}.svgbox{margin:16px 0;padding:14px;background:#fff;border:1px solid var(--line);border-radius:9px;overflow:auto}.svgbox svg{display:block;width:100%;height:auto;min-width:660px}figcaption{text-align:center;color:var(--muted);font-size:12.5px;margin-top:8px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.test-id{font:700 12px var(--mono);color:var(--accent);white-space:nowrap}.footer{border-top:1px solid var(--line);color:var(--muted);font-size:12px}.footer-inner{padding:20px 22px 34px}a{color:var(--accent)}
+@media(max-width:850px){nav.toc{grid-template-columns:repeat(3,1fr)}.grid2{grid-template-columns:1fr}section{padding:22px 20px}.hero h1{font-size:29px}}
+@media(max-width:480px){body{font-size:14px}.hero{padding:30px 18px}.hero h1{font-size:25px}.subtitle{font-size:15px}nav.toc{grid-template-columns:repeat(2,1fr);padding:0 12px}main{padding:0 10px 25px}section{padding:18px 14px;border-radius:9px}h2{font-size:22px}h3{font-size:17px}.meta{gap:6px}.meta span{padding:2px 6px}}
+@page{size:A4;margin:12mm 11mm 13mm}@media print{body{background:#fff;font-size:10.2pt;line-height:1.55;-webkit-print-color-adjust:exact;print-color-adjust:exact}.hero{padding:20px 22px;background:#145c9e!important}.hero h1{font-size:25px}.subtitle{font-size:13px}.meta{margin-top:10px}nav.toc{display:none}main{max-width:none;padding:12px 0 0}section{padding:14px 0;margin:0 0 12px;border:0;border-top:1px solid #ccd5de;border-radius:0;box-shadow:none}h2{font-size:19px;break-after:avoid}h3{font-size:15px;break-after:avoid}h4{break-after:avoid}p,li{orphans:3;widows:3}.tbl-wrap{overflow:visible;break-inside:avoid}table{min-width:0}th,td{padding:5px 6px;font-size:8.4pt;line-height:1.42}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:8pt;line-height:1.45;break-inside:avoid}.svgbox{break-inside:avoid;padding:6px;overflow:visible}.svgbox svg{min-width:0;max-height:245mm}.note,.warn,.redline,.ok{break-inside:avoid}.footer-inner{padding:10px 0}.grid2{gap:8px}a{color:inherit;text-decoration:none}}
+</style>
+</head>
+<body>
+<header class="hero"><div class="hero-inner">
+<div class="eyebrow">OSZ KERNEL REFACTOR · MODULE DESIGN</div>
+<h1>调度管理模块详细设计</h1>
+<p class="subtitle">固定优先级选择 · 显式调度点 · 调度锁 · 上下文切换编排 · BRINGUP 换栈衔接</p>
+<div class="meta"><span>版本：v1.0.0-draft</span><span>模块：kernel/sched</span><span>对应架构：v0.10.3</span><span>全局约定：v1.3.3</span><span>日期：2026-12-01</span><span>基线：main @ 374bfc3</span></div>
+</div></header>
+<nav class="toc" aria-label="目录">
+<a href="#s1"><b>01</b>模块概述</a><a href="#s2"><b>02</b>数据结构</a><a href="#s3"><b>03</b>依赖设计</a><a href="#s4"><b>04</b>内存布局</a><a href="#s5"><b>05</b>内部接口</a><a href="#s6"><b>06</b>对外接口</a><a href="#s7"><b>07</b>核心算法</a><a href="#s8"><b>08</b>实时性设计</a><a href="#s9"><b>09</b>配置裁剪</a><a href="#s10"><b>10</b>异常防护</a><a href="#s11"><b>11</b>测试验收</a><a href="#appa"><b>A</b>接口速查</a>
+</nav>
+<main>
+<section id="s1">
+<h2><span class="no">01</span>模块概述</h2>
+<p class="lead">sched 是单 hart 的调度决策与切换编排模块：它决定“下一个是哪个任务、何时真正切换、切换中谁先谁后”，但不拥有任务对象、寄存器帧或后备块。</p>
+<h3>1.1 设计目标与输入边界</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:22%">项目</th><th style="width:43%">本文采用</th><th>明确不做</th></tr></thead><tbody>
+<tr><td>唯一上游</td><td>架构 v0.10.3 §5.4～5.5、§8、§9.4.1、ADR-M/N</td><td>不读取现有 sched 汇编/C 源码反推目标</td></tr>
+<tr><td>全局契约</td><td>母本 v1.3.3 §6、§8、§12；对象句柄与 SCHED=6 错误编号</td><td>不另定义对象状态、任务状态或子系统编号</td></tr>
+<tr><td>下游输入</td><td>task v1.0.1、struct v2.0.1、mem v2.4.3 的队列、容器和换栈契约</td><td>不复制 ready 队列、delay 队列、current、context 或 min_sp</td></tr>
+<tr><td>平台范围</td><td>rv32 单 hart；32 个固定优先级，0 最高</td><td>本期不承诺 SMP、动态优先级或周期时间片轮转</td></tr>
+</tbody></table></div>
+<h3>1.2 责任边界</h3>
+<div class="svgbox"><svg viewBox="0 0 960 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="调度模块责任边界">
+<defs><marker id="sc1a" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#145c9e"/></marker></defs>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="330" y="35" width="300" height="96" rx="12" fill="#e8f0f9" stroke="#145c9e" stroke-width="1.8"/>
+<text x="480" y="68" text-anchor="middle" font-size="19" font-weight="700" fill="#123c63">sched</text><text x="480" y="94" text-anchor="middle" font-size="13" fill="#45637e">选择 · 请求 · 锁 · 切换编排</text><text x="480" y="116" text-anchor="middle" font-size="11.5" fill="#66798b">唯一策略决策者，无第二套任务状态</text>
+<rect x="45" y="210" width="250" height="112" rx="11" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/><text x="170" y="242" text-anchor="middle" font-size="17" font-weight="700">task</text><text x="170" y="270" text-anchor="middle" font-size="12.5">ready / delay / current</text><text x="170" y="294" text-anchor="middle" font-size="12.5">调度状态与自删除回收</text>
+<rect x="355" y="210" width="250" height="112" rx="11" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/><text x="480" y="242" text-anchor="middle" font-size="17" font-weight="700">arch</text><text x="480" y="270" text-anchor="middle" font-size="12.5">保存 / 恢复寄存器</text><text x="480" y="294" text-anchor="middle" font-size="12.5">独立调度栈与 ISR 返回</text>
+<rect x="665" y="210" width="250" height="112" rx="11" fill="#f6f8fa" stroke="#4e6f91" stroke-width="1.5"/><text x="790" y="242" text-anchor="middle" font-size="17" font-weight="700">mem</text><text x="790" y="270" text-anchor="middle" font-size="12.5">固定任务栈 / BRINGUP 镜像</text><text x="790" y="294" text-anchor="middle" font-size="12.5">换出、填毒、换入、紧凑化</text>
+<path d="M390,131 L190,202" fill="none" stroke="#145c9e" stroke-width="1.7" marker-end="url(#sc1a)"/><path d="M480,131 L480,202" stroke="#145c9e" stroke-width="1.7" marker-end="url(#sc1a)"/><path d="M570,131 L770,202" fill="none" stroke="#145c9e" stroke-width="1.7" marker-end="url(#sc1a)"/>
+<text x="256" y="158" font-size="11.5" fill="#145c9e">队列原语 / 状态提交</text><text x="491" y="177" font-size="11.5" fill="#145c9e">切换请求</text><text x="659" y="158" font-size="11.5" fill="#145c9e">仅 BRINGUP 钩子</text>
+<rect x="45" y="380" width="250" height="66" rx="9" fill="#fdf6e8" stroke="#a05a00"/><text x="170" y="407" text-anchor="middle" font-size="13" font-weight="700" fill="#7a4400">IPC / tick / 应用</text><text x="170" y="431" text-anchor="middle" font-size="11.5">唤醒、延时、yield，只提交事件</text>
+<path d="M170,380 L170,330" stroke="#a05a00" stroke-width="1.5" marker-end="url(#sc1a)"/>
+<rect x="355" y="380" width="560" height="66" rx="9" fill="#fdeeec" stroke="#c0392b"/><text x="635" y="407" text-anchor="middle" font-size="13" font-weight="700" fill="#8e2a1f">禁止反向越权</text><text x="635" y="431" text-anchor="middle" font-size="11.5">arch 不选 next；mem 不改 READY；task 不直接写调度请求或 ctx-&gt;sp</text>
+</g></svg><figcaption>图 1　调度所有权。控制块可共用静态存储，但每个字段只有一个写者。</figcaption></div>
+<div class="tbl-wrap"><table><thead><tr><th style="width:18%">模块</th><th style="width:38%">拥有</th><th>sched 只能做什么</th></tr></thead><tbody>
+<tr><td>task</td><td>任务对象、六种调度状态、ready/delay 队列、current 提交</td><td>调用原语完成尾插、摘除、位图快照、队首读取和 RUNNING 提交</td></tr>
+<tr><td>sched</td><td>候选选择、need_resched、sched_lock_nest、switch_cnt、切换顺序</td><td>本文核心；不得把调度状态复制成另一张状态机</td></tr>
+<tr><td>arch</td><td>寄存器帧、ctx-&gt;sp、独立调度/中断/异常栈</td><td>传入 prev/next，调用保存、离开旧栈、恢复；不访问 mepc/mstatus</td></tr>
+<tr><td>mem</td><td>量产固定栈、BRINGUP FREE/NEW/BACKED/ACTIVE 与后备块</td><td>在 arch 保存并离开公共运行栈后调用统一换栈钩子</td></tr>
+</tbody></table></div>
+<h3>1.3 调度策略一句话</h3>
+<p><b>固定优先级抢占 + 同级显式 FIFO。</b>更高优先级 READY 在任务调度点、最外层 ISR 退出或末级调度锁释放时抢占；同级任务在 yield、阻塞、退出及其他显式调度点尾插轮转。tick 只让到期任务 READY，<b>不隐式按 tick 轮转同级任务</b>。</p>
+</section>
+
+<section id="s2">
+<h2><span class="no">02</span>数据结构</h2>
+<p class="lead">sched 新增静态 RAM 为 0 B。它复用 task 的 320 B 控制块，但把字段写者锁到模块级；任何新增调度字段都必须重新核算架构 §12。</p>
+<h3>2.1 常量与请求原因</h3>
+<pre><code>#define OSZ_PRIO_NR              32u
+#define SZ_SCHED_UNLOCKED         0u
+#define SZ_SCHED_LOCK_MAX       255u
+
+/* reason 仅用于当前调用的断言/错误现场，不新增 last_reason 常驻字段 */
+#define SZ_RESCHED_CREATE         1u
+#define SZ_RESCHED_WAKE           2u
+#define SZ_RESCHED_DELAY          3u
+#define SZ_RESCHED_YIELD          4u
+#define SZ_RESCHED_EXIT           5u
+#define SZ_RESCHED_LOCK_RELEASE   6u</code></pre>
+<p><code>need_resched</code> 是布尔合并标记，不是事件计数。多个 ISR 连续唤醒只表示“退出前至少重新选择一次”，具体候选始终从最新 ready_map 计算，不能保存一份可能失效的 next 裸指针。</p>
+<h3>2.2 控制块逐字段所有权</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:25%">字段</th><th style="width:13%">rv32 尺寸</th><th style="width:15%">唯一写者</th><th>sched 访问规则</th></tr></thead><tbody>
+<tr><td><code>ready[32]</code></td><td>256 B</td><td>task</td><td>只经 <code>sz_ready_insert/remove</code>、<code>sz_task_ready_first</code></td></tr>
+<tr><td><code>delay</code></td><td>12 B</td><td>task</td><td>不直接访问；tick 到期由 task 转 READY 后再请求调度</td></tr>
+<tr><td><code>current / current_hdl</code></td><td>4+4 B</td><td>task</td><td>切换前只读 prev；next 可恢复后调用 commit，禁止提前改</td></tr>
+<tr><td><code>ready_map</code></td><td>4 B</td><td>task</td><td>只在关中断临界区取快照；ctz 决策归 sched</td></tr>
+<tr><td><code>tid_map[8]</code></td><td>32 B</td><td>task</td><td>sched 不读写；tid 不是跨 API 身份</td></tr>
+<tr><td><code>switch_cnt</code></td><td>4 B</td><td><b>sched</b></td><td>只统计实际 arch 切换，饱和加一；快速路径不计</td></tr>
+<tr><td><code>task_count</code></td><td>2 B</td><td>task</td><td>只读诊断；创建/删除由 task 改</td></tr>
+<tr><td><code>need_resched</code></td><td>1 B</td><td><b>sched</b></td><td>请求置 1；完成选择后清除；ISR/IPC 不直接写</td></tr>
+<tr><td><code>sched_lock_nest</code></td><td>1 B</td><td><b>sched</b></td><td>0～255；0 才允许切换，溢出按 CORRUPT，禁止回绕</td></tr>
+</tbody></table></div>
+<div class="redline"><b>共享存储不是共享写权限。</b>task 公共 API 不直接设置 <code>need_resched</code>，sched 不直接改任务状态或队列头。需要跨两字段的原子动作必须由“sched 编排 + task 原语”在同一个关中断事务中完成。</div>
+<h3>2.3 三类状态不得混用</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:23%">状态集合</th><th style="width:24%">归属</th><th>sched 的判据</th></tr></thead><tbody>
+<tr><td>对象 ALIVE / DEAD / QUAR</td><td>object / mem</td><td>next 必须 ALIVE；DEAD 只说明身份失效，不参与选择</td></tr>
+<tr><td>NEW / READY / RUNNING / BLOCKED / SUSPENDED / EXITING</td><td>task</td><td>候选来自 READY；EXITING 不得重新入队；RUNNING 单 hart 唯一</td></tr>
+<tr><td>FREE / NEW / BACKED / ACTIVE</td><td>mem，仅 BRINGUP</td><td>next 的镜像状态只能 NEW/BACKED；切出 prev 通常 ACTIVE</td></tr>
+<tr><td>locked / pending / switching</td><td>sched 调用条件</td><td>locked 由 nest&gt;0 推导；pending 由 need_resched 表达；switching 由 arch 栈阶段保证，不新建全局枚举</td></tr>
+</tbody></table></div>
+<h3>2.4 调度期间使用的瞬时变量</h3>
+<pre><code>/* 仅存在于独立调度栈上的本次调用局部作用域 */
+prev          /* 切换前 current；首次调度可为 NULL */
+next          /* 本次临界区选定并验证的 READY 任务 */
+map_snapshot  /* ready_map 原子快照 */
+irq_flags     /* arch 中断锁保存值 */</code></pre>
+<p>这些值不是跨切换持久状态。离开旧任务栈后不得继续引用 prev 的任务栈局部变量；prev/next 指针只能指向静态 TCB/context，而不能指向已换出的栈内对象。</p>
+</section>
+
+<section id="s3">
+<h2><span class="no">03</span>依赖设计</h2>
+<p class="lead">依赖方向保持单向：事件源 → task 状态/队列 → sched 决策 → arch/mem 执行。arch 和 mem 不得回调任意任务函数，也不得无约束反向选择任务。</p>
+<h3>3.1 依赖矩阵</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:18%">依赖</th><th style="width:35%">sched 使用</th><th style="width:15%">强度</th><th>边界</th></tr></thead><tbody>
+<tr><td>task</td><td>队列/位图原语、状态迁移、current 提交、自删除 post-switch</td><td>A 硬依赖</td><td>不直接写 TCB；task 不直接执行 arch 切换</td></tr>
+<tr><td>struct</td><td>经 task 间接使用 FIFO 与差值队列</td><td>A 间接</td><td>sched 不另包含容器算法副本</td></tr>
+<tr><td>arch</td><td>中断锁、独立调度栈、保存/恢复、最外层 ISR 退出入口</td><td>A 硬依赖</td><td>arch 不读取 ready_map，不决定 next</td></tr>
+<tr><td>mem</td><td>BRINGUP 换栈钩子；量产固定栈上下文元信息</td><td>A/B</td><td>量产产品镜像不得引用换栈符号</td></tr>
+<tr><td>IPC / tick</td><td>事件唤醒和到期唤醒后的调度请求</td><td>B 语义</td><td>事件源不直接修改调度锁、不执行任务入口</td></tr>
+<tr><td>DFX</td><td>SCHED 错误槽、快照、switch_cnt</td><td>C 观测</td><td>热路径零格式化、零日志分配</td></tr>
+</tbody></table></div>
+<h3>3.2 初始化与首次调度</h3>
+<ol>
+<li>arch 建立启动、异常与中断栈，清 .bss，提供中断锁原语。</li>
+<li>mem 建固定池或 BRINGUP 运行区/后备区；task 初始化 32 个 ready 头、delay、tid 位图并创建 idle。</li>
+<li><code>sz_sched_init</code> 只清 need_resched、sched_lock_nest、switch_cnt，不再次清 ready 队列或 current。</li>
+<li>系统对象和应用任务完成创建；idle 始终保持可运行后备。</li>
+<li><code>sz_sched_start</code> 在启动上下文调用，prev=NULL；选择最高优先级 READY，经统一切换路径进入首任务。</li>
+</ol>
+<div class="warn"><b>首次调度没有 prev 栈可保存。</b>arch 不读取空 prev 的 ctx，BRINGUP 只执行 next 的 NEW/BACKED 恢复；task 在 next 可恢复后提交 current。start 成功不返回启动调用者，失败必须在进入任务前报 SCHED 系统异常。</div>
+<h3>3.3 中断与锁的层次</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">机制</th><th style="width:26%">禁止什么</th><th>允许什么 / 注意</th></tr></thead><tbody>
+<tr><td>关中断</td><td>外部 ISR 打断当前队列/选择事务</td><td>最短持有；量产切换有界，BRINGUP 复制无实时承诺</td></tr>
+<tr><td>调度锁</td><td>当前任务被切换走</td><td>ISR 仍可运行并置 pending；末级 unlock 再补调度</td></tr>
+<tr><td>ISR 嵌套</td><td>ISR 正文直接切换任务</td><td>只唤醒和请求；最外层退出由 arch 调 sched</td></tr>
+<tr><td>队列锁</td><td>无独立第二把锁</td><td>统一由关中断保护，避免锁顺序和双写者</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="s4">
+<h2><span class="no">04</span>内存布局</h2>
+<p class="lead">本章只列 sched 直接依赖的内存视图，不重新分配 task、arch 或 mem 的对象。</p>
+<h3>4.1 320 B 控制块布局</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:18%">偏移</th><th style="width:25%">区域</th><th style="width:14%">尺寸</th><th>说明</th></tr></thead><tbody>
+<tr><td>0..255</td><td>ready[32]</td><td>256 B</td><td>每级 osz_list_t 8 B，实体归 task</td></tr>
+<tr><td>256..267</td><td>delay</td><td>12 B</td><td>差值队列头，sched 不直接访问</td></tr>
+<tr><td>268..271</td><td>current</td><td>4 B</td><td>仅临界区使用的 TCB 指针</td></tr>
+<tr><td>272..275</td><td>current_hdl</td><td>4 B</td><td>与 current 同步提交</td></tr>
+<tr><td>276..279</td><td>ready_map</td><td>4 B</td><td>bit0 对应最高优先级</td></tr>
+<tr><td>280..311</td><td>tid_map[8]</td><td>32 B</td><td>task 诊断索引位图</td></tr>
+<tr><td>312..315</td><td>switch_cnt</td><td>4 B</td><td>sched 饱和统计</td></tr>
+<tr><td>316..317</td><td>task_count</td><td>2 B</td><td>task 维护，含 idle</td></tr>
+<tr><td>318</td><td>need_resched</td><td>1 B</td><td>sched 请求合并位</td></tr>
+<tr><td>319</td><td>sched_lock_nest</td><td>1 B</td><td>sched 锁嵌套深度</td></tr>
+</tbody></table></div>
+<p>typical 的任务侧静态账仍为 640 B：控制块 320 B + arch context 256 B + 量产 min_sp 64 B。BRINGUP 由 mem 持水位，task 不再分配 64 B 数组；两种构建均没有 sched 第二账本。</p>
+<h3>4.2 RV32 上下文帧</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">区域</th><th style="width:23%">布局</th><th>sched 约束</th></tr></thead><tbody>
+<tr><td>寄存器帧</td><td>64 B = 14 字 + 2 字对齐</td><td>s0～s11、ra、gp、tp、pad；由 arch 保存/恢复</td></tr>
+<tr><td>关键偏移</td><td>ra sp+48；gp sp+52；tp sp+56</td><td>仅供接口核对，C 调度器不读写这些地址</td></tr>
+<tr><td>上下文实体</td><td><code>g_task_ctx[OSZ_TASK_MAX]</code></td><td>arch 静态持有，task 绑定，sched 只传指针</td></tr>
+<tr><td>独立栈</td><td>调度栈 + 中断 2K + 异常 1K</td><td>离开 prev 栈后才能回收或覆盖；ISR/异常不得借用任务栈</td></tr>
+</tbody></table></div>
+<div class="redline"><b>sched 不得直接写 ctx-&gt;sp，也不得访问 mepc/mstatus。</b><code>sp</code> 的 volatile 只防止 C 编译器缓存汇编写入，不授权 C 调度器修改。ISR 完整陷阱帧和 mret 细节由 arch/trap 设计承接。</div>
+<h3>4.3 两种构建的切换内存视图</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">项</th><th style="width:35%">量产固定池</th><th>BRINGUP_STACK_SWAP</th></tr></thead><tbody>
+<tr><td>prev 执行栈</td><td>原任务固定槽，切出后内容保持</td><td>公共运行区；普通 prev 先校验并换出</td></tr>
+<tr><td>next 执行栈</td><td>原任务固定槽，首帧/保存帧已在槽内</td><td>BACKED 换入公共区；NEW 由 arch 构造首帧</td></tr>
+<tr><td>销毁 prev</td><td>离开旧栈后由 task 回收固定槽</td><td>ACTIVE EXITING 离开公共区后直接丢弃，不分配后备块</td></tr>
+<tr><td>地址重定位</td><td>无</td><td>无；所有任务在同一公共基址执行</td></tr>
+<tr><td>额外实时成本</td><td>固定寄存器保存/恢复</td><td>复制、整区填毒，可能紧凑化；无 WCET 承诺</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="s5">
+<h2><span class="no">05</span>内部接口设计</h2>
+<p class="lead">接口按“task 原语、arch 执行、mem 镜像、sched 编排”分组。所有切换内部接口都以临界区和栈阶段为前置条件，不能作为通用业务 API 调用。</p>
+<h3>5.1 task 提供的原语</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:34%">接口</th><th style="width:31%">语义</th><th>前置条件 / 复杂度</th></tr></thead><tbody>
+<tr><td><code>uint32_t sz_task_ready_map(void)</code></td><td>返回位图快照</td><td>关中断，O(1)</td></tr>
+<tr><td><code>osz_task_t *sz_task_ready_first(uint8_t prio)</code></td><td>返回该优先级队首，不做 ctz 决策</td><td>prio&lt;32、关中断，O(1)</td></tr>
+<tr><td><code>sz_ready_insert / remove</code></td><td>尾插/摘除并同步 ready_map</td><td>关中断，O(1)</td></tr>
+<tr><td><code>sz_task_transition_locked</code></td><td>校验并迁移 READY/RUNNING/BLOCKED/EXITING</td><td>非法迁移 STATE，不写坏原状态</td></tr>
+<tr><td><code>sz_task_commit_current(next)</code></td><td>提交 current/current_hdl 和 RUNNING</td><td>next 已可恢复；仅 sched 调用</td></tr>
+<tr><td><code>sz_task_post_switch(prev)</code></td><td>SELF_DEL 时完成最终对象与槽回收</td><td>CPU 已离开 prev 栈；ISR 禁止</td></tr>
+</tbody></table></div>
+<h3>5.2 arch 与 mem 钩子</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:34%">钩子</th><th style="width:22%">提供方</th><th>sched 依赖的严格契约</th></tr></thead><tbody>
+<tr><td><code>OSZ_INT_LOCK / UNLOCK</code></td><td>arch</td><td>保存/恢复中断状态；不能用调度锁替代</td></tr>
+<tr><td><code>arch_task_save_and_leave(prev)</code></td><td>arch</td><td>完整保存 prev；prev=NULL 跳过；SP 切到独立调度栈后进入 post-switch</td></tr>
+<tr><td><code>arch_task_restore(next)</code></td><td>arch</td><td>从 next ctx 恢复寄存器并按调用来源返回任务/ISR 出口</td></tr>
+<tr><td><code>sz_bringup_switch(prev,next)</code></td><td>mem，仅 BRINGUP</td><td>普通 prev 换出、公共区填毒、next 换入/首帧；EXITING prev 传 NULL</td></tr>
+<tr><td><code>sz_swap_discard_active(prev)</code></td><td>mem，仅 BRINGUP</td><td>由 task post-switch 在离开公共区后丢弃将死任务现场</td></tr>
+</tbody></table></div>
+<h3>5.3 sched 内部函数</h3>
+<pre><code>static osz_task_t *sz_sched_pick_locked(void);
+static uint32_t    sz_sched_validate_next_locked(osz_task_t *next);
+static void        sz_sched_switch(prev, next, switch_origin);
+static void        sz_sched_post_switch(prev, next, switch_origin);</code></pre>
+<ul>
+<li><code>pick</code>：读取 map，ctz 得最低置位，再取该级队首；map=0 返回 NULL，仅“current 正 RUNNING 且无需离开”允许快速返回，其余空表均为 CORRUPT。</li>
+<li><code>validate</code>：对象 ALIVE、类型 TASK、READY、ready_node 挂接正确、ctx magic/边界有效；失败不进入 arch。</li>
+<li><code>switch</code>：量产/BRINGUP 共用次序，编译期裁剪 mem 钩子。</li>
+<li><code>post_switch</code>：已在独立调度栈；先处理将死 prev，再恢复 next 镜像，最后提交 current。</li>
+</ul>
+</section>
+
+<section id="s6">
+<h2><span class="no">06</span>对外接口设计</h2>
+<p class="lead">sched 不新增应用态任务 ABI。任务创建、延时和让出仍走 task 公共 API；本章接口供 task、IPC、tick 与 arch 在内核内调用。</p>
+<h3>6.1 内核接口清单</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:37%">签名</th><th style="width:17%">允许上下文</th><th>行为 / 失败</th></tr></thead><tbody>
+<tr><td><code>void sz_sched_init(void)</code></td><td>启动，task 初始化后</td><td>清 sched 自有字段；重复初始化报 STATE</td></tr>
+<tr><td><code>void sz_sched_start(void)</code></td><td>启动，仅一次</td><td>prev=NULL，成功不返回；无可运行 idle 报 CORRUPT</td></tr>
+<tr><td><code>void sz_sched_request_locked(uint32_t reason)</code></td><td>任务/ISR，已关中断</td><td>只置 pending，不直接切换；reason 非法报 INVAL</td></tr>
+<tr><td><code>void sz_sched_request(uint32_t reason)</code></td><td>任务/ISR，未持中断锁</td><td>封装锁定与请求；ISR 只置位，任务可在退出临界区后评估</td></tr>
+<tr><td><code>void sz_sched_schedule(void)</code></td><td>任务上下文、启动首次调度</td><td>调度锁非 0 时只保留 pending；否则选择并可能切换</td></tr>
+<tr><td><code>void sz_sched_yield_current(void)</code></td><td>当前普通任务</td><td>RUNNING→READY 尾插后统一 schedule；idle 无同级者快速返回</td></tr>
+<tr><td><code>void sz_sched_lock(void)</code></td><td>任务上下文</td><td>nest++；达到 255 再加报 CORRUPT，禁止回绕</td></tr>
+<tr><td><code>void sz_sched_unlock(void)</code></td><td>任务上下文</td><td>nest--；0 且 pending 时在锁外补 schedule；nest=0 报 STATE</td></tr>
+<tr><td><code>void sz_sched_on_irq_exit(void)</code></td><td>arch 最外层 ISR 退出</td><td>pending 时重新选择；嵌套 ISR 不得调用</td></tr>
+</tbody></table></div>
+<h3>6.2 请求语义</h3>
+<ul>
+<li><b>请求不是切换。</b>在关中断、调度锁或 ISR 嵌套期间只记录 pending；到达合法调度点再选择。</li>
+<li><b>请求不绑定候选。</b>唤醒 A 后又唤醒更高优先级 B，最终必须选 B；不能先入为主保存 A。</li>
+<li><b>同级唤醒不强制抢占。</b>只有更高优先级 READY 才在请求调度点抢占；同级等待当前 yield/block/exit 等显式机会。</li>
+<li><b>yield 不看 pending 也必须评估。</b>它主动把当前任务尾插同级队列，即使没有额外请求也要选择 next。</li>
+</ul>
+<h3>6.3 调度锁语义</h3>
+<pre><code>void sz_sched_unlock(void)
+{
+    OSZ_INT_LOCK(flags);
+    if (g_task_ctrl.sched_lock_nest == 0) {
+        OSZ_INT_UNLOCK(flags);
+        SCHED_RAISE_VOID(STATE);
+        return;
+    }
+    g_task_ctrl.sched_lock_nest--;
+    pending = (g_task_ctrl.sched_lock_nest == 0) &amp;&amp;
+              g_task_ctrl.need_resched;
+    OSZ_INT_UNLOCK(flags);
+    if (pending) sz_sched_schedule();
+}</code></pre>
+<div class="note"><b>关调度不等于关中断。</b>任务持调度锁时 ISR 仍可抢占 CPU、唤醒更高优先级任务并置 pending，但 ISR 退出不能切走被锁任务。关中断窗口则应尽量短，不能用“已经关调度”为由扩大。</div>
+</section>
+
+<section id="s7">
+<h2><span class="no">07</span>核心算法</h2>
+<p class="lead">所有路径汇入一个选择器和一个切换序列；特殊路径只能省略明确允许的步骤，不能另写一套次序。</p>
+<h3>7.1 O(1) 候选选择与快速路径</h3>
+<pre><code>static osz_task_t *sz_sched_pick_locked(void)
+{
+    uint32_t map = sz_task_ready_map();
+    uint8_t prio;
+    osz_task_t *next;
+    if (!map) return NULL;                /* 仅 RUNNING 独占时可为合法空表 */
+    prio = (uint8_t)__builtin_ctz(map);   /* 0 是最高优先级 */
+    next = sz_task_ready_first(prio);
+    if (!next) SCHED_FATAL(CORRUPT);      /* 位图与队列头不一致 */
+    return next;
+}</code></pre>
+<ol>
+<li><b>普通 request / IRQ exit：</b>先窥选 next。current 正 RUNNING 且 map=0，或 next 优先级同级/更低（数值大于等于 current），清 pending 并快速返回；只有 next 数值优先级更小才将 current RUNNING→READY 尾插，再进入切换。</li>
+<li><b>yield：</b>current 已尾插 READY，不再做“更高优先级才切”的比较；同级 next 也应轮转。next==current 时恢复 RUNNING 快速返回。</li>
+<li><b>delay / block / exit：</b>current 已离开 RUNNING，无论 next 优先级高低都必须选择其他 READY；map=0 说明 idle 后备被破坏。</li>
+<li><b>start：</b>prev=NULL，map=0 或 next 非法均为启动 CORRUPT；不允许把启动上下文当成可持续的 RUNNING 任务。</li>
+</ol>
+<div class="svgbox"><svg viewBox="0 0 940 690" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="调度决策流程">
+<defs><marker id="sc2a" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#65798c"/></marker><marker id="sc2g" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#1d7a54"/></marker></defs>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="280" y="20" width="380" height="58" rx="10" fill="#e8f0f9" stroke="#145c9e" stroke-width="1.5"/><text x="470" y="45" text-anchor="middle" font-size="15" font-weight="700">进入 schedule / yield / IRQ exit</text><text x="470" y="66" text-anchor="middle" font-size="11.5">统一关中断，读取当前上下文</text>
+<line x1="470" y1="78" x2="470" y2="100" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc2a)"/>
+<polygon points="470,102 620,151 470,200 320,151" fill="#fff" stroke="#a05a00" stroke-width="1.5"/><text x="470" y="147" text-anchor="middle" font-size="14" font-weight="700" fill="#7a4400">调度锁非 0 或嵌套 ISR？</text><text x="470" y="171" text-anchor="middle" font-size="11.5">只允许记录，不允许切换</text>
+<path d="M320,151 L100,151 L100,218" fill="none" stroke="#a05a00" stroke-width="1.5" marker-end="url(#sc2a)"/><text x="210" y="139" text-anchor="middle" font-size="12" fill="#7a4400">是</text>
+<rect x="35" y="220" width="210" height="62" rx="9" fill="#fdf6e8" stroke="#a05a00"/><text x="140" y="246" text-anchor="middle" font-size="13" font-weight="700">保留 need_resched</text><text x="140" y="268" text-anchor="middle" font-size="11">解锁并返回当前执行流</text>
+<line x1="470" y1="200" x2="470" y2="224" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc2a)"/><text x="485" y="218" font-size="12" fill="#1d7a54">否</text>
+<rect x="280" y="226" width="380" height="60" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="470" y="251" text-anchor="middle" font-size="14" font-weight="700">yield/阻塞/退出已完成 prev 状态迁移</text><text x="470" y="274" text-anchor="middle" font-size="11.5">普通请求先窥选，不急于移动 current</text>
+<line x1="470" y1="286" x2="470" y2="308" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc2a)"/>
+<rect x="280" y="310" width="380" height="58" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="470" y="335" text-anchor="middle" font-size="14" font-weight="700">ctz(map) + 对应优先级队首</text><text x="470" y="357" text-anchor="middle" font-size="11.5">map=0 仅 RUNNING 独占可快速返回</text>
+<line x1="470" y1="368" x2="470" y2="390" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc2a)"/>
+<polygon points="470,392 610,440 470,488 330,440" fill="#fff" stroke="#a05a00" stroke-width="1.5"/><text x="470" y="435" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a4400">next==current 或不应抢占？</text><text x="470" y="459" text-anchor="middle" font-size="11">同级/更低请求也走快速返回</text>
+<path d="M330,440 L150,440 L150,502" fill="none" stroke="#1d7a54" stroke-width="1.6" marker-end="url(#sc2g)"/><text x="240" y="428" text-anchor="middle" font-size="12" fill="#1d7a54">是</text>
+<rect x="45" y="504" width="250" height="74" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="170" y="532" text-anchor="middle" font-size="14" font-weight="700" fill="#14543a">快速返回</text><text x="170" y="556" text-anchor="middle" font-size="11.5">恢复 RUNNING，清已消费请求</text>
+<line x1="470" y1="488" x2="470" y2="512" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc2a)"/><text x="485" y="506" font-size="12" fill="#145c9e">否</text>
+<rect x="280" y="514" width="380" height="64" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="470" y="541" text-anchor="middle" font-size="14" font-weight="700">更高抢占才将 current 尾插，进入统一切换</text><text x="470" y="565" text-anchor="middle" font-size="11.5">arch → post-switch（提交后计数）→ arch</text>
+<rect x="225" y="626" width="490" height="42" rx="8" fill="#fdeeec" stroke="#c0392b"/><text x="470" y="652" text-anchor="middle" font-size="12.5" fill="#8e2a1f">快速路径不保存/恢复寄存器，不进入 BRINGUP 换栈</text>
+</g></svg><figcaption>图 2　调度决策与快速路径。yield 无其他同级 READY 时允许 next==current。</figcaption></div>
+<h3>7.2 量产上下文切换硬顺序</h3>
+<div class="svgbox"><svg viewBox="0 0 980 570" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="量产上下文切换时序">
+<defs><marker id="sc3a" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#145c9e"/></marker></defs>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<text x="120" y="32" text-anchor="middle" font-size="14" font-weight="700">sched</text><text x="380" y="32" text-anchor="middle" font-size="14" font-weight="700">arch</text><text x="650" y="32" text-anchor="middle" font-size="14" font-weight="700">task</text><text x="870" y="32" text-anchor="middle" font-size="14" font-weight="700">next 任务</text>
+<line x1="120" y1="48" x2="120" y2="510" stroke="#c5d3e2" stroke-width="2"/><line x1="380" y1="48" x2="380" y2="510" stroke="#c5d3e2" stroke-width="2"/><line x1="650" y1="48" x2="650" y2="510" stroke="#c5d3e2" stroke-width="2"/><line x1="870" y1="48" x2="870" y2="510" stroke="#c5d3e2" stroke-width="2"/>
+<rect x="35" y="75" width="170" height="64" rx="8" fill="#e8f0f9" stroke="#145c9e"/><text x="120" y="101" text-anchor="middle" font-size="12.5" font-weight="700">关中断，选 next</text><text x="120" y="124" text-anchor="middle" font-size="11">prev 状态已合法迁移</text>
+<path d="M205,108 L366,108" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc3a)"/>
+<rect x="292" y="72" width="176" height="88" rx="8" fill="#f6f8fa" stroke="#4e6f91"/><text x="380" y="98" text-anchor="middle" font-size="12.5" font-weight="700">保存 prev 寄存器</text><text x="380" y="122" text-anchor="middle" font-size="11">写 ctx-&gt;sp</text><text x="380" y="145" text-anchor="middle" font-size="11" fill="#1d7a54">SP 切独立调度栈</text>
+<path d="M468,160 L636,160" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc3a)"/>
+<rect x="565" y="162" width="170" height="82" rx="8" fill="#fdf6e8" stroke="#a05a00"/><text x="650" y="188" text-anchor="middle" font-size="12.5" font-weight="700">post_switch(prev)</text><text x="650" y="212" text-anchor="middle" font-size="11">仅此时允许回收旧栈</text><text x="650" y="232" text-anchor="middle" font-size="11">普通 prev 无操作</text>
+<path d="M650,244 L650,292 L392,292" fill="none" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc3a)"/>
+<rect x="565" y="308" width="170" height="62" rx="8" fill="#e8f0f9" stroke="#145c9e"/><text x="650" y="334" text-anchor="middle" font-size="12.5" font-weight="700">commit_current(next)</text><text x="650" y="356" text-anchor="middle" font-size="11">current_hdl + RUNNING</text>
+<path d="M565,338 L392,338" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc3a)"/>
+<rect x="292" y="382" width="176" height="70" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="380" y="409" text-anchor="middle" font-size="12.5" font-weight="700">恢复 next 寄存器</text><text x="380" y="434" text-anchor="middle" font-size="11">恢复中断并返回</text>
+<path d="M468,418 L856,418" stroke="#145c9e" stroke-width="1.5" marker-end="url(#sc3a)"/>
+<rect x="780" y="382" width="180" height="70" rx="8" fill="#eef7f2" stroke="#1d7a54"/><text x="870" y="409" text-anchor="middle" font-size="12.5" font-weight="700">next 继续执行</text><text x="870" y="434" text-anchor="middle" font-size="11">错误槽归属已是 next</text>
+<rect x="110" y="490" width="760" height="46" rx="8" fill="#fdeeec" stroke="#c0392b"/><text x="490" y="518" text-anchor="middle" font-size="13" font-weight="700" fill="#8e2a1f">保存 prev → 离开旧栈 → post-switch 清理 → 提交 next → 恢复 next</text>
+</g></svg><figcaption>图 3　量产切换时序。对象清理不能发生在 CPU 仍使用旧任务栈时。</figcaption></div>
+<h3>7.3 自删除与首次调度</h3>
+<div class="grid2"><div>
+<h4>自删除</h4><ol>
+<li>task 在切换前摘除 ready/wait/delay，置 EXITING 和 SELF_DEL。</li>
+<li>sched 选 next；EXITING prev 不得成为 next。</li>
+<li>arch 保存并离开 prev 栈；量产 task post-switch 释放对象与固定槽。</li>
+<li>task 提交 next，arch 恢复；自删除成功路径永不返回。</li>
+</ol></div><div>
+<h4>首次调度</h4><ol>
+<li>prev=NULL，arch 跳过保存，task 不执行 post-switch。</li>
+<li>量产 next 的首帧已在创建时准备；BRINGUP 由 mem/arch 在公共区构造。</li>
+<li>current 从启动上下文提交给 next；switch_cnt 记一次实际切换。</li>
+<li>无可运行 idle 或 next 非法是启动 CORRUPT，不允许返回到无主 RA。</li>
+</ol></div></div>
+<h3>7.4 BRINGUP 换栈编排</h3>
+<div class="svgbox"><svg viewBox="0 0 960 790" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="BRINGUP调度换栈时序">
+<defs><marker id="sc4a" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#65798c"/></marker><marker id="sc4r" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#c0392b"/></marker></defs>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="260" y="20" width="440" height="58" rx="10" fill="#e8f0f9" stroke="#145c9e"/><text x="480" y="45" text-anchor="middle" font-size="15" font-weight="700">sched 已选 next，arch 已保存 prev</text><text x="480" y="67" text-anchor="middle" font-size="11.5">当前 CPU 使用独立调度栈，不在公共运行区</text>
+<line x1="480" y1="78" x2="480" y2="100" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/>
+<polygon points="480,102 630,150 480,198 330,150" fill="#fff" stroke="#a05a00" stroke-width="1.5"/><text x="480" y="145" text-anchor="middle" font-size="14" font-weight="700">prev 为 ACTIVE EXITING？</text><text x="480" y="170" text-anchor="middle" font-size="11.5">自删除不为将死现场分配后备块</text>
+<path d="M330,150 L110,150 L110,210" fill="none" stroke="#a05a00" stroke-width="1.5" marker-end="url(#sc4a)"/><text x="220" y="138" text-anchor="middle" font-size="12" fill="#7a4400">是</text>
+<rect x="35" y="212" width="230" height="76" rx="9" fill="#fdf6e8" stroke="#a05a00"/><text x="150" y="239" text-anchor="middle" font-size="13" font-weight="700">task post-switch</text><text x="150" y="263" text-anchor="middle" font-size="11">丢弃 ACTIVE 记录并回收对象</text><text x="150" y="281" text-anchor="middle" font-size="11">后续 mem prev 传 NULL</text>
+<line x1="480" y1="198" x2="480" y2="222" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/><text x="495" y="216" font-size="12" fill="#145c9e">否</text>
+<rect x="290" y="224" width="380" height="64" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="480" y="250" text-anchor="middle" font-size="14" font-weight="700">mem 校验并换出普通 prev</text><text x="480" y="274" text-anchor="middle" font-size="11.5">SP/守卫 → 测量 → 后备分配/紧凑化 → 复制</text>
+<path d="M670,256 L830,256 L830,320" fill="none" stroke="#c0392b" stroke-width="1.5" marker-end="url(#sc4r)"/>
+<rect x="720" y="326" width="220" height="82" rx="9" fill="#fdeeec" stroke="#c0392b"/><text x="830" y="351" text-anchor="middle" font-size="13" font-weight="700">OVERFLOW / SWAP_EXHAUST</text><text x="830" y="375" text-anchor="middle" font-size="11">保留现场并进入系统异常</text><text x="830" y="395" text-anchor="middle" font-size="11">尚未清公共运行区</text>
+<path d="M150,288 L150,300 L420,300 L420,312" fill="none" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/>
+<line x1="480" y1="288" x2="480" y2="314" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/>
+<rect x="260" y="316" width="440" height="62" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="480" y="342" text-anchor="middle" font-size="14" font-weight="700">按 RUN_STACK_BYTES 整段填毒公共区</text><text x="480" y="365" text-anchor="middle" font-size="11.5">只有 prev 已安全换出或已明确丢弃才可执行</text>
+<line x1="480" y1="378" x2="480" y2="400" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/>
+<polygon points="480,402 635,452 480,502 325,452" fill="#fff" stroke="#a05a00" stroke-width="1.5"/><text x="480" y="447" text-anchor="middle" font-size="14" font-weight="700">next 镜像状态</text><text x="480" y="472" text-anchor="middle" font-size="11.5">其他状态一律 CORRUPT</text>
+<path d="M325,452 L150,452 L150,518" fill="none" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/><text x="235" y="440" text-anchor="middle" font-size="12">BACKED</text>
+<path d="M635,452 L810,452 L810,518" fill="none" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/><text x="724" y="440" text-anchor="middle" font-size="12">NEW</text>
+<rect x="45" y="520" width="250" height="76" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="170" y="546" text-anchor="middle" font-size="13" font-weight="700">复制有效镜像到公共区</text><text x="170" y="570" text-anchor="middle" font-size="11">释放后备块并合并相邻空洞</text><text x="170" y="589" text-anchor="middle" font-size="11">BACKED→ACTIVE</text>
+<rect x="665" y="520" width="250" height="76" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="790" y="546" text-anchor="middle" font-size="13" font-weight="700">arch 构造首次入口帧</text><text x="790" y="570" text-anchor="middle" font-size="11">消费 entry/arg 后清零</text><text x="790" y="589" text-anchor="middle" font-size="11">NEW→ACTIVE</text>
+<path d="M170,596 L170,634 L468,634" fill="none" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/><path d="M790,596 L790,634 L492,634" fill="none" stroke="#65798c" stroke-width="1.5" marker-end="url(#sc4a)"/>
+<rect x="260" y="650" width="440" height="60" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="480" y="676" text-anchor="middle" font-size="14" font-weight="700">task 提交 current，arch 恢复 next</text><text x="480" y="699" text-anchor="middle" font-size="11.5">同一运行基址，合法栈内指针无需重定位</text>
+<rect x="185" y="738" width="590" height="36" rx="7" fill="#fdeeec" stroke="#c0392b"/><text x="480" y="761" text-anchor="middle" font-size="12" fill="#8e2a1f">任意时刻最多一个 ACTIVE；prev 未安全处理前不得填毒</text>
+</g></svg><figcaption>图 4　BRINGUP 切换编排。后备算法归 mem，sched 只保证调用时机和状态衔接。</figcaption></div>
+<h3>7.5 抢占、ISR 与延迟请求</h3>
+<ol>
+<li>ISR 内 IPC/tick 通过 task 唤醒，调用 <code>sz_sched_request_locked</code>；不执行任务入口、不做自删除、不直接后备紧凑化。</li>
+<li>arch 最外层 ISR 退出调用 <code>sz_sched_on_irq_exit</code>。无 pending 快速返回；有 pending 且未锁调度则重新选择。</li>
+<li>更高优先级 next 才抢占当前；若 next==current，清请求并返回。同级 READY 等显式轮转点。</li>
+<li>需要切换时，arch 负责被中断任务的完整陷阱现场与返回方式；sched 只使用统一 prev/next 合同，不读陷阱寄存器。</li>
+<li>BRINGUP 的换栈只能在已经离开公共任务栈后执行；若 arch 的 ISR 出口不能保证这一点，实现不得上线该构建。</li>
+</ol>
+<h3>7.6 切换不变量</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">检查点</th><th>必须成立</th></tr></thead><tbody>
+<tr><td>进入 arch 前</td><td>next ALIVE+READY+ctx 合法；prev 状态已迁移；need_resched 已消费；中断锁定</td></tr>
+<tr><td>离开 prev 栈后</td><td>当前 SP 属于独立调度栈；允许 task 回收 prev；BRINGUP 可读取稳定 saved_sp</td></tr>
+<tr><td>恢复 next 前</td><td>next 镜像/首帧完整；BRINGUP next=ACTIVE；current/current_hdl/RUNNING 已提交</td></tr>
+<tr><td>返回任务后</td><td>单 hart 仅一个 RUNNING/ACTIVE；ready_map 与队列一致；错误归属为 next</td></tr>
+<tr><td>快速返回</td><td>current 仍为 RUNNING；无 switch_cnt 增长；无寄存器/栈镜像操作</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="s8">
+<h2><span class="no">08</span>实时性设计</h2>
+<p class="lead">量产实时性来自固定资源、O(1) 就绪选择和固定上下文帧。下列指令数是 rv32、100 MHz、单发射无 cache 的设计预算，不是实测结果。</p>
+<h3>8.1 热路径预算</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:25%">操作</th><th style="width:15%">复杂度</th><th style="width:23%">设计预算</th><th>说明</th></tr></thead><tbody>
+<tr><td>map + ctz + 队首</td><td>O(1)</td><td>约 6～12 条</td><td>不随任务数扫描；含基本校验另计</td></tr>
+<tr><td>request_locked</td><td>O(1)</td><td>数次写/读</td><td>只置位，不保存候选，不格式化</td></tr>
+<tr><td>next==current</td><td>O(1)</td><td>队列操作 + 选择</td><td>无 arch/mem 切换成本</td></tr>
+<tr><td>READY 尾插/摘除</td><td>O(1)</td><td>固定指针写</td><td>由 task 原语提供，关中断事务</td></tr>
+<tr><td>量产上下文切换</td><td>O(1)</td><td>64 B 帧固定保存/恢复</td><td>回归目标不超过新旧基线 +5%</td></tr>
+<tr><td>tick 到期</td><td>O(1+k)</td><td>k 个到期唤醒</td><td>归 task；sched 仅合并请求</td></tr>
+<tr><td>BRINGUP 切换</td><td>O(len_out+RUN+len_in)</td><td>无固定上界</td><td>紧凑化还可 O(后备区)，无实时承诺</td></tr>
+</tbody></table></div>
+<h3>8.2 中断关闭窗口</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:28%">窗口</th><th style="width:31%">允许内容</th><th>禁止内容</th></tr></thead><tbody>
+<tr><td>请求与锁字段</td><td>位图读取、nest/pending 更新</td><td>队列扫描、任务回调、printf</td></tr>
+<tr><td>量产切换</td><td>选择、固定寄存器保存/恢复、固定槽回收</td><td>整栈水位扫描、堆分配、格式化日志</td></tr>
+<tr><td>BRINGUP 切换</td><td>独立构建下复制、填毒、必要紧凑化</td><td>把其时间带入量产 WCET 结论</td></tr>
+<tr><td>ISR 正文</td><td>固定上限唤醒和请求</td><td>任务删除、首次入口、长复制、调度锁等待</td></tr>
+</tbody></table></div>
+<div class="warn"><b>BRINGUP 填毒长度使用实际 RUN_STACK_BYTES，不固定 8K。</b>后备分配失败先紧凑化，仍不足报 SWAP_EXHAUST；这两个动作都可能使中断关闭时间随配置和碎片增长，因此该构建只能用于标定。</div>
+<h3>8.3 验证指标</h3>
+<ul>
+<li>记录从关中断到恢复 next 的周期数，分别覆盖快速路径、同级 yield、高优先级 ISR 抢占、自删除。</li>
+<li>最大任务数不等于最大选择成本：1、16、255 个任务对象下，pick 指令上界应一致。</li>
+<li>调度锁期间 ISR 延迟只由关中断窗口决定，末级 unlock 的补调度延迟单独测量。</li>
+<li>BRINGUP 记录每次换入/换出长度、填毒字节和紧凑化移动量，不给“平均切换很快”的量产结论。</li>
+</ul>
+</section>
+
+<section id="s9">
+<h2><span class="no">09</span>配置与裁剪</h2>
+<p class="lead">调度策略常量与容量配置分开。32 优先级和显式 FIFO 是架构语义，不允许通过 Kconfig 悄悄改成另一套调度器。</p>
+<h3>9.1 配置项</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:31%">配置 / 常量</th><th style="width:20%">取值</th><th>sched 约束</th></tr></thead><tbody>
+<tr><td><code>OSZ_PRIO_NR</code></td><td>固定 32</td><td>ready_map 位宽和 ctz 语义固定；不是容量调优项</td></tr>
+<tr><td><code>OSZ_TASK_MAX</code></td><td>1..255，含 idle</td><td>只影响对象/context 容量，不改变 pick O(1)</td></tr>
+<tr><td><code>OSZ_CFG_BRINGUP_STACK_SWAP</code></td><td>默认 0</td><td>独立构建；与量产固定任务栈池互斥</td></tr>
+<tr><td><code>OSZ_BRINGUP_RUN_STACK_BYTES</code></td><td>默认 8192</td><td>实际填毒长度；单任务超过仍会 OVERFLOW</td></tr>
+<tr><td><code>OSZ_BRINGUP_BACKING_BYTES</code></td><td>默认 32768</td><td>含块头和碎片；耗尽报系统异常</td></tr>
+<tr><td><code>BRINGUP_TASK_MAX</code></td><td>1..255，按板卡</td><td>必须等于 OSZ_TASK_MAX；不提供无限任务对象</td></tr>
+<tr><td><code>SZ_SCHED_LOCK_MAX</code></td><td>固定 255</td><td>uint8 上限；超界 CORRUPT，不回绕为可调度</td></tr>
+</tbody></table></div>
+<h3>9.2 构建矩阵</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">构建</th><th style="width:30%">保留</th><th style="width:25%">裁掉</th><th>验收重点</th></tr></thead><tbody>
+<tr><td>量产 release</td><td>O(1) pick、调度锁、固定上下文切换、饱和 switch_cnt</td><td>BRINGUP 后备段、换栈符号与钩子引用</td><td>链接审计 + WCET + 固定池耗尽</td></tr>
+<tr><td>量产 debug</td><td>release 全部 + 队列/状态断言</td><td>BRINGUP 算法</td><td>断言零格式化，错误可复现</td></tr>
+<tr><td>BRINGUP 标定</td><td>同一选择器与切换骨架 + mem 换栈</td><td>固定四档任务栈分配路径</td><td>标定报告、公共栈溢出、后备耗尽</td></tr>
+<tr><td>主机模型</td><td>选择、请求、锁、状态 mock</td><td>真实寄存器与复制时序</td><td>随机事件与模型对拍，不声称覆盖 arch</td></tr>
+</tbody></table></div>
+<h3>9.3 禁止的隐式裁剪</h3>
+<ul><li>禁止添加 <code>SCHED_RR</code> 开关让 tick 隐式轮转；周期 RR 需要新 ADR。</li><li>禁止为省 RAM 把 ready_map 改成扫描队列；O(1) 是架构承诺。</li><li>禁止在 release 保留无调用者的换栈后备段或弱符号桩。</li><li>禁止用编译开关改变“0 最高优先级”或“EXITING 不再 READY”的语义。</li></ul>
+</section>
+
+<section id="s10">
+<h2><span class="no">10</span>异常与防护</h2>
+<p class="lead">可恢复调用错误写 SCHED 错误槽；队列、身份或切换阶段不变量破坏属于系统异常。任何失败都不能通过“随便选 idle 继续”掩盖。</p>
+<h3>10.1 异常矩阵</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:23%">场景</th><th style="width:25%">错误 / 级别</th><th style="width:25%">原子性</th><th>动作</th></tr></thead><tbody>
+<tr><td>初始化前 schedule</td><td>SCHED/NOSYS，可记录</td><td>无队列修改</td><td>返回当前启动/任务上下文，启动期升级 fatal</td></tr>
+<tr><td>ISR 正文直接 schedule</td><td>SCHED/STATE</td><td>不得保存/切换</td><td>仅允许请求；最外层退出再进入</td></tr>
+<tr><td>unlock 时 nest=0</td><td>SCHED/STATE</td><td>不写负值、不回绕</td><td>写错误槽；debug 断言</td></tr>
+<tr><td>lock 深度超过 255</td><td>SCHED/CORRUPT，系统异常</td><td>保持 255</td><td>禁止回绕为 0 后意外切走</td></tr>
+<tr><td>ready_map 为空且 current 非 RUNNING 独占</td><td>SCHED/CORRUPT，系统异常</td><td>尚未进入 arch</td><td>idle 后备失效，冻结 ready_map/current；RUNNING 独占空表则快速返回</td></tr>
+<tr><td>位图置位但队列为空</td><td>SCHED/CORRUPT，系统异常</td><td>不修改队列</td><td>记录 prio/map/head，禁止继续选择</td></tr>
+<tr><td>next 非 ALIVE/READY 或 ctx 非法</td><td>SCHED/CORRUPT，系统异常</td><td>不保存 prev、不提交 current</td><td>记录对象句柄与状态，不使用该 ctx</td></tr>
+<tr><td>BRINGUP prev SP/守卫错误</td><td>MEM/OVERFLOW，系统异常</td><td>公共区未清、镜像未写</td><td>由 mem 保留 prev 栈现场</td></tr>
+<tr><td>后备紧凑化后仍不足</td><td>MEM/SWAP_EXHAUST，系统异常</td><td>prev 未覆盖</td><td>记录 needed/free/largest_hole</td></tr>
+<tr><td>next 换栈状态非 NEW/BACKED</td><td>MEM 或 SCHED/CORRUPT</td><td>不得恢复寄存器</td><td>冻结 next/prev 记录，禁止双 ACTIVE</td></tr>
+</tbody></table></div>
+<h3>10.2 编程红线</h3>
+<div class="redline"><ul><li>不得在 prev 栈上释放 prev；不得在 prev 未安全换出时清公共运行区。</li><li>不得让 C 调度器修改 ctx-&gt;sp、mepc、mstatus，或用任务栈执行 post-switch。</li><li>不得先使句柄失效再解析并摘队列；删除必须先摘链，离栈后才最终回收。</li><li>不得让 ISR 执行任务入口、自删除回收或 BRINGUP 长操作。</li><li>不得把跨切换存活的等待节点、DMA 描述或延迟 IPC 引用放在任务栈。</li></ul></div>
+<h3>10.3 诊断快照</h3>
+<p>故障现场至少包含 current/current_hdl、候选 next 的句柄与调度状态、ready_map、对应队列头、need_resched、sched_lock_nest、switch_cnt、调用来源（task/IRQ exit/start）和 arch 栈阶段。BRINGUP 追加 prev/next 换栈状态、saved_sp、saved_len、back_off 与后备统计。快照只读已有静态数据，不在异常路径分配内存。</p>
+</section>
+
+<section id="s11">
+<h2><span class="no">11</span>测试与验收</h2>
+<p class="lead">以下 40 条是验收要求，不代表已经执行。主机模型验证选择与状态，QEMU 验证 arch/ISR/BRINGUP，时序结论必须来自目标板。</p>
+<h3>11.1 选择与同级 FIFO（S01～S08）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td class="test-id">S01</td><td>ready_map 仅 bit0</td><td>选择 prio0，不误选最低优先级</td></tr>
+<tr><td class="test-id">S02</td><td>bit0 与 bit31 同时置位</td><td>ctz 选择 bit0；对照模型一致</td></tr>
+<tr><td class="test-id">S03</td><td>每个 bit 单独置位</td><td>32 次均选对应优先级队首</td></tr>
+<tr><td class="test-id">S04</td><td>同级 A/B/C yield</td><td>顺序 B/C/A，严格尾插 FIFO</td></tr>
+<tr><td class="test-id">S05</td><td>唯一任务 yield</td><td>next==current 快速返回，switch_cnt 不变</td></tr>
+<tr><td class="test-id">S06</td><td>高优先级 READY 请求</td><td>合法调度点抢占当前，低优先级回 READY</td></tr>
+<tr><td class="test-id">S07</td><td>仅同级 READY 请求</td><td>不强制抢占；yield 后才轮转</td></tr>
+<tr><td class="test-id">S08</td><td>连续多个 tick 无到期</td><td>不发生隐式时间片轮转</td></tr>
+</tbody></table></div>
+<h3>11.2 请求、锁与 ISR（S09～S16）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td class="test-id">S09</td><td>关中断内连续请求</td><td>只合并 pending，临界区内不切</td></tr>
+<tr><td class="test-id">S10</td><td>先唤醒 A 再唤醒更高优先级 B</td><td>最终选 B，不缓存 A</td></tr>
+<tr><td class="test-id">S11</td><td>两层调度锁中唤醒高优先级</td><td>ISR 可执行但任务不切；第一次 unlock 不切</td></tr>
+<tr><td class="test-id">S12</td><td>末级 unlock 且 pending</td><td>锁外补调度，选择最新最高优先级</td></tr>
+<tr><td class="test-id">S13</td><td>nest=0 unlock</td><td>SCHED/STATE，无 uint8 回绕</td></tr>
+<tr><td class="test-id">S14</td><td>第 256 次嵌套 lock</td><td>CORRUPT，nest 不回绕为 0</td></tr>
+<tr><td class="test-id">S15</td><td>嵌套 ISR 内唤醒</td><td>仅最外层退出评估一次；ISR 正文不切换</td></tr>
+<tr><td class="test-id">S16</td><td>ISR 返回 next==current，或 map=0 且 current 独占 RUNNING</td><td>清请求并快速返回，无冗余切换；空表不报错</td></tr>
+</tbody></table></div>
+<h3>11.3 量产切换与生命周期（S17～S24）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td class="test-id">S17</td><td>首次 sched_start</td><td>prev=NULL 不保存；首任务入口参数正确，不返回启动 RA</td></tr>
+<tr><td class="test-id">S18</td><td>普通 RUNNING→READY 切换</td><td>prev 完整保存，next 恢复，current/hdl 与 RUNNING 一致</td></tr>
+<tr><td class="test-id">S19</td><td>delay 触发 BLOCKED 切换</td><td>prev 在 delay 队列且不在 ready，next 合法</td></tr>
+<tr><td class="test-id">S20</td><td>自删除</td><td>摘链→离栈→回收；成功不返回，旧固定槽可安全复用</td></tr>
+<tr><td class="test-id">S21</td><td>他删 READY/BLOCKED</td><td>sched 不选 DEAD/EXITING，节点无残留</td></tr>
+<tr><td class="test-id">S22</td><td>恢复后错误槽归属</td><td>恢复 next 前 current 已提交，后续错误记 next</td></tr>
+<tr><td class="test-id">S23</td><td>寄存器破坏图样</td><td>s0～s11/ra/gp/tp 跨 1000 次切换保持，C 侧未写 ctx-&gt;sp</td></tr>
+<tr><td class="test-id">S24</td><td>切换时 post-switch 钩子断言</td><td>钩子入口 SP 在独立调度栈，绝不在 prev 栈</td></tr>
+</tbody></table></div>
+<h3>11.4 BRINGUP 换栈（S25～S32）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td class="test-id">S25</td><td>NEW 首次调度</td><td>entry/arg 只在公共区可写后消费并清零</td></tr>
+<tr><td class="test-id">S26</td><td>ACTIVE→BACKED→ACTIVE</td><td>有效镜像逐字节一致，合法栈内指针无需重定位</td></tr>
+<tr><td class="test-id">S27</td><td>prev 后备分配首次失败</td><td>先紧凑化再分配；prev 未提前覆盖</td></tr>
+<tr><td class="test-id">S28</td><td>紧凑化后仍不足</td><td>SWAP_EXHAUST，公共 prev 栈完整，缺口记录正确</td></tr>
+<tr><td class="test-id">S29</td><td>公共栈 SP 越界/守卫损坏</td><td>OVERFLOW，未复制、未填毒</td></tr>
+<tr><td class="test-id">S30</td><td>BACKED next 换入</td><td>复制后释放并合并前后空洞，next=ACTIVE</td></tr>
+<tr><td class="test-id">S31</td><td>ACTIVE EXITING 自删除</td><td>直接丢弃，不分配后备块，不因后备不足异常</td></tr>
+<tr><td class="test-id">S32</td><td>随机 A/B/C 切换模型</td><td>任意时刻最多一个 ACTIVE，无 NEW/BACKED 镜像丢失</td></tr>
+</tbody></table></div>
+<h3>11.5 故障、裁剪与实时性（S33～S40）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td class="test-id">S33</td><td>current 非 RUNNING 独占时 ready_map 为空</td><td>CORRUPT，不进入 arch，不假装空表可继续</td></tr>
+<tr><td class="test-id">S34</td><td>位图置位、队列头自环</td><td>CORRUPT 快照含 prio/map/head</td></tr>
+<tr><td class="test-id">S35</td><td>候选对象 DEAD/EXITING</td><td>不保存 prev、不恢复坏 ctx</td></tr>
+<tr><td class="test-id">S36</td><td>ctx magic/边界破坏</td><td>CORRUPT，C 调度器未越权修复 SP</td></tr>
+<tr><td class="test-id">S37</td><td>量产链接审计</td><td>无换栈后备段、换栈强符号和运行期钩子引用</td></tr>
+<tr><td class="test-id">S38</td><td>1/16/255 任务对象 pick 审计</td><td>选择指令上界不随对象数增长</td></tr>
+<tr><td class="test-id">S39</td><td>目标板量产切换 WCET</td><td>快速/yield/ISR/自删分别记录；回归目标 ≤基线+5%</td></tr>
+<tr><td class="test-id">S40</td><td>BRINGUP 非 8K/32K 配置</td><td>按实际 RUN/BACKING 工作；不将标定时序当量产承诺</td></tr>
+</tbody></table></div>
+<h3>11.6 验收证据</h3>
+<ul><li>主机：选择器穷举、请求/锁模型、随机事件对拍与 fault injection 日志。</li><li>QEMU：寄存器图样、首次调度、ISR 退出、自删除、BRINGUP 镜像和异常现场。</li><li>目标板：周期计数器原始样本、配置、编译选项、基线对比和中断关闭窗口。</li><li>构建：map/符号审计证明量产无 BRINGUP 残留；文档打印或主机模型通过均不能替代目标验证。</li></ul>
+</section>
+
+<section id="appa">
+<h2><span class="no">A</span>接口速查与落地清单</h2>
+<h3>A.1 调度请求接入表</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:25%">事件</th><th style="width:30%">task/事件源先做</th><th>sched 后做</th></tr></thead><tbody>
+<tr><td>创建 READY</td><td>发布对象、尾插 ready、写 out</td><td>locked request；解锁后 schedule</td></tr>
+<tr><td>IPC/tick 唤醒</td><td>原子摘 wait/delay、BLOCKED→READY</td><td>request；任务调度点或最外层 ISR 退出评估</td></tr>
+<tr><td>delay(ms&gt;0)</td><td>RUNNING→BLOCKED，插差值队列</td><td>request；schedule 选择其他 READY</td></tr>
+<tr><td>yield / delay(0)</td><td>公共参数与上下文校验</td><td>RUNNING→READY 尾插，统一选择</td></tr>
+<tr><td>自删除</td><td>摘所有队列、EXITING+SELF_DEL</td><td>选择 next；离栈后 post-switch 回收</td></tr>
+<tr><td>末级调度锁释放</td><td>无</td><td>锁外检查 pending 并 schedule</td></tr>
+</tbody></table></div>
+<h3>A.2 实现完成定义</h3>
+<ol>
+<li>只实现本文与上游文档定义的接口，不从旧 sched 源码复制队列、状态或汇编布局。</li>
+<li>task/sched 字段写者通过代码审查和 host 断言核验；320 B 控制块与 typical 640 B 账不膨胀。</li>
+<li>量产与 BRINGUP 共用选择器和切换骨架，mem 钩子编译期互斥。</li>
+<li>快速路径、首次调度、ISR 退出、自删除、BRINGUP 异常均有可复现验收证据。</li>
+<li>任何实际测试未执行前，文档状态保持 draft；不得把设计预算写成实测 WCET。</li>
+</ol>
+<div class="ok"><b>模块边界收口：</b>task 管任务与队列，sched 管选择、抢占与切换，arch 管寄存器，mem 管换栈镜像。四者通过受控接口组成一条切换链，不共享可随意写的“全局调度状态”。</div>
+</section>
+</main>
+<footer class="footer"><div class="footer-inner">
+<p>OSZ 调度管理模块详细设计 v1.0.0-draft · 2026-12-01<br>唯一上游：架构 v0.10.3 §5.4～5.5 / ADR-M/N；全局契约：母本 v1.3.3；任务与队列：task v1.0.1；换栈：mem v2.4.3；容器：struct v2.0.1。本文不参考现有 sched 源码。文档中的指令预算和 40 条用例均为设计/验收要求，未执行前不代表目标板、QEMU、随机模型或 WCET 已通过。</p>
+</div></footer>
+</body></html>

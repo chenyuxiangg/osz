@@ -92,10 +92,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.4.2-draft</span>
+      <span>版本：v2.4.3-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.10.2</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.3.2 §4 / §5</span>
+      <span>对应架构：v0.10.3</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.3.3 §4 / §5</span>
       <span>日期：2026-12-01</span>
     </div>
   </div>
@@ -155,8 +155,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <table>
 <thead><tr><th style="width:22%">文档</th><th style="width:26%">回答什么</th><th style="width:22%">改它的触发条件</th><th>本模块怎么用它</th></tr></thead>
 <tbody>
-<tr><td>架构 v0.10.2</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
-<tr><td>全局约定 v1.3.2</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
+<tr><td>架构 v0.10.3</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
+<tr><td>全局约定 v1.3.3</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
 <tr><td>本文</td><td>本模块每个函数、每个字段、每条顺序</td><td>实现变更</td><td>—</td></tr>
 </tbody>
 </table>
@@ -167,7 +167,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.3 目标模型：从架构约束展开</h3>
-<p>本文不从现有实现反推设计。架构 v0.10.2 已确定四区模型、固定池号、对象槽表、量产档位边界和 BRINGUP 换栈 ADR-M，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
+<p>本文不从现有实现反推设计。架构 v0.10.3 已确定四区模型、固定池号、对象槽表、量产档位边界和 BRINGUP 换栈 ADR-M，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">架构输入</th><th style="width:30%">本模块展开</th><th>不可回退的结果</th></tr></thead><tbody>
 <tr><td>C2 确定性 / C3 可证明</td><td>池 + 位图，分配与释放按固定步骤执行</td><td>对象路径不依赖变长堆搜索</td></tr>
@@ -879,7 +879,7 @@ static inline int sz_heap_ptr_ok(void *p)
 </div>
 
 <div class="warn">
-<b>精确合计与架构 v0.10.2 §12 对齐。</b>本表只统计量产固定池，内存模块为 2990 / 5932 B；加上任务控制块 320 B、arch context 256 B、任务 <code>min_sp</code> 64 B 与 DFX 墓志铭环 80 B，全内核为 3710 / 6652 B，四舍五入为 3.6 / 6.5 KB。typical 槽数仍为 107（48+13+30+16），对象区 94 槽与栈区 13 槽的守卫不重复记账。BRINGUP 的 TCB、context、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
+<b>精确合计与架构 v0.10.3 §12 对齐。</b>本表只统计量产固定池，内存模块为 2990 / 5932 B；加上任务控制块 320 B、arch context 256 B、任务 <code>min_sp</code> 64 B 与 DFX 墓志铭环 80 B，全内核为 3710 / 6652 B，四舍五入为 3.6 / 6.5 KB。typical 槽数仍为 107（48+13+30+16），对象区 94 槽与栈区 13 槽的守卫不重复记账。BRINGUP 的 TCB、context、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
 </div>
 
 <h3>4.7 链接脚本要提供的段</h3>
@@ -2197,8 +2197,8 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块详细设计 · v2.4.2-draft · 2026-12-01<br>
-全局约定见 <code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.3.2 §4 / §5；<br>架构决策见 <code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.10.2 ADR-M/N；BRINGUP 运行栈/后备区/任务上限均为独立 Kconfig 项，NEW 入口与参数包含在 32 B 换栈记录中；水位按构建单写者，换栈仅用于标定，量产固定四档语义不变</p>
+<p class="foot">OSZ 内存管理模块详细设计 · v2.4.3-draft · 2026-12-01<br>
+全局约定见 <code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.3.3 §4 / §5；<br>架构决策见 <code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.10.3 ADR-M/N；BRINGUP 运行栈/后备区/任务上限均为独立 Kconfig 项，NEW 入口与参数包含在 32 B 换栈记录中；水位按构建单写者，换栈仅用于标定，量产固定四档语义不变</p>
 </section>
 
 </div>

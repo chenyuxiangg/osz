@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OSZ 内核详细设计说明 · 对应架构 v0.10.2</title>
+<title>OSZ 内核详细设计说明 · 对应架构 v0.10.3</title>
 <style>
 :root{
   --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
@@ -92,10 +92,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核详细设计说明</h1>
     <p class="sub">从架构决策落到可编码的字段、函数、算法与顺序</p>
     <div class="meta">
-      <span>版本：v1.3.2-draft</span>
-      <span>对应架构：v0.10.2</span>
+      <span>版本：v1.3.3-draft</span>
+      <span>对应架构：v0.10.3</span>
       <span>日期：2026-12-01</span>
-      <span>基线：main @ cfad5fa</span>
+      <span>基线：main @ 374bfc3</span>
       <span>范围：kernel 全部子系统</span>
     </div>
   </div>
@@ -130,7 +130,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h3>1.1 两份文档的分工</h3>
 <div class="tbl-wrap">
 <table>
-<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.10.2）</th><th>本文（v1.3.2-draft）</th></tr></thead>
+<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.10.3）</th><th>本文（v1.3.3-draft）</th></tr></thead>
 <tbody>
 <tr><td>决策与理由</td><td>ADR A~M，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
 <tr><td>数据结构</td><td>字段清单、语义、为什么必须在这</td><td><b>完整定义</b>：类型、顺序、大小、对齐、所在段</td></tr>
@@ -142,7 +142,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.2 本文与模块文档的边界</h3>
-<p><code>doc/kernel_doc/mem/内存管理模块详细设计.html</code> 是当前四区模型的模块级目标设计，本文保留跨模块契约索引。两者都必须服从架构；模块文档展开字段、函数、算法和测试，本文不再复制完整实现细节。</p>
+<p>模块目标设计已按职责下沉：<code>mem/内存管理模块详细设计.html</code> 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> 管任务与队列，<code>sched/调度管理模块详细设计.html</code> 管选择、调度锁和切换编排。它们都必须服从架构；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
 
 <div class="warn"><b>跨模块规则只在本文定义一次，模块内规则下沉到各模块文档。</b>槽表、句柄、错误码、池编号和切换钩子属于前者；后备块格式、紧凑化与换栈统计属于后者。禁止同一字段或算法在两处各写一套。</div>
 
@@ -366,8 +366,8 @@ osz_hdl_t osz_sem_create(uint16_t cnt, int *err);</code></pre>
 <p class="lead">对象是内核里唯一“有身份”的东西。这一章定四件事：对象长什么样、句柄怎么编、池和槽怎么摆、创建与销毁各走几步。</p>
 
 <h3>4.1 对象本体</h3>
-<p>本章服从架构 v0.10.2 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
-<pre><code>/* kernel/comm/include/object.h —— 架构 v0.10.2 目标定义 */
+<p>本章服从架构 v0.10.3 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
+<pre><code>/* kernel/comm/include/object.h —— 架构 v0.10.3 目标定义 */
 typedef struct osz_obj {
     uint8_t             type;       /* OSZ_OT_* 枚举，见 §4.3 */
     uint8_t             state;      /* 与槽表 gen_st[31:24] 同源，可交叉校验 */
@@ -840,7 +840,7 @@ int sz_stack_alloc(uint8_t pool_id, uint8_t *slot_out)
 <div class="note"><b>量产不扩栈也是安全边界。</b>运行中的栈可能保存指向自身的局部变量地址，改变执行基址无法修复这些指针。BRINGUP_STACK_SWAP 的例外只允许“同一运行基址 ↔ 后备区”复制，不把执行中的栈搬到不同地址，详见下节。</div>
 
 <h3>5.6.1 BRINGUP_STACK_SWAP：标定模式契约</h3>
-<p>架构 v0.10.2 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
+<p>架构 v0.10.3 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">跨模块契约</th><th>硬约束</th></tr></thead><tbody>
 <tr><td>容量配置</td><td><code>OSZ_BRINGUP_RUN_STACK_BYTES</code> 默认 8192；<code>OSZ_BRINGUP_BACKING_BYTES</code> 默认 32768；<code>BRINGUP_TASK_MAX</code> 按板卡显式配置。三者依赖 BRINGUP 模式，量产不可见</td></tr>
@@ -1065,7 +1065,7 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 </div>
 
 <div class="warn">
-<b>表内 2990 / 5932 B 属内存模块，另 720 B 属 task、arch 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、量产任务水位 64 B、DFX 墓志铭 80 B；合计 3710 / 6652 B，与架构 v0.10.2 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，不改变本表量产口径。
+<b>表内 2990 / 5932 B 属内存模块，另 720 B 属 task、arch 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、量产任务水位 64 B、DFX 墓志铭 80 B；合计 3710 / 6652 B，与架构 v0.10.3 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，不改变本表量产口径。
 </div>
 <!-- ================= 06 ================= -->
 <section id="d6">
@@ -1226,7 +1226,7 @@ uint32_t osz_task_delete(osz_hdl_t h)
 </table>
 </div>
 
-<p>子系统号一旦发布就不能改，理由和池号一样：它会进日志、进现场报告、进客户的问题单。新增子系统才用 15，16~255 保留。</p>
+<p>子系统号一旦发布就不能改，理由和池号一样：它会进日志、进现场报告、进客户的问题单。1～15 已全部显式分配，其中 15 为 STRUCT；新增子系统从 16 起使用，16～255 保留，禁止复用旧编号。</p>
 
 <h3>7.2 双通道：返回值给调用者，存档给事后</h3>
 <div class="tbl-wrap">
@@ -1382,6 +1382,8 @@ static inline int sz_sched_pick(void)
 }</code></pre>
 
 <p>用位图而不是“按优先级顺序遍历链表”：32 个优先级时，遍历最坏 32 次比较；位图 + <code>ctz</code> 取最低置位是常数 3 条指令，且与 <code>priority=0</code> 为最高优先级一致。这与内存池用位图的理由完全一致——<b>凡是“找第一个满足条件的”，都用位图，不用扫描</b>。</p>
+<div class="note"><b>存储与决策分离。</b>32 条 ready 队列、ready_map 与 current 的实体由 task 控制块持有；sched 不复制第二套队列或 current。task 只提供原子入队/摘除、位图快照和指定优先级队首读取，sched 独占 <code>ctz</code> 候选选择、<code>need_resched</code>、<code>sched_lock_nest</code> 与切换次序。同级 FIFO 在显式调度点生效，tick 到期只唤醒，不隐式增加周期时间片轮转。</div>
+
 
 <h3>8.4 当前身份：从混装位域改成两个独立字段</h3>
 <p>现仓库的 <code>osz_rt_context_t</code> 是 <code>is_on_int:1 | tid:8 | hwi:8 | reserv:15</code>。问题在于 <code>tid</code> 与 <code>hwi</code> 语义不同却共享一个 32 位字，读的时候必须知道“现在该信哪个”，而这恰恰是中断嵌套时最容易搞错的地方。</p>
@@ -1927,7 +1929,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内核详细设计说明 · v1.3.2-draft · 对应架构 v0.10.2 · 2026-12-01<br>同步任务调度状态、含 idle 的容量/tid 口径、静态 context 存储与水位单写者；BRINGUP NEW 任务入口/参数存入 32 B 换栈记录；任务字段、双状态机与验收由 task 模块详细设计承载</p>
+<p class="foot">OSZ 内核详细设计说明 · v1.3.3-draft · 对应架构 v0.10.3 · 2026-12-01<br>同步任务调度状态、含 idle 的容量/tid 口径、静态 context 存储与水位单写者；BRINGUP NEW 任务入口/参数存入 32 B 换栈记录；任务字段、双状态机与验收由 task 模块详细设计承载</p>
 </section>
 
 </div>

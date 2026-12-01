@@ -98,10 +98,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.10.2 定稿 · 待复审</span>
-      <span>版本：v0.10.2</span>
+      <span>状态：v0.10.3 定稿 · 待复审</span>
+      <span>版本：v0.10.3</span>
       <span>日期：2026-12-01</span>
-      <span>基线：main @ cfad5fa</span>
+      <span>基线：main @ 374bfc3</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
     </div>
   </div>
@@ -438,6 +438,22 @@ typedef struct osz_context_t {      /* 执行上下文，arch 独占 */
 <tr><td><code>EXITING</code></td><td>已从所有调度/等待/延时队列摘除</td><td>只进对象销毁；禁止重新 READY/RUNNING</td></tr>
 </tbody></table></div>
 <p><b><code>OSZ_TASK_MAX</code> 是包含 idle 的任务对象与诊断索引上限，范围 1..255。</b>合法 <code>tid</code> 为 <code>0..OSZ_TASK_MAX-1</code>，0 固定给 idle，普通任务为 1..上限-1；idle 同样占用一个任务池槽，不存在隐藏的第 256 个任务。量产要求 <code>OSZ_TASK_MAX</code> 不小于四个任务池槽数之和，typical 仍取 16，因此现有 16 个任务错误槽与 64 B <code>min_sp</code> 预算不变；BRINGUP 强制 <code>OSZ_TASK_MAX = BRINGUP_TASK_MAX</code>。句柄才是跨 API 身份，<code>tid</code> 只用于运行上下文、错误槽和水线索引，不能代替句柄做存活校验。</p>
+<h3>5.5 调度决策与切换所有权</h3>
+<p>调度控制块可以提供静态存储，但字段所有权必须逐项唯一，不能因为“都在 <code>g_task_ctrl</code> 里”就允许多个模块直接写。<b>task 管任务与队列完整性，sched 管候选选择、调度请求和切换编排，arch 管寄存器与独立切换栈，mem 只在 BRINGUP 管运行栈镜像。</b></p>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:24%">数据 / 动作</th><th style="width:18%">唯一写者</th><th>其余模块的合法入口</th></tr></thead><tbody>
+<tr><td>ready 队列头、ready_map、delay 队列</td><td>task</td><td>sched 只调用 task 的入队、摘除、队首与位图只读原语；IPC 经 task 完成等待到 READY 的迁移</td></tr>
+<tr><td><code>current / current_hdl</code>、任务调度状态</td><td>task</td><td>sched 调用 <code>sz_task_commit_current</code>；提交发生在 next 可恢复之后、arch 恢复寄存器之前</td></tr>
+<tr><td><code>need_resched</code>、<code>sched_lock_nest</code></td><td>sched</td><td>task/IPC/ISR 只调用请求接口；不得直接置位或操作锁嵌套</td></tr>
+<tr><td><code>switch_cnt</code>、切换次序</td><td>sched</td><td>task 提供 prev 状态迁移和 post-switch 回收；arch/mem 不得自行决定 next</td></tr>
+<tr><td><code>ctx-&gt;sp</code>、寄存器帧</td><td>arch</td><td>sched 只传 prev/next 上下文；C 调度器不得修改 SP、mepc 或 mstatus</td></tr>
+<tr><td>FREE/NEW/BACKED/ACTIVE、后备块</td><td>mem</td><td>sched 只在 arch 完整保存并离开公共运行栈后调用换栈钩子</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>调度策略：</b>固定 32 级优先级，0 最高；更高优先级 READY 在规定调度点抢占，同级 FIFO 只在 yield、阻塞、退出及其他显式调度点轮转。tick 负责到期唤醒，<b>不隐式引入时间片轮转</b>；若产品需要周期 RR，必须新增 ADR 与独立预算。</li>
+<li><b>ISR 边界：</b>ISR 中只发布唤醒和调度请求，不执行任务入口、自删除回收或 BRINGUP 紧凑化；最外层中断退出由 arch 在独立中断/调度栈上进入 sched，再决定是否切换。</li>
+<li><b>快速路径：</b>next==current 时恢复 RUNNING、清除已消费请求并直接返回，不调用 arch 保存/恢复，也不进入 BRINGUP 换栈。idle 始终作为可运行的最低优先级后备，禁止把“就绪表为空”当成正常停机方式。</li>
+</ul>
 <div class="note"><b>栈水位按构建单写者。</b>量产由 task 模块持有 <code>g_task_min_sp[OSZ_TASK_MAX]</code>，通过只读扫描更新；BRINGUP 由 mem 的 <code>g_swap_tasks[].min_sp</code> 在完整保存上下文后更新，task 不再分配或写第二份数组。两种构建互斥，任务查询接口负责选择唯一数据源并输出统一视图。BRINGUP 换栈记录增加 <code>entry/arg</code> 各 4 B，rv32 尺寸为 32 B，保证 NEW 任务首次调度前无需写公共栈。BRINGUP 自删除的 ACTIVE→EXITING 是例外：离开公共运行栈后直接废弃该任务现场，不为即将销毁的任务分配后备块。</div>
 
 </section>
@@ -1314,7 +1330,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <div class="note">
 <b>从 2.6 / 5.9 修正到 3.1 / 5.9，每一笔差额都指得出处。</b>①<b>池描述符 72 → 256 B</b>：原按“9 内核池 × 8 B + 4 slab × 8 B”估算，漏了每池的槽表基址指针，正确口径是 16 池 × 16 B。②<b>位图 0 → 416 B</b>：架构阶段按线性扫描估 0，详细设计改为位图换 O(1) 取槽。③<b>隔离区 64 → 858 B</b>：原只按一个池的 8 条 × 8 B 估，漏了“13 个池各一份”。④三笔反向修正：栈守卫 224 → 52 B（原按 14 槽 × 16 B 估，实际每槽 4 B）、debug 槽守卫 840 → 420 B（原以为双侧 canary，实际槽尾单侧）、应用 slab 槽表 2048 → 1656 B（槽数按 6 KB 与四档尺寸联立解出 138）。⑤补记两笔早期漏项：泄漏报表工作区 192 B、堆边界哨兵 16 B。这五类就是全部差异来源，不再逐笔加总——旧表连项都没有对齐，硬加出来的数只会让下一个人更难核。内存模块自身的逐项精算见《内存管理模块详细设计》§4.6，本表与其差额 144 B 正是末两行（任务模块与 DFX 模块）。
 </div>
-<div class="note"><b>v0.10.2 精确合计：内存模块 2990 / 5932 B，全内核 3710 / 6652 B，四舍五入为 3.6 / 6.5 KB。</b>相较 v0.9 增加任务调度控制块 320 / 320 B 与 arch 静态 context 数组 256 / 256 B；typical 槽数逐项相加仍为 107（48+13+30+16），94 个对象槽守卫与 13 个栈槽守卫不重复记账。任务水位仍只在量产计入 64 B，BRINGUP 改由 mem 换栈记录承载。</div>
+<div class="note"><b>v0.10.3 精确合计：内存模块 2990 / 5932 B，全内核 3710 / 6652 B，四舍五入为 3.6 / 6.5 KB。</b>相较 v0.9 增加任务调度控制块 320 / 320 B 与 arch 静态 context 数组 256 / 256 B；typical 槽数逐项相加仍为 107（48+13+30+16），94 个对象槽守卫与 13 个栈槽守卫不重复记账。任务水位仍只在量产计入 64 B，BRINGUP 改由 mem 换栈记录承载。</div>
 
 <div class="redline">
 <b>真正的开销是“档位错配”，不是这些字节。</b>零外部碎片的代价是“8K 槽装不下 2K 任务”：一个空着的 8K 槽，不能拆给两个 2K 任务用。typical 预设下若每档各空 1 槽，闲置 ≈ 1K+2K+4K+8K = 15 KB，按 32 KB 标称算占 47%（按复算的 41.4 KB 算是 36%——两个口径结论一样：闲置比元数据贵一个量级）。<br/>
@@ -1426,7 +1442,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.10.2 · 2026-12-01 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10 新增 ADR-M：BRINGUP 公共运行栈 + 变长后备区，用于未知线程与栈需求标定，并统一量产固定档耗尽语义；v0.10.2 显式化运行栈、后备区与任务上限的 Kconfig 契约 · v0.10.2 统一任务调度状态、含 idle 的 OSZ_TASK_MAX/tid 口径与两种构建的栈水位单写者 · 后续模块文档引用 §14 决策清单，不得以旧实现反推目标设计</p>
+<p class="foot">OSZ 内核架构重构设计方案 v0.10.3 · 2026-12-01 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10 新增 ADR-M：BRINGUP 公共运行栈 + 变长后备区，用于未知线程与栈需求标定，并统一量产固定档耗尽语义；v0.10.3 显式化运行栈、后备区与任务上限的 Kconfig 契约 · v0.10.3 统一任务调度状态、含 idle 的 OSZ_TASK_MAX/tid 口径与两种构建的栈水位单写者 · 后续模块文档引用 §14 决策清单，不得以旧实现反推目标设计</p>
 
 </div>
 </body>
