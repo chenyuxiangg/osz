@@ -83,14 +83,15 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
   table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}
   pre{padding:11px 12px}
 }
+@media print{.wrap{padding-bottom:0}section:last-child{margin-bottom:0;padding-bottom:0}}
 </style>
 </head>
 <body>
 <header class="hero"><div class="wrap">
 <h1>OSZ hwi 中断管理模块 · 详细设计</h1>
-<p class="sub">静态路由、CLINT/PLIC 适配、嵌套优先级、设备 ISR 边界与毫秒 tick</p>
+<p class="sub">静态路由、驱动动态回调、CLINT/PLIC 适配、嵌套优先级、设备 ISR 边界与毫秒 tick</p>
 <div class="meta">
-<span>版本：v1.0.0-draft</span><span>模块：kernel/drivers/hwi + board</span><span>对应架构：v0.13.0</span><span>全局约定：v1.6.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-01</span>
+<span>版本：v1.1.0-draft</span><span>模块：kernel/drivers/hwi + board + device</span><span>对应架构：v0.14.0</span><span>全局约定：v1.7.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-02</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -103,15 +104,17 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h3>1.1 目标与范围</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:24%">本模块负责</th><th style="width:40%">设计结论</th><th>明确不负责</th></tr></thead><tbody>
 <tr><td>中断身份</td><td>把 mcause 与 PLIC claim 映射为唯一 uint16_t hwi；0 表示无已 claim 外部事件</td><td>修改 mepc/mstatus/mtvec/mscratch，决定 mret 或切换</td></tr>
-<tr><td>静态路由</td><td>flash 直索引表把外部 hwi 映射到 handler/arg；启动校验，运行时不注销</td><td>动态加载驱动、堆分配描述符、运行中替换回调</td></tr>
+<tr><td>静态路由</td><td>flash 直索引表把外部 hwi 映射到 handler/arg；启动校验，运行时不改表</td><td>通用 hwi 的动态路由注册、动态加载驱动、堆分配描述符</td></tr>
+<tr><td>驱动回调协作</td><td>静态 device handler 可读取驱动实例内的 cb/cb_arg；由驱动在 mask + 关中断条件下动态注册</td><td>hwi 不保存、匹配或释放应用回调，不提供通用 register/unregister</td></tr>
 <tr><td>板级适配</td><td>board ops 独占 CLINT/PLIC 地址、claim/complete、mask、priority/threshold</td><td>在通用 hwi 中写死寄存器地址或板卡设备表</td></tr>
 <tr><td>设备事件</td><td>O(1) 路由、错误归槽、失败源屏蔽、EOI 严格收尾</td><td>设备 FIFO 业务协议、格式化日志、动态内存与阻塞等待</td></tr>
 <tr><td>tick</td><td>唯一毫秒时间源、task 到期扫描入口、sched tick 入口、定时器重装载</td><td>延时链表字段、到期任务选择、RR 量子与策略状态</td></tr>
 <tr><td>嵌套协作</td><td>外部源只允许更高优先级嵌套；NO_NEST/tick 在本层保持 MIE=0</td><td>嵌套深度、IRQ 栈帧、saved_hwi 的保存与恢复</td></tr>
 </tbody></table></div>
-<h3>1.2 七项架构决定</h3>
+<h3>1.2 八项架构决定</h3>
 <ol>
-<li><b>路由表是 const 直索引数组，不是运行时注册表。</b>hwi 即数组下标，热路径一次索引取得 handler/arg；没有线性查找、引用计数和注销竞态。</li>
+<li><b>路由表是 const 直索引数组，不是运行时注册表。</b>hwi 即数组下标，热路径一次索引取得 handler/arg；没有线性查找、引用计数和路由注销竞态。</li>
+<li><b>动态应用回调归驱动，不归 hwi。</b>route.handler 与 route.arg 永远稳定；驱动可在设备实例内保存 cb/cb_arg。只有任务侧、源已 mask 且关中断时才能改写这对字段，注销后没有新的在途回调才可释放旧 arg。</li>
 <li><b>内部中断与外部中断使用不重叠的保留 ID。</b>机器定时器为 0xFFFF、机器软件中断为 0xFFFE；PLIC 外部源使用 1..OSZ_HWI_PLIC_MAX，典型上限 32、架构上限 1023。</li>
 <li><b>claim、handler、EOI 是同一 hwi 的固定三段。</b>只有 arch 串行调用它们；hwi 不写 g_rt.hwi/nest，device handler 不接触 Trap frame。</li>
 <li><b>PLIC 优先级阈值由 board 在 claim/complete 中成对保存恢复。</b>同级和低级不能嵌套，只有严格更高优先级能抢占当前外部 ISR。</li>
@@ -158,7 +161,7 @@ static const sz_hwi_route_t g_hwi_routes[OSZ_HWI_PLIC_MAX + 1] = {
     [11] = { gpio_isr,  &amp;g_gpio0, 2, SZ_HWI_F_NO_NEST },
 };</code></pre>
 <p>典型 33 项占 <b>528 B flash</b>，不是 RAM。表项 hwi 由下标隐式表达，不重复存 ID。空项全零；设备实例、rx/tx 环形缓冲等仍由具体驱动另计。</p>
-<div class="note"><b>为什么拒绝运行时 unregister：</b>若任务在某 ISR 已取到 handler 后释放其 arg，仅屏蔽新中断无法阻止在途回调。静态路由让 handler 与 arg 的生命周期等于整个内核镜像，从构造上消除该窗口；板卡变化通过编译配置生成另一张 const 表。</div>
+<div class="note"><b>为什么拒绝通用 hwi 路由 unregister：</b>route.handler 与 route.arg 是 ISR 每次入口直接使用的路由身份；允许通用层改表会重新引入路由查找、在途取址和生命周期证明。静态路由让这两个字段的生命周期等于整个内核镜像。需要应用动态回调时，只改变静态设备实例内部的 cb/cb_arg，并按 §6.3 隔离；这不允许改变 route 本身。</div>
 <h3>2.3 board ops：const，按配置裁剪</h3>
 <pre><code>typedef struct {
     uint16_t (*claim_external)(void);          /* claim + threshold push/raise */
@@ -189,16 +192,27 @@ typedef struct {
 static sz_hwi_stats_t g_hwi_stats;
 #endif</code></pre>
 <p>g_tick_ms 的 32 位读写在 RV32 上原子，读取不加锁。threshold 栈只由 board ops 写，但计入 hwi/board 固定 RAM；它不在任务栈、arch IRQ 栈或 mem 四区中。</p>
+<h3>2.5 驱动动态回调状态：8 B/实例，driver RAM</h3>
+<pre><code>/* 驱动私有示例；回调签名与 event 编码由具体驱动定义，不属于 hwi ABI。 */
+typedef uint32_t (*uart0_rx_cb_t)(void *cb_arg, uint32_t event);
+
+typedef struct {
+    uart0_rx_cb_t rx_cb;     /* 4 B；NULL = 无应用回调 */
+    void         *rx_cb_arg; /* 4 B；调用方所有，hwi/driver 不自动释放 */
+    /* 其他 UART、FIFO、mask 状态与可选 drop 统计 */
+} uart0_t;</code></pre>
+<p>静态 route 仍保存 <code>uart0_isr + &amp;g_uart0</code>；动态字段仅是 g_uart0 的内部状态。注册时先写 arg 再发布 cb，注销时先清 cb 再清 arg，且整个改写窗口源已 mask、MIE=0。cb/cb_arg 合计 8 B/设备实例，由 driver 记账；可选 drop 统计和其他驱动状态另计，hwi 固定 16/32 B 不变。</p>
+<div class="warn"><b>观察者与提交点：</b>唯一观察者是静态 device ISR，读取集合为完整的 cb/cb_arg。源 mask 且任务持有关中断锁时 ISR 不可能并发读取；新 cb 写入是注册提交点，cb=NULL 是注销提交点。后续 unmask 只恢复事件送达，不是第二次注册，也不得暗中改写回调。</div>
 </section>
 
 <section id="a3">
 <h2><span class="no">03</span>依赖设计</h2>
-<p class="lead">调用方向固定为 arch → hwi → board/device，以及 hwi → task/sched 的两个 tick 入口；禁止 device 反向进入 arch 或调度核心。</p>
+<p class="lead">调用方向固定为 arch → hwi → board/device，以及 hwi → task/sched 的两个 tick 入口；应用任务只能经驱动注册接口配置动态 cb，禁止 device 反向进入 arch 或调度核心。</p>
 <h3>3.1 依赖矩阵</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:18%">对象</th><th style="width:34%">使用 / 提供</th><th style="width:18%">方向</th><th>硬边界</th></tr></thead><tbody>
 <tr><td>arch</td><td>hwi 提供 claim/handle/eoi；arch 提供 MIE 锁与运行身份</td><td>arch → hwi</td><td>hwi 不写 SP、CSR frame、nest、hwi；arch 不读 PLIC/CLINT 地址</td></tr>
 <tr><td>board</td><td>外部 claim/complete、mask/priority、timer/msoft 寄存器</td><td>hwi → board</td><td>板级不知道 task/sched；complete 不触发调度</td></tr>
-<tr><td>device</td><td>静态 handler/arg；可调用 ISR 安全 IPC 唤醒</td><td>hwi → device → IPC</td><td>不传 Trap frame；不 malloc、不格式化、不直接 schedule</td></tr>
+<tr><td>device</td><td>静态 handler/arg；实例内可选 cb/cb_arg；可调用 ISR 安全 IPC 唤醒</td><td>hwi → device → cb/IPC</td><td>不传 Trap frame；不 malloc、不格式化、不直接 schedule；回调注册仅在任务侧</td></tr>
 <tr><td>task</td><td>每 tick 调 <code>sz_task_delay_tick()</code></td><td>hwi → task</td><td>task 独占 delay 链表、DEAD 清理与 wake 请求</td></tr>
 <tr><td>sched</td><td>每 tick 调 <code>sz_sched_on_tick()</code></td><td>hwi → sched</td><td>sched 独占量子、ready_map 和 pending_switch</td></tr>
 <tr><td>mem / log</td><td>提供 <code>osz_tick_ms()</code>；错误写 ISR 现场槽</td><td>消费者 → hwi</td><td>读取时间不加锁；hwi 热路径不调用 mem/log</td></tr>
@@ -208,7 +222,7 @@ static sz_hwi_stats_t g_hwi_stats;
 <rect x="30" y="35" width="180" height="76" rx="10" fill="#e8f0f9" stroke="#48739c"/><text x="120" y="65" text-anchor="middle" font-size="18" font-weight="600" fill="#243044">arch / Trap</text><text x="120" y="91" text-anchor="middle" font-size="13" fill="#4c5969">CSR · 144 B frame · nest/hwi</text>
 <rect x="285" y="35" width="180" height="76" rx="10" fill="#e8f0f9" stroke="#48739c"/><text x="375" y="65" text-anchor="middle" font-size="18" font-weight="600" fill="#243044">hwi core</text><text x="375" y="91" text-anchor="middle" font-size="13" fill="#4c5969">claim · route · tick · EOI</text>
 <rect x="550" y="20" width="190" height="62" rx="10" fill="#fdf3e4" stroke="#b7802f"/><text x="645" y="48" text-anchor="middle" font-size="17" font-weight="600" fill="#6f4a15">board ops</text><text x="645" y="69" text-anchor="middle" font-size="12" fill="#6f5b39">CLINT / PLIC / threshold</text>
-<rect x="550" y="112" width="190" height="62" rx="10" fill="#e9f5ef" stroke="#4c9271"/><text x="645" y="140" text-anchor="middle" font-size="17" font-weight="600" fill="#285c44">static route + device</text><text x="645" y="161" text-anchor="middle" font-size="12" fill="#486556">handler(hwi,arg) · 无 frame</text>
+<rect x="550" y="112" width="190" height="62" rx="10" fill="#e9f5ef" stroke="#4c9271"/><text x="645" y="140" text-anchor="middle" font-size="17" font-weight="600" fill="#285c44">static route + device</text><text x="645" y="161" text-anchor="middle" font-size="12" fill="#486556">静态 handler → driver cb · 无 frame</text>
 <rect x="805" y="20" width="165" height="62" rx="10" fill="#f6f8fa" stroke="#8793a3"/><text x="887" y="48" text-anchor="middle" font-size="16" font-weight="600" fill="#3e4a59">task</text><text x="887" y="69" text-anchor="middle" font-size="12" fill="#5c6675">delay_tick 唯一入口</text>
 <rect x="805" y="112" width="165" height="62" rx="10" fill="#f6f8fa" stroke="#8793a3"/><text x="887" y="140" text-anchor="middle" font-size="16" font-weight="600" fill="#3e4a59">sched</text><text x="887" y="161" text-anchor="middle" font-size="12" fill="#5c6675">on_tick · 不直接切换</text>
 <path d="M210,73 H285" stroke="#48739c" stroke-width="2" marker-end="url(#ar1)"/><path d="M465,62 H550" stroke="#48739c" stroke-width="2" marker-end="url(#ar1)"/><path d="M465,92 L550,137" stroke="#48739c" stroke-width="2" marker-end="url(#ar1)"/><path d="M740,50 H805" stroke="#48739c" stroke-width="2" marker-end="url(#ar1)"/><path d="M740,143 H805" stroke="#48739c" stroke-width="2" marker-end="url(#ar1)"/>
@@ -218,9 +232,9 @@ static sz_hwi_stats_t g_hwi_stats;
 <ol>
 <li>.bss 清零后，arch 保持 MIE=0；board 屏蔽全部外部源并清 threshold depth，hwi 校验 ops 和 const 路由表。</li>
 <li>hwi 遍历一次路由表：空项保持屏蔽，非空项校验 priority 并写 PLIC priority；此循环只在初始化，O(MAX)。</li>
-<li>mem/task/sched 完成初始化；各设备驱动先清 pending、初始化静态缓冲，再调用 <code>sz_hwi_unmask(hwi)</code>。</li>
+<li>mem/task/sched 完成初始化；各设备驱动清 cb/cb_arg、清 pending、初始化静态缓冲。需要应用回调的，可在源仍 mask 时注册；准备完成后才调用 <code>sz_hwi_unmask(hwi)</code>。</li>
 <li>若启用 tick，hwi 清 g_tick_ms 并调用 timer_start；MIE 仍保持 0，首帧 trampoline 才允许第一次 tick 进入。</li>
-<li>运行时不再有路由增删。新增/移除设备只发生在下一次编译与完整启动初始化。</li>
+<li>运行时不再有路由增删。新增/移除设备只发生在下一次编译与完整启动初始化；驱动 cb/cb_arg 只能按 §6.3 的任务侧事务变化。</li>
 </ol>
 </section>
 
@@ -235,6 +249,7 @@ static sz_hwi_stats_t g_hwi_stats;
 <tr><td><b>合计</b></td><td><b>16 B</b></td><td><b>32 B</b></td><td>完整典型配置；关 tick 可再减 4 B</td></tr>
 <tr><td>路由表</td><td colspan="2">16×(MAX+1) B；typical 528 B</td><td>.rodata / flash，不计 RAM</td></tr>
 <tr><td>board ops</td><td colspan="2">9 个函数指针及常量</td><td>.rodata / flash；具体链接尺寸以 map 为准</td></tr>
+<tr><td>driver cb/cb_arg</td><td colspan="2">8 B/启用动态回调的设备实例</td><td>driver .bss；不计入 hwi 16/32 B，可选 drop 统计另计</td></tr>
 </tbody></table></div>
 <h3>4.2 全局对象与静态控制块总账</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:32%">配置</th><th style="width:22%">既有基线</th><th style="width:20%">hwi 增量</th><th>新合计</th></tr></thead><tbody>
@@ -314,29 +329,59 @@ void sz_hwi_eoi(uint16_t hwi)
 
 <section id="a6">
 <h2><span class="no">06</span>对外接口设计</h2>
-<p class="lead">驱动只看到静态 route、mask/unmask 和时间读取。没有 register/unregister，也没有向设备暴露调度与寄存器现场。</p>
+<p class="lead">hwi 只暴露静态 route、mask/unmask 和时间读取，不提供通用路由 register/unregister。应用动态回调由具体驱动提供，hwi 不向设备或应用暴露调度与寄存器现场。</p>
 <h3>6.1 驱动与初始化接口</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:28%">接口</th><th style="width:22%">调用上下文</th><th style="width:22%">返回</th><th>语义</th></tr></thead><tbody>
 <tr><td><code>sz_hwi_init()</code></td><td>启动，MIE=0</td><td>errno</td><td>校验 ops/路由、全源屏蔽、配置 priority；失败不启动调度</td></tr>
 <tr><td><code>sz_hwi_mask(hwi)</code></td><td>任务或当前 ISR</td><td>errno</td><td>仅外部 ID；屏蔽指定源，不修改 route</td></tr>
-<tr><td><code>sz_hwi_unmask(hwi)</code></td><td>启动/任务；ISR 禁止</td><td>errno</td><td>驱动已完成设备清 pending 和缓冲初始化后显式开启</td></tr>
+<tr><td><code>sz_hwi_unmask(hwi)</code></td><td>启动/任务；ISR 禁止</td><td>errno</td><td>驱动已完成设备清 pending 和缓冲初始化后显式开启；失败须保持 masked，无法保证时按板级 fatal 处理</td></tr>
 <tr><td><code>sz_hwi_stats(out)</code></td><td>非 ISR 诊断</td><td>errno</td><td>debug 复制四个计数；release 返回 NOT_SUPPORTED</td></tr>
 </tbody></table></div>
 <p>mask/unmask 对内部保留 ID、0 和越界 ID 返回 INVAL。公共包装先校验再关中断调用 board；hwi 内部错误路径直接调 board mask，避免在 ISR 中 UNLOCK 提前重开 MIE。</p>
-<h3>6.2 设备 handler 合同</h3>
+<h3>6.2 静态设备 handler / trampoline 合同</h3>
 <pre><code>uint32_t uart0_isr(uint16_t hwi, void *arg)
 {
     uart0_t *u = (uart0_t *)arg;
-    /* 1. 读状态并清设备源；2. 固定上限搬移 FIFO；3. 必要时 IPC wake */
-    return OSZ_OK; /* 非 OK：hwi 归槽并屏蔽该源 */
+    uart0_rx_cb_t cb;
+    void *cb_arg;
+    uint32_t events = 0, rc;
+
+    /* 固定上界读状态、搬移 FIFO，并先完成设备 acknowledge。 */
+    rc = uart0_read_ack_bounded(u, &amp;events);
+    if (rc != OSZ_OK) return rc;
+
+    /* 源 mask + MIE=0 的注册事务保证 ISR 看到的 pair 完整。 */
+    cb = u-&gt;rx_cb;
+    cb_arg = u-&gt;rx_cb_arg;
+    if (cb == NULL) {
+        if (events != 0) SAT_INC(u-&gt;rx_drop); /* driver 私有统计 */
+        return OSZ_OK;                       /* 设备源已清，不报空路由 */
+    }
+    (void)hwi;
+    return cb(cb_arg, events); /* 非 OK 由 driver/hwi 按设备失败处理 */
 }</code></pre>
 <ul>
 <li>必须幂等处理“状态已空”的竞态；不得假定每次进入都有固定字节数。</li>
 <li>电平源必须在 return 前清除/屏蔽设备本地源；边沿源必须消费并清 pending。PLIC complete 不能替代设备 acknowledge。</li>
-<li>允许静态内存访问、固定上限 FIFO 操作和 ISR 安全 IPC；禁止动态内存、阻塞、任务自删、直接调度、printf 和文件操作。</li>
-<li>需要 NO_NEST 的设备在 route.flags 显式声明；可重入设备也必须保护其共享环形缓冲索引。</li>
+<li><b>无应用 cb 不等于无 route。</b>静态 handler 仍须有界清源；可丢弃并作 driver 饱和计数。若无法清源则返回错误，由 hwi mask 并 complete，不能假装成功。</li>
+<li>cb 必须是 O(1) 或有固定上界，禁止动态内存、阻塞、任务自删、直接调度、printf 和文件操作；允许静态内存访问、固定上限 FIFO 操作和 ISR 安全 IPC。</li>
+<li>需要 NO_NEST 的设备在 route.flags 显式声明；可嵌套设备的 cb 也必须遵守其共享缓冲与重入约束。</li>
 </ul>
-<h3>6.3 时间接口</h3>
+<h3>6.3 驱动动态回调注册与注销</h3>
+<div class="sig">/* 示例为 UART 驱动 ABI，不是 sz_hwi_* 接口；每种驱动可定义自己的 cb 类型。 */
+uint32_t uart0_rx_cb_register(uart0_t *u, uart0_rx_cb_t cb, void *arg);
+uint32_t uart0_rx_cb_unregister(uart0_t *u, uart0_rx_cb_t cb, void *arg);</div>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">步骤 / 场景</th><th style="width:40%">强制契约</th><th>失败与恢复</th></tr></thead><tbody>
+<tr><td>1. 获取控制所有权并隔离</td><td>任务先取得该驱动实例的控制所有权（try-lock，冲突 BUSY），再通过驱动 stop/mask 路径成功屏蔽 hwi；所有权和 masked 均保持到 start/unmask 结果处理完成，禁止 ISR 调用</td><td>mask 失败则释放所有权且不改 pair；源仍 enable 或上下文为 ISR 时 PERM</td></tr>
+<tr><td>2. 校验并进入临界区</td><td>校验静态实例、cb 非 NULL、当前任务持有控制所有权和 masked 状态，然后 OSZ_INT_LOCK</td><td>参数错误 INVAL；控制冲突或重复注册 BUSY；失败均保持旧 pair</td></tr>
+<tr><td>3. 提交 pair</td><td>注册先写 cb_arg、再写 cb；注销必须匹配当前 cb+arg，先写 cb=NULL、再清 cb_arg；随后 OSZ_INT_UNLOCK</td><td>注销不匹配返回 INVAL/BUSY，不允许其他客户端误注销</td></tr>
+<tr><td>4. 处理设备事件</td><td>源仍 masked；初始化/恢复路径先清 pending 和 FIFO，纯替换不得无依据丢弃已排队事件</td><td>无法恢复设备时保持 masked，已注册 arg 继续由注册者保有</td></tr>
+<tr><td>5. 单独恢复使能并释放所有权</td><td>由同一控制任务显式 driver start/unmask；unmask 不是回调提交点，不重写 pair；处理完结果后才释放控制所有权</td><td>unmask 失败不回滚已提交 pair；保持隔离并返回错误，禁止释放已注册 arg；释放所有权后由后续控制任务显式重试 start 或在 masked 下注销</td></tr>
+</tbody></table></div>
+<p>控制所有权是 driver 的其他私有状态，不计入 cb pair 的 8 B；可用关中断保护的非阻塞 try-lock + owner task ID 实现，不能只用全局 masked 标志代替。它跨 stop/register/unregister/start 调用保持，避免任务 A 尚未恢复时任务 B 把同一 masked 窗口当成自己的更新会话。OSZ_INT_LOCK/UNLOCK 必须包含编译器屏障，cb 与 cb_arg 均为自然对齐的 RV32 字；当前证明不需要 SMP 硬件内存屏障。</p>
+<p>在当前单 hart 模型中，任务代码开始执行时旧 ISR 已返回；成功 mask 排除后续同源 ISR，关中断锁排除更新窗口内的任何 ISR，因此不需要通用原子双字、引用计数或回调链表。注销返回且延迟工作已清空后，不会再有旧 cb 被新调用，调用方才可在 masked 状态下释放旧 arg。</p>
+<div class="redline"><b>cb_arg 不由 hwi 拥有。</b>若 callback 把 arg 交给 bottom-half、延迟任务或其他异步工作，仅完成 hwi mask 不足以证明无引用；驱动必须先取消并确认这些工作退出。当前合同只签发单 hart、无未静默退出的延迟引用场景；未来 SMP 或通用 bottom-half 必须另增 quiescence/hazard 机制，不能直接复用本证明。</div>
+<h3>6.4 时间接口</h3>
 <div class="sig">uint32_t osz_tick_ms(void);   /* O(1)，task/ISR 均可调用，不加锁 */
 static void sz_tick_one(const sz_arch_trap_frame_t *frame); /* 仅 hwi 内部 */</div>
 <p><code>OSZ_TICK_HZ</code> 设计初值 1000，构建要求 <code>1000 % OSZ_TICK_HZ == 0</code> 且 <code>OSZ_TIMER_HZ % OSZ_TICK_HZ == 0</code>。<code>OSZ_TIMER_HZ</code> 是 board 提供的 CLINT/mtime 实际计数频率，不得用 CPU 主频代替；本版 compare 周期为 <code>OSZ_TIMER_HZ / OSZ_TICK_HZ</code>，不支持的小数分频配置直接拒绝，不能静默漂移。<code>OSZ_TICK_PERIOD_MS = 1000 / OSZ_TICK_HZ</code>，每次 tick 直接执行 <code>g_tick_ms += PERIOD</code>，不再用会提前溢出的 <code>tick_cnt * PERIOD</code>。</p>
@@ -380,7 +425,27 @@ static void sz_tick_one(const sz_arch_trap_frame_t *frame); /* 仅 hwi 内部 */
 <rect x="95" y="240" width="810" height="38" rx="8" fill="#e8f0f9" stroke="#48739c"/><text x="500" y="265" text-anchor="middle" font-size="14" fill="#243044">每次 ISR 仅 +1 拍；compare += P；禁止 while(now&gt;=next) 和 next=now+P 跳拍</text>
 </svg><figcaption>图 7-3　有界 ISR 与不丢逻辑周期可以同时成立，但恢复期间 tick 时间会暂时落后硬件时间</figcaption></figure>
 <p>若 now 已超过下一 compare，EOI 仍按上一 compare 累加，因此退出后会立即再次请求 tick。debug 的 tick_overrun 只记录“发生过至少一拍落后”的事件，不声称给出精确实时漂移；精确漂移由板级 mtime 采样测试另测。</p>
-<h3>7.4 spurious、空路由与失败恢复</h3>
+<h3>7.4 驱动回调注册事务</h3>
+<pre><code>uint32_t uart0_rx_cb_register(uart0_t *u, uart0_rx_cb_t cb, void *arg)
+{
+    uint32_t flags, rc = OSZ_OK;
+    if (u != &amp;g_uart0 || cb == NULL) return OSZ_ERR_INVAL;
+    if (sz_in_isr() || !uart0_control_owner_current(u)) return OSZ_ERR_PERM;
+
+    OSZ_INT_LOCK(flags);                 /* 当前任务独占控制会话 */
+    if (!uart0_source_is_masked(u)) {
+        rc = OSZ_ERR_PERM;               /* masked 在锁内复核 */
+    } else if (u-&gt;rx_cb != NULL) {
+        rc = OSZ_ERR_BUSY;               /* 旧 pair 完全不变 */
+    } else {
+        u-&gt;rx_cb_arg = arg;              /* 先准备完整新 pair */
+        u-&gt;rx_cb = cb;                   /* 唯一注册提交点 */
+    }
+    OSZ_INT_UNLOCK(flags);               /* 不在这里隐式 unmask */
+    return rc;
+}</code></pre>
+<p>注销使用相同前置条件，并在锁内同时核对调用方给出的 cb+arg 与当前值；匹配后先提交 cb=NULL，再清 arg。mask、pair 更新、设备事件处理和 unmask 是四个可分别观察的阶段，不宣称跨阶段原子。任一后续阶段失败都按 §6.3 保持 masked 和已提交 pair，调用方通过 driver 状态与返回码恢复，不能重放 register 期待幂等成功。</p>
+<h3>7.5 spurious、空路由与失败恢复</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:20%">场景</th><th style="width:34%">当次处理</th><th style="width:22%">是否 EOI</th><th>恢复</th></tr></thead><tbody>
 <tr><td>external claim=0</td><td>debug 计数，直接返回</td><td>否</td><td>快速 mret；不视为设备故障</td></tr>
 <tr><td>合法 hwi 空路由</td><td>mask + unhandled 计数 + 错误槽</td><td>是，complete 配对</td><td>修复镜像/设备后启动或显式 unmask</td></tr>
@@ -399,6 +464,7 @@ static void sz_tick_one(const sz_arch_trap_frame_t *frame); /* 仅 hwi 内部 */
 <tr><td>PLIC claim/complete</td><td>O(1)</td><td>固定 MMIO + threshold push/pop</td><td>board 提供 MMIO 等待上界</td></tr>
 <tr><td>路由</td><td>O(1)</td><td>一次 bounds + 一次 const 索引</td><td>禁止链表扫描</td></tr>
 <tr><td>普通设备 handler</td><td>O(1) 或固定 k</td><td>由设备状态与固定 FIFO 上限决定</td><td>每设备 .su + WCET；不得只测 hwi 壳</td></tr>
+<tr><td>driver 二级 cb</td><td>O(1)</td><td>一次 pair 快照 + 一次间接调用；无链表扫描</td><td>cb 自身纳入设备 handler 的 .su/WCET，不允许无界循环</td></tr>
 <tr><td>tick</td><td>O(k)</td><td>时间提交 + task 扫 k 个到期 + sched 时钟状态</td><td>k 为同 tick 到期任务数，受任务上限约束</td></tr>
 <tr><td>错误记录</td><td>O(1)</td><td>定长 ISR 错误槽 + 饱和计数 + mask</td><td>无格式化、无日志锁、无堆</td></tr>
 </tbody></table></div>
@@ -410,7 +476,7 @@ static void sz_tick_one(const sz_arch_trap_frame_t *frame); /* 仅 hwi 内部 */
 <li>timer 属于 CLINT，不受 PLIC threshold 限制；是否允许其抢占外部 ISR由 mie 与 arch 嵌套规则决定，不能误以为 threshold 能屏蔽 timer。</li>
 </ul>
 <h3>8.3 延迟定义与测试点</h3>
-<p>分别测“硬件 pending→arch 入口”“arch→claim 完成”“handler 固定工作”“MIE=0→EOI 完成”“EOI→mret/切换”。tick 还测单拍到期 k=0/1/8/16 与多拍积压恢复。所有阈值在目标板测量前保持待标定，不把指令估算写成 WCET。</p>
+<p>分别测“硬件 pending→arch 入口”“arch→claim 完成”“handler 固定工作”“MIE=0→EOI 完成”“EOI→mret/切换”。启用动态 cb 的设备还须测空 cb、已注册 cb 和反复注册/注销后的最大 ISR 路径；任务侧 mask/注册/unmask 延迟单独计量，不混入 ISR WCET。tick 还测单拍到期 k=0/1/8/16 与多拍积压恢复。所有阈值在目标板测量前保持待标定，不把指令估算写成 WCET。</p>
 </section>
 
 <section id="a9">
@@ -423,6 +489,7 @@ static void sz_tick_one(const sz_arch_trap_frame_t *frame); /* 仅 hwi 内部 */
 <tr><td>单 hart 无 MSOFT</td><td>msoft_clear 与 MSOFT 服务路径</td><td>代码/flash 减少</td><td>MSIE 必须关闭；意外 MSOFT 仍 fatal</td></tr>
 <tr><td>无外部 PLIC</td><td>路由表、threshold 栈与外部 ops</td><td>-12 B</td><td>arch 对不支持的外部中断 fatal，不快速返回</td></tr>
 <tr><td>纯 COOP + 无延时/超时</td><td>可关闭 tick</td><td>进一步缩小</td><td>mem 时间字段按显式能力依赖裁剪，不填伪时间</td></tr>
+<tr><td>driver 无动态 cb 消费者</td><td>该驱动 cb/cb_arg、注册/注销符号与二级调用</td><td>每实例 -8 B（driver）</td><td>hwi 静态 handler 和 16/32 B 不变；无回调清源义务不变</td></tr>
 </tbody></table></div>
 <h3>9.2 依赖派生</h3>
 <pre><code>OSZ_NEED_TICK = OSZ_TASK_DELAY || OSZ_IPC_TIMEOUT ||
@@ -448,10 +515,14 @@ OSZ_NEED_PLIC = BOARD_HAS_PLIC &amp;&amp; OSZ_EXTERNAL_DEVICE_COUNT &gt; 0;</cod
 <tr><td>handler/mask 失败</td><td>DEGRADED 或 FATAL</td><td>hwi、errno、设备静态身份</td><td>mask 成功则隔离；mask 也失败则 fatal</td></tr>
 <tr><td>EOI / threshold 失败</td><td>FATAL</td><td>hwi、depth、errno</td><td>不继续调度，避免中断风暴或身份错配</td></tr>
 <tr><td>spurious</td><td>INFO</td><td>饱和 spurious 计数</td><td>无 handler、无 EOI，快速返回</td></tr>
+<tr><td>driver cb 注册/注销冲突</td><td>调用方错误</td><td>静态设备 ID、旧/新 cb 所有权、masked 状态</td><td>INVAL/BUSY/PERM；不改 pair，不写 HWI 错误槽</td></tr>
+<tr><td>cb 提交后 unmask 失败</td><td>DEGRADED</td><td>driver 注册状态、hwi、board errno</td><td>保持 masked 和已提交 pair；显式 start 重试或 masked 下注销，不隐式回滚</td></tr>
 </tbody></table></div>
 <h3>10.2 安全不变量</h3>
 <ol>
 <li>handler 来自 const 表且 hwi 已 bounds check；arg 只能指向编译期静态实例，hwi 不释放它。</li>
+<li>动态 cb/cb_arg 只属于 driver 实例；只有任务、源 masked 且 MIE=0 时可写。ISR 只能看到完整旧 pair 或完整新 pair，绝不看到新 cb 配旧 arg。</li>
+<li>注销成功不等于 arg 立即可释放：还必须清空 bottom-half/延迟任务等派生引用；hwi 不自动 free，也不替驱动证明这些引用退出。</li>
 <li>device 收不到 frame 指针，不能借 hwi 修改 mepc、寄存器或 saved_hwi。</li>
 <li>所有计数饱和，不因长期运行回绕成 0；统计不是精确审计日志，完整序列由 DFX 环形记录负责。</li>
 <li>空路由与 handler 失败不会自动反复 unmask；恢复动作必须来自明确管理上下文。</li>
@@ -476,7 +547,7 @@ OSZ_NEED_PLIC = BOARD_HAS_PLIC &amp;&amp; OSZ_EXTERNAL_DEVICE_COUNT &gt; 0;</cod
 <tr><td>A09</td><td>空 route</td><td>mask 一次、unhandled 饱和计数、complete 一次</td></tr>
 <tr><td>A10</td><td>handler/arg 静态绑定</td><td>不同 hwi 取得各自 arg，无串线</td></tr>
 <tr><td>A11</td><td>重复初始化</td><td>按契约拒绝或完整复位私有状态，不叠加 threshold depth</td></tr>
-<tr><td>A12</td><td>无 unregister 符号</td><td>链接/map 中不存在动态路由增删接口</td></tr>
+<tr><td>A12</td><td>无 hwi 路由 unregister 符号</td><td>sz_hwi_* 不存在动态路由增删接口；driver 私有 cb register/unregister 允许存在</td></tr>
 <tr><td>A13</td><td>mask/unmask 非法 ID</td><td>0、保留内部 ID、MAX+1 返回 INVAL，无 MMIO</td></tr>
 <tr><td>A14</td><td>路由 flash 属性</td><td>map 显示表位于 .rodata；typical 528 B，不占 .bss</td></tr>
 <tr><td>A15</td><td>RAM 与源数无关</td><td>MAX=32/1023 的 hwi .bss 同尺寸，仅 flash 表增长</td></tr>
@@ -503,7 +574,7 @@ OSZ_NEED_PLIC = BOARD_HAS_PLIC &amp;&amp; OSZ_EXTERNAL_DEVICE_COUNT &gt; 0;</cod
 <tr><td>B17</td><td>mem 时间消费者</td><td>NEED_TICK=1 时 alloc_ts 与 osz_tick_ms 同源</td></tr>
 <tr><td>B18</td><td>tick 裁剪</td><td>无消费者时 timer/tick 符号和 4 B 消失；有消费者缺 ops 则失败</td></tr>
 </tbody></table></div>
-<h3>11.3 嵌套、设备与错误（C01～C18）</h3>
+<h3>11.3 嵌套、设备与错误（C01～C28）</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
 <tr><td>C01</td><td>外部 claim/complete 守恒</td><td>非零 claim 恰好一次 complete，spurious 为 0 次</td></tr>
 <tr><td>C02</td><td>threshold push/pop</td><td>进入保存旧值并提阈，退出恢复原值</td></tr>
@@ -523,27 +594,37 @@ OSZ_NEED_PLIC = BOARD_HAS_PLIC &amp;&amp; OSZ_EXTERNAL_DEVICE_COUNT &gt; 0;</cod
 <tr><td>C16</td><td>spurious+pending_switch</td><td>无 EOI、无设备回调，arch 仍按已有契约处理 pending</td></tr>
 <tr><td>C17</td><td>统计饱和</td><td>0xFFFFFFFF 再增加保持不变，不回绕为 0</td></tr>
 <tr><td>C18</td><td>错误路径资源</td><td>主机桩断言无 malloc/free/printf/log lock/直接 schedule</td></tr>
+<tr><td>C19</td><td>回调上下文/参数校验</td><td>空 cb/实例、ISR 注册或注销 → INVAL/PERM；旧 pair 不变，无 MIE/board 写入</td></tr>
+<tr><td>C20</td><td>源未 mask 更新</td><td>源仍 enable、mask 失败或控制会话间状态变化 → 锁内复核 PERM；旧 pair 不变</td></tr>
+<tr><td>C21</td><td>控制冲突/重复/误注销</td><td>非 owner 或其他控制会话 BUSY/PERM；重复注册 BUSY；cb/arg 不匹配注销 INVAL/BUSY；原 pair 不变</td></tr>
+<tr><td>C22</td><td>pair 发布顺序</td><td>检查/单步 arg→cb 与 cb=NULL→arg；更新窗口 ISR 不执行，恢复后只见完整旧/新 pair</td></tr>
+<tr><td>C23</td><td>注销与延迟引用</td><td>bottom-half/延迟任务先取消并确认退出；成功后无旧 cb 新调用，再释放 arg</td></tr>
+<tr><td>C24</td><td>空应用回调</td><td>cb=NULL 仍须静态 handler 有界清源；driver 丢弃计数饱和，不记空路由</td></tr>
+<tr><td>C25</td><td>空回调且清源失败</td><td>设备 ack 失败或电平持续 → 错误 + hwi mask + EOI；禁止假成功</td></tr>
+<tr><td>C26</td><td>unmask 失败窗口</td><td>pair 已提交后 unmask 失败：保持 masked 与 pair，不隐式回滚；arg 有效并显式恢复</td></tr>
+<tr><td>C27</td><td>回调实时路径</td><td>空/已注册/最大工作路径仅一次固定间接调用；栈/WCET 计入 driver，无链表扫描</td></tr>
+<tr><td>C28</td><td>SMP/未隔离延迟工作</td><td>多 hart 或无退出确认的 bottom-half 引用 cb_arg：当前构建拒绝配置</td></tr>
 </tbody></table></div>
 <h3>11.4 构建、性能与交付（D01～D08）</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
-<tr><td>D01</td><td>typical RAM/flash map</td><td>hwi 16/32 B，路由 528 B flash；总账 3734/6692/3750/6708 B</td></tr>
+<tr><td>D01</td><td>typical RAM/flash map</td><td>hwi 16/32 B，路由 528 B flash；driver 每实例 cb pair 8 B 另计；总账 3734/6692/3750/6708 B</td></tr>
 <tr><td>D02</td><td>无 PLIC 构建</td><td>路由和 threshold 12 B 消失；意外外部中断 fatal</td></tr>
 <tr><td>D03</td><td>无 tick 构建</td><td>g_tick_ms/timer/tick pipeline 消失，无消费者残留</td></tr>
 <tr><td>D04</td><td>单策略/运行时策略</td><td>hwi 路径和 16/32 B 相同，仅既有 sched 控制块不同</td></tr>
-<tr><td>D05</td><td>.su 栈检查</td><td>hwi、board、每设备 handler 纳入 arch ISR C 总预算 1024 B</td></tr>
+<tr><td>D05</td><td>.su 栈检查</td><td>hwi、board、每设备 handler 及空/已注册 driver cb 纳入 arch ISR C 总预算 1024 B</td></tr>
 <tr><td>D06</td><td>QEMU CLINT/PLIC</td><td>真实 claim/complete/threshold/timer 序列与 host 模型一致</td></tr>
 <tr><td>D07</td><td>目标板 WCET/延迟</td><td>普通设备、NO_NEST、tick k 档、嵌套与多拍积压均有实测</td></tr>
-<tr><td>D08</td><td>长期运行</td><td>回绕、统计饱和、重复中断风暴隔离后系统仍可诊断</td></tr>
+<tr><td>D08</td><td>长期运行</td><td>回绕、统计饱和、中断风暴及反复注册/注销后仍可诊断，无陈旧 cb/cb_arg 指针或提前释放</td></tr>
 </tbody></table></div>
 <h3>11.5 完成判定</h3>
 <ul>
-<li>文档门禁：arch 三入口不变，task/sched tick 钩子和 hwi 子系统号唯一，mem 时间依赖与 RAM 总账同步。</li>
-<li>实现门禁：A01～D08 均有主机、QEMU 或目标板证据；不得用打印成功替代寄存器、MMIO、调用顺序与 map 断言。</li>
-<li>发布门禁：设备 WCET、最大嵌套、tick 回绕/积压和故障隔离闭环后，才可将 draft 改为已验证。</li>
+<li>文档门禁：arch 三入口不变，task/sched tick 钩子和 hwi 子系统号唯一，mem 时间依赖与 RAM 总账同步；driver 动态 cb 不进入 hwi 路由表。</li>
+<li>实现门禁：A01～D08 共 70 项均有主机、QEMU 或目标板证据；不得用打印成功替代寄存器、MMIO、调用顺序与 map 断言。</li>
+<li>发布门禁：设备 WCET、最大嵌套、tick 回绕/积压、回调并发/生命周期和故障隔离闭环后，才可将 draft 改为已验证。</li>
 </ul>
-<div class="warn"><b>当前未执行：</b>RV32 实现、主机模型、QEMU、目标板寄存器图样、设备电平/边沿注入、嵌套压力、tick 长稳、<code>-fstack-usage</code> 和 WCET。本文只定义目标契约与验收方法。</div>
+<div class="warn"><b>当前未执行：</b>RV32 实现、主机模型、QEMU、目标板寄存器图样、设备电平/边沿注入、嵌套压力、动态回调故障注入、注销生命周期、tick 长稳、<code>-fstack-usage</code> 和 WCET。本文只定义目标契约与验收方法。</div>
 <hr class="sep">
-<p class="foot">OSZ hwi 中断管理模块详细设计 v1.0.0-draft · 2026-12-01<br>上游：架构 v0.13.0、全局母本 v1.6.0；协作：arch v1.1.0、task v1.2.0、sched v1.3.0、mem v2.6.0。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
+<p class="foot">OSZ hwi 中断管理模块详细设计 v1.1.0-draft · 2026-12-02<br>上游：架构 v0.14.0、全局母本 v1.7.0；协作：arch v1.1.1、task v1.2.1、sched v1.3.1、mem v2.6.1。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
 </section>
 </div>
 </body>

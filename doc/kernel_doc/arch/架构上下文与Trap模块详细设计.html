@@ -83,6 +83,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
   table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}
   pre{padding:11px 12px}
 }
+@media print{.wrap{padding-bottom:0}section:last-child{margin-bottom:0;padding-bottom:0}}
 </style>
 </head>
 <body>
@@ -90,7 +91,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ arch 上下文与 Trap 模块 · 详细设计</h1>
 <p class="sub">RV32 寄存器现场、首次调度、独立栈、ISR 抢占、异常留痕与 BRINGUP 首帧</p>
 <div class="meta">
-<span>版本：v1.1.0-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.13.0</span><span>全局约定：v1.6.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-01</span>
+<span>版本：v1.1.1-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.14.0</span><span>全局约定：v1.7.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-02</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -584,7 +585,7 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 </ul>
 <div class="warn"><b>当前未执行：</b>RV32 汇编实现、主机模型、QEMU、目标板寄存器图样、嵌套压力、异常注入、栈水线、<code>-fstack-usage</code> 和 WCET。本文只定义验收方法，不把上一轮其他模块的文档/打印检查继承为 arch 的运行验证。</div>
 <hr class="sep">
-<p class="foot">OSZ arch 上下文与 Trap 模块详细设计 v1.1.0-draft · 2026-12-01<br>上游：架构 v0.13.0、全局母本 v1.6.0；协作：task v1.2.0、sched v1.3.0、mem v2.6.0、hwi v1.0.0。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
+<p class="foot">OSZ arch 上下文与 Trap 模块详细设计 v1.1.1-draft · 2026-12-02<br>上游：架构 v0.14.0、全局母本 v1.7.0；协作：task v1.2.1、sched v1.3.1、mem v2.6.1、hwi v1.1.0。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
 </section>
 </div>
 </body>
