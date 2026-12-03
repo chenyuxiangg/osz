@@ -93,11 +93,11 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.10.1-draft</span>
+      <span>版本：v2.10.2-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.19.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.12.0 §4 / §5</span>
-      <span>日期：2026-12-03</span>
+      <span>对应架构：v0.20.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.13.0 §4 / §5</span>
+      <span>日期：2026-12-04</span>
       <span>基线：main @ dcc8c71</span>
     </div>
   </div>
@@ -1758,7 +1758,7 @@ sz_leak_sort(g_leak, n);
 <tr><td><code>OSZ_CFG_SLAB</code></td><td>n</td><td>y</td><td>y</td><td>6144 + 1656</td><td>应用只能用 heap（或完全不用）</td></tr>
 <tr><td><code>OSZ_CFG_SLAB_TRACK</code></td><td>n</td><td>仅 debug</td><td>仅 debug</td><td>1656</td><td>slab 无逐块溯源</td></tr>
 <tr><td><code>OSZ_CFG_HEAP</code></td><td>n</td><td>y</td><td>y</td><td>区容量 + 16</td><td>应用无变长分配</td></tr>
-<tr><td><code>OSZ_CFG_IPC_SEM/EVT/MTX</code></td><td>按需</td><td>y</td><td>y</td><td>400/400/400</td><td>对应池 <code>slot_cnt=0</code></td></tr>
+<tr><td><code>OSZ_CFG_IPC_SEM/EVT/MTX</code></td><td>按需</td><td>y</td><td>y</td><td>320/320/320</td><td>对应池 <code>slot_cnt=0</code></td></tr>
 <tr><td><code>OSZ_CFG_SWT</code></td><td>按需</td><td>y</td><td>y</td><td>448</td><td>无软定时器池</td></tr>
 <tr><td><code>OSZ_CFG_MEM_DEBUG</code></td><td>n</td><td>仅 debug</td><td>仅 debug</td><td>858 + 槽表 ×4/槽</td><td>无 <code>site</code>、无隔离区、无堆校验</td></tr>
 <tr><td><code>OSZ_CFG_LEAK_SCAN</code></td><td>n</td><td>y</td><td>y</td><td>192</td><td>无泄漏报表（<code>os_mem --leak</code> 不可用）</td></tr>
@@ -2099,8 +2099,8 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块详细设计 · v2.10.1-draft · 2026-12-03<br>
-全局约定见母本 v1.12.0 §4 / §5；架构决策见 v0.19.0 ADR-M/N/O/P/Q/R/S/T/U/V。err v1.0.0 独占固定错误槽，通用 16×(N+2)、typical 288 B，不改变 mem 总账。object v1.0.2 独占对象生命周期与 IPC 身份解析，sem v1.0.1 和 task v1.3.1 把 TCB 保持为 44 B：wait_ref 占量产原 4 B 对齐填充，量产 guard@44、stack@48、四档槽长和总账不变，BRINGUP 池14为 48 B、任务相关 RAM 增加 4×N。mem 只拥有池、槽表、位图和隔离 FIFO 物理存储；建池逐槽 gen=1，reserve 仅 INIT，abort 不耗 gen，debug QUAR 真实占槽并按每池合法 create attempt 推进。mem 自身 2990/5932 B 不变，全局 typical RETAIN=y/PERSIST=n 仍为 5846/8816/5862/8832 B，PERSIST 再各加 20 B。.osz_log_retain(NOLOAD) 由 log 所有，启动不得清零。arch v1.1.3 拥有帧型与原始 SP 访问器，hwi v1.1.2 提供唯一毫秒时间源但由上层锁外读取后传值；arch 三条独立栈另计 4 KiB。目标 RV32 map、ISR 并发、完整回绕压力与 WCET 未执行前仍为 UNKNOWN</p>
+<p class="foot">OSZ 内存管理模块详细设计 · v2.10.2-draft · 2026-12-04<br>
+全局约定见母本 v1.13.0 §4 / §5；架构决策见 v0.20.0 ADR-M/N/O/P/Q/R/S/T/U/V/W。err v1.0.0 独占固定错误槽，通用 16×(N+2)、typical 288 B，不改变 mem 总账。object v1.0.3 独占对象生命周期与 IPC 身份解析，sem v1.0.2、evt v1.0.0 和 task v1.4.0 把 TCB 保持为 44 B：wait_ref 占量产原 4 B 对齐填充，EVT 的 mask/matched 复用 blocking.value、AND/CLEAR 复用 flags 空闲位；量产 guard@44、stack@48、四档槽长和总账不变，BRINGUP 池14为 48 B。pool6 签发 28 B EVT 载荷 + 4 B 守卫，typical 10×32=320 B；裁剪表旧 400 B 已校正。mem 只拥有池、槽表、位图和隔离 FIFO 物理存储；建池逐槽 gen=1，reserve 仅 INIT，abort 不耗 gen，debug QUAR 真实占槽并按每池合法 create attempt 推进。mem 自身 2990/5932 B 不变，全局 typical RETAIN=y/PERSIST=n 仍为 5846/8816/5862/8832 B，PERSIST 再各加 20 B。.osz_log_retain(NOLOAD) 由 log 所有，启动不得清零。arch v1.1.3 拥有帧型与原始 SP 访问器，hwi v1.1.2 提供唯一毫秒时间源但由上层锁外读取后传值；arch 三条独立栈另计 4 KiB。目标 RV32 map、ISR 并发、完整回绕压力与 WCET 未执行前仍为 UNKNOWN</p>
 </section>
 
 </div>

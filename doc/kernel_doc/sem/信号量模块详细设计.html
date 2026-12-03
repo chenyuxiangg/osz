@@ -11,7 +11,7 @@
 </style>
 </head>
 <body>
-<header class="hero"><div class="wrap"><h1>OSZ 信号量模块 · 详细设计</h1><p class="sub">16 bit 计数 · FIFO 等待 · 直接递交 · 单点超时竞争收口</p><div class="meta"><span>版本：v1.0.1-draft</span><span>模块：kernel/ipc/sem</span><span>对应架构：v0.19.0</span><span>全局约定：v1.12.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ dcc8c71</span></div></div></header>
+<header class="hero"><div class="wrap"><h1>OSZ 信号量模块 · 详细设计</h1><p class="sub">16 bit 计数 · FIFO 等待 · 直接递交 · 单点超时竞争收口</p><div class="meta"><span>版本：v1.0.2-draft</span><span>模块：kernel/ipc/sem</span><span>对应架构：v0.20.0</span><span>全局约定：v1.13.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 5dc00af</span></div></div></header>
 <div class="wrap">
 <div class="kpis"><div class="kpi"><b>28 B</b><span>sem 固定载荷，另有 4 B 槽守卫</span></div><div class="kpi"><b>O(1)</b><span>take / post / delete 热路径</span></div><div class="kpi"><b>FIFO</b><span>等待顺序，不作优先级继承</span></div><div class="kpi"><b>0 B</b><span>量产 typical 新增常驻 RAM</span></div></div>
 <div class="toc"><h3>目录</h3><div class="grid"><a href="#m1">01 设计概述</a><a href="#m2">02 数据结构</a><a href="#m3">03 依赖设计</a><a href="#m4">04 资源与配置设计</a><a href="#m5">05 内部接口设计</a><a href="#m6">06 对外接口设计</a><a href="#m7">07 算法与流程设计</a><a href="#m8">08 实时性设计</a><a href="#m9">09 小型化设计</a><a href="#m10">10 错误处理与安全性设计</a><a href="#m11">11 可测试性设计</a></div></div>
@@ -84,7 +84,7 @@ typedef struct osz_sem {
     uint32_t        stack_size;   /* 12 */
     uint8_t         priority, sched_state, flags, tid; /* 16..19 */
     osz_list_t      ready_node;   /* 20..27 */
-    osz_sortlink_t  blocking;     /* 28..39；value 兼作 IPC wake_code */
+    osz_sortlink_t  blocking;     /* 28..39；SEM 的 value 兼作 IPC wake_code */
     osz_hdl_t       wait_ref;     /* 40..43；0=无排队/递交引用 */
 } osz_task_t;                     /* RV32 = 44 B【算】 */</code></pre>
 <div class="tbl-wrap"><table><thead><tr><th style="width:19%">构建 / 区域</th><th style="width:26%">旧布局</th><th style="width:26%">本版布局</th><th>结论</th></tr></thead><tbody>
@@ -197,6 +197,7 @@ uint32_t sz_ipc_wait_unlink_for_delete_locked(osz_task_t *t);</div>
 <tr><td><code>unlink_for_delete</code></td><td>QUEUED 时 wait/delay 双摘并 W--；GRANTED 时返回 TASK/BUSY</td><td>不吞掉 GRANTED 令牌，不遍历其他任务</td></tr>
 </tbody></table></div>
 <p>object 新增 <code>sz_obj_resolve_ipc_locked</code> 只接受 pool5/6/7 的 ALIVE 对象并验证公共 IPC 能力；它返回对象视图，不读写 head/waiters/granted。这样 task 的超时和删除路径无需反调 sem，依赖仍保持单向。</p>
+<p><b>SEM 的 value=wake_code 语义不变。</b>EVT v1.0.0 另行使用 task 的专用 block/match/grant/consume 适配器：QUEUED value=mask、flags bit2/3=AND/CLEAR，GRANTED value=matched；其 grant 可处理扫描中指定的满足节点，不改变本节 SEM 只递交 FIFO 队首的算法。task 依据 pool/type 在超时时选择 SEM timeout_code 或完整 EVENT/TIMEOUT，两个 IPC 不互相解释对方的 value。</p>
 </section>
 
 <section id="m6"><h2><span class="no">06</span>对外接口设计</h2>
@@ -413,6 +414,6 @@ if (timeout_ms != OSZ_WAIT_FOREVER &amp;&amp; timeout_ms != 0) {
 <tr><td>RV32 / QEMU / 真 ISR / 故障注入 / WCET / 长稳</td><td>UNKNOWN</td><td>本文不冒充已验证实现；后续按 F09～F12 补证</td></tr>
 </tbody></table></div>
 </section>
-<p class="foot">OSZ 信号量模块详细设计 v1.0.1-draft · 2026-12-03 · 基线 dcc8c71 · 唯一上游为架构 v0.19.0 ADR-U/V。ISR 失败的基本错误槽、可选锁外证据日志与共享 ISR 槽归因遵循 err v1.0.0；sem 核心状态机和既有模型验证结果不变。本文签发目标契约，不代表 sem/err 目标实现已存在或已通过硬件验证。</p>
+<p class="foot">OSZ 信号量模块详细设计 v1.0.2-draft · 2026-12-04 · 基线 5dc00af · 唯一上游为架构 v0.20.0 ADR-U/V/W。ISR 失败的基本错误槽、可选锁外证据日志与共享 ISR 槽归因遵循 err v1.0.0；sem 核心状态机、value=wake_code、FIFO 队首递交和既有模型验证结果不变。EVT v1.0.0 复用公共 IPC 前缀但使用 task 专用适配器，QUEUED value=mask、GRANTED value=matched，不改变 sem 语义；task v1.4.0 依据 pool/type 分派超时结果。本文签发目标契约，不代表 sem/evt/err 目标实现已存在或已通过硬件验证。</p>
 </div>
 </body></html>

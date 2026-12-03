@@ -33,7 +33,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f
 <header class="hero"><div class="wrap">
 <h1>OSZ 对象管理模块 · 详细设计</h1>
 <p class="sub">固定池槽 + 20 bit 代际：两段创建发布、先摘链后失效、可验证回收</p>
-<div class="meta"><span>版本：v1.0.2-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.19.0</span><span>全局约定：v1.12.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ dcc8c71</span></div>
+<div class="meta"><span>版本：v1.0.3-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.20.0</span><span>全局约定：v1.13.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 5dc00af</span></div>
 </div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -712,7 +712,7 @@ quar_expire_locked(pid):
 </ol>
 </section>
 
-<p class="foot">OSZ 对象管理模块详细设计 v1.0.2-draft · 2026-12-03 · 上游架构 v0.19.0 / ADR-D/E/J/K/N/T/U/V · 母本 v1.12.0 / mem v2.10.1 / err v1.0.0。对象头 8 B、池描述符 16 B、槽表 release/debug 12/16 B；首代 gen=1、回绕跳 0，INIT→ALIVE 单点发布，子类先摘链后 retire，debug 每池 D=8 隔离、release 立即回收。IPC 专用 ALIVE 身份解析不解释等待队列；sem v1.0.1 的 waiters!=0 或 GRANTED 未消费时删除返回 SEM/BUSY，waiters==0 才允许类型专用 retire。固定错误槽只保存 first/last/count/first_ts，对象详细现场走可选具名日志，无日志时只承诺基本槽证据。task v1.3.1 TCB44 毒化范围同步，量产总账 5846/8816/5862/8832 B 不变。RV32 sizeof/map、真实 ISR、故障注入、QEMU、长稳与 WCET 未执行前均为 UNKNOWN；主机模型不替代这些证据。</p>
+<p class="foot">OSZ 对象管理模块详细设计 v1.0.3-draft · 2026-12-04 · 上游架构 v0.20.0 / ADR-D/E/J/K/N/T/U/V/W · 母本 v1.13.0 / mem v2.10.2 / err v1.0.0。对象头 8 B、池描述符 16 B、槽表 release/debug 12/16 B；首代 gen=1、回绕跳 0，INIT→ALIVE 单点发布，子类先摘链后 retire，debug 每池 D=8 隔离、release 立即回收。IPC 专用 ALIVE 身份解析不解释等待队列；sem v1.0.2 的 waiters!=0 或 GRANTED 未消费时删除返回 SEM/BUSY，evt v1.0.0 同样以 W=Q+G=0 为删除静默点，pool6/type4 只提供身份视图，object 不解释 bits/mask/matched。固定错误槽只保存 first/last/count/first_ts，对象详细现场走可选具名日志，无日志时只承诺基本槽证据。task v1.4.0 TCB44 毒化范围同步，量产总账 5846/8816/5862/8832 B 不变。RV32 sizeof/map、真实 ISR、故障注入、QEMU、长稳与 WCET 未执行前均为 UNKNOWN；主机模型不替代这些证据。</p>
 </div>
 </body>
 </html>

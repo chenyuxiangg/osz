@@ -35,7 +35,7 @@ ul,ol{padding-left:23px}li{margin:5px 0}
 <h1>OSZ 任务管理模块 · 详细设计</h1>
 <p class="sub">任务身份、调度状态、生命周期、固定栈池与 BRINGUP 换栈标定</p>
 <div class="meta">
-<span>版本：v1.3.1-draft</span><span>模块：kernel/task</span><span>对应架构：v0.19.0</span><span>全局约定：v1.12.0</span><span>日期：2026-12-03</span><span>基线：main @ dcc8c71</span>
+<span>版本：v1.4.0-draft</span><span>模块：kernel/task</span><span>对应架构：v0.20.0</span><span>全局约定：v1.13.0</span><span>日期：2026-12-04</span><span>基线：main @ 5dc00af</span>
 </div>
 </div></header>
 <div class="wrap">
@@ -119,10 +119,10 @@ typedef struct osz_task {
     uint32_t        stack_size;     /* 创建请求字节数，不是 SP/容量副本 */
     uint8_t         priority;       /* 0 最高，31 最低 */
     uint8_t         sched_state;    /* osz_task_sched_state_t */
-    uint8_t         flags;          /* SELF_DEL / IDLE 等 */
+    uint8_t         flags;          /* SELF_DEL / IDLE / EVT AND / EVT CLEAR */
     uint8_t         tid;            /* 0..OSZ_TASK_MAX-1；0=idle */
     osz_list_t      ready_node;     /* 就绪或 IPC 等待节点，内嵌 */
-    osz_sortlink_t  blocking;       /* 差值延时节点；IPC 时 value 保存 wake_code */
+    osz_sortlink_t  blocking;       /* 差值延时节点；value 按 IPC 类型/阶段复用 */
     osz_hdl_t       wait_ref;       /* QUEUED/GRANTED 的 IPC 对象句柄，否则 0 */
 } osz_task_t;                       /* 44 B，rv32 */
 
@@ -143,10 +143,10 @@ static osz_context_t g_task_ctx[OSZ_TASK_MAX];</code></pre>
 <tr><td>12</td><td><code>stack_size</code></td><td>4 B</td><td>task 创建时</td><td>记录申请需求；BRINGUP 不用它推算实际高水位</td></tr>
 <tr><td>16</td><td><code>priority</code></td><td>1 B</td><td>task</td><td>0..31；活动策略只读；改变优先级必须先摘旧队列</td></tr>
 <tr><td>17</td><td><code>sched_state</code></td><td>1 B</td><td>task 状态迁移函数</td><td>IPC/DFX 只读，不得直接写</td></tr>
-<tr><td>18</td><td><code>flags</code></td><td>1 B</td><td>task</td><td>bit0 自删除，bit1 idle；其余保留置 0</td></tr>
+<tr><td>18</td><td><code>flags</code></td><td>1 B</td><td>task</td><td>bit0 自删除，bit1 idle；bit2/3 仅在 EVT QUEUED 保存 AND/CLEAR，grant/timeout/取消时清 0；其余保留</td></tr>
 <tr><td>19</td><td><code>tid</code></td><td>1 B</td><td>task 分配器</td><td>诊断索引，不是跨 API 身份；0 保留 idle</td></tr>
 <tr><td>20</td><td><code>ready_node</code></td><td>8 B</td><td>task / 调度与等待适配</td><td>游离时自环；同一时刻最多在一条 ready/wait 队列</td></tr>
-<tr><td>28</td><td><code>blocking</code></td><td>12 B</td><td>task 延时管理 / IPC 适配器</td><td>游离时 node 自环且 delta=0；IPC 等待时 value 保存 16 bit wake_code</td></tr>
+<tr><td>28</td><td><code>blocking</code></td><td>12 B</td><td>task 延时管理 / IPC 适配器</td><td>游离时 node 自环且 delta=0；SEM value=wake_code；EVT QUEUED value=mask、GRANTED value=matched、TIMED_OUT value=完整 EVENT/TIMEOUT</td></tr>
 <tr><td>40</td><td><code>wait_ref</code></td><td>4 B</td><td>task IPC wait 适配器</td><td>QUEUED/GRANTED 保存 sem/evt/mtx 句柄；timeout/consume/取消后清 0</td></tr>
 <tr><td colspan="3"><b>合计 44 B</b></td><td colspan="2"><code>obj</code> 必须在 0；量产新增字段消费原 4 B 对齐填充，无 obj_list、refcnt、stack_top、stack_bottom、entry、arg</td></tr>
 </tbody></table></div>
@@ -224,11 +224,11 @@ static uint32_t g_task_min_sp[OSZ_TASK_MAX]; /* typical 64 B，task 唯一写 */
 <thead><tr><th style="width:18%">状态</th><th style="width:25%">ready_node</th><th style="width:25%">blocking</th><th>其他必须成立</th></tr></thead><tbody>
 <tr><td>NEW</td><td>自环</td><td>自环，delta=0</td><td>对象 INIT；不出现在任何公开遍历的 ALIVE 集合</td></tr>
 <tr><td>READY</td><td>在 <code>ready[priority]</code></td><td>自环，delta=0</td><td>对象 ALIVE；普通 READY 的 wait_ref=0；GRANTED 是下列特殊子态</td></tr>
-<tr><td>READY · IPC GRANTED</td><td>在 ready 队列，或恢复中转为 RUNNING</td><td>自环，delta=0，wake_code=0</td><td>wait_ref 保留 IPC 句柄；consume 前他删 TASK/BUSY，对象删除也 BUSY</td></tr>
-<tr><td>READY · IPC TIMED_OUT</td><td>在 ready 队列，或恢复中转为 RUNNING</td><td>自环，delta=0，wake_code=子系统 TIMEOUT</td><td>wait_ref=0；他删不再访问 IPC 对象</td></tr>
+<tr><td>READY · IPC GRANTED</td><td>在 ready 队列，或恢复中转为 RUNNING</td><td>自环，delta=0；SEM wake_code=0，EVT value=matched</td><td>wait_ref 保留 IPC 句柄；consume 前他删 TASK/BUSY，对象删除也 BUSY</td></tr>
+<tr><td>READY · IPC TIMED_OUT</td><td>在 ready 队列，或恢复中转为 RUNNING</td><td>自环，delta=0，value=对应子系统完整 TIMEOUT</td><td>wait_ref=0；他删不再访问 IPC 对象</td></tr>
 <tr><td>RUNNING</td><td>自环</td><td>自环，delta=0</td><td><code>current/current_hdl</code> 指向它；单 hart 唯一</td></tr>
 <tr><td>BLOCKED · 纯延时</td><td>自环</td><td>在 delay</td><td>等待到期后转 READY</td></tr>
-<tr><td>BLOCKED · IPC</td><td>在 IPC wait 队列</td><td>无超时自环；有超时在 delay，value 预置 timeout_code</td><td>wait_ref=IPC 句柄；事件与超时必须由一个唤醒收口原子摘净</td></tr>
+<tr><td>BLOCKED · IPC</td><td>在 IPC wait 队列</td><td>无超时自环；有超时在 delay；SEM value 预置 timeout_code，EVT value=mask</td><td>wait_ref=IPC 句柄；事件与超时必须由一个唤醒收口原子摘净</td></tr>
 <tr><td>SUSPENDED</td><td>自环</td><td>自环，delta=0</td><td>不参与 pick；恢复后尾插 READY</td></tr>
 <tr><td>EXITING</td><td>自环</td><td>自环，delta=0</td><td>禁止再次 READY/RUNNING；等待最终销毁</td></tr>
 </tbody></table></div>
@@ -375,7 +375,7 @@ static inline osz_task_t *sz_task_ready_first(uint8_t prio)
 <tr><td><code>sz_sched_request / schedule</code></td><td>sched</td><td>task 只提交调度事件；候选选择、快速路径与 arch/mem 切换由 sched 统一编排</td></tr>
 <tr><td><code>sz_sched_on_tick</code></td><td>sched</td><td><code>sz_task_delay_tick</code> 完成后调用；活动策略只更新自身状态/请求，不在 ISR 内改 ready 或切换</td></tr>
 <tr><td><code>sz_arch_task_switch(prev,next)</code></td><td>arch，仅由 sched 调用</td><td>统一保存 64/144 B 帧、切独立调度栈、回调 sched post-switch、按帧型恢复 next；task 不再另设包装</td></tr>
-<tr><td><code>sz_ipc_wait_cancel_on_timeout</code></td><td>task IPC wait 适配</td><td>经 object IPC 专用解析定位公共前缀，wait/delay 原子摘除并保留 timeout_code；不得直接退休对象或反调 sem</td></tr>
+<tr><td><code>sz_ipc_wait_cancel_on_timeout</code></td><td>task IPC wait 适配</td><td>经 object IPC 专用解析定位公共前缀和类型，wait/delay 原子摘除；SEM 保留 timeout_code，EVT 覆写完整 EVENT/TIMEOUT 并清选项；不得反调 sem/evt</td></tr>
 <tr><td><code>sz_swap_register / unregister</code></td><td>mem，仅 BRINGUP</td><td>NEW 登记/回滚 entry/arg；不操作调度队列</td></tr>
 <tr><td><code>sz_swap_discard_active</code></td><td>mem，仅 BRINGUP</td><td>ACTIVE EXITING 离开公共栈后丢弃记录，不分配后备块</td></tr>
 <tr><td><code>OSZ_ERR_RAISE</code></td><td>DFX</td><td>静态错误槽，无分配、无格式化、无阻塞</td></tr>
@@ -389,15 +389,28 @@ uint32_t sz_ipc_wait_grant_locked(osz_task_t *t, osz_hdl_t h,
 uint32_t sz_ipc_wait_consume_locked(osz_task_t *t, osz_hdl_t h,
                                    sz_ipc_wait_t *w);
 uint32_t sz_ipc_wait_cancel_on_timeout(osz_task_t *t);
-uint32_t sz_ipc_wait_unlink_for_delete_locked(osz_task_t *t);</div>
-<div class="tbl-wrap"><table><thead><tr><th style="width:20%">阶段</th><th style="width:37%">task 独占的原子动作</th><th>sem / 其他 IPC 的可见结果</th></tr></thead><tbody>
-<tr><td>block</td><td>RUNNING→BLOCKED、FIFO 尾插、waiters++、wait_ref=h、value=timeout_code；ticks&gt;0 同锁插 delay</td><td>Q+1；无半挂接状态；随后由调用方锁外 schedule</td></tr>
-<tr><td>grant</td><td>只取 FIFO 队首；wait/delay 摘除、granted++、waiters 不变、value=0、转 READY，wait_ref 保留</td><td>Q-1/G+1；count 不变；已递交但未消费</td></tr>
-<tr><td>consume</td><td>校验当前任务与 h/wait_ref，granted--、waiters--、wait_ref=0、value=0</td><td>G-1/W-1；不退 count，此后允许任务或对象删除</td></tr>
-<tr><td>timeout</td><td>object IPC 专用解析公共前缀；wait/delay 双摘、waiters--、wait_ref=0，保留 timeout_code，再统一 READY</td><td>Q-1/W-1/G 不变；与 post 只产生一个赢家</td></tr>
-<tr><td>任务他删</td><td>QUEUED 双摘并清 wait_ref；GRANTED 返回 TASK/BUSY；TIMED_OUT 无 IPC 清理</td><td>禁止销毁仍持有递交令牌的任务；consume 后删除可重试</td></tr>
+uint32_t sz_ipc_wait_unlink_for_delete_locked(osz_task_t *t);
+
+uint32_t sz_ipc_event_block_locked(osz_task_t *t, osz_hdl_t h,
+    sz_ipc_wait_t *w, uint32_t mask, uint8_t op, uint32_t ticks);
+uint32_t sz_ipc_event_match_locked(osz_task_t *t, uint32_t bits,
+    uint32_t *matched, uint8_t *clear);
+uint32_t sz_ipc_event_grant_locked(osz_task_t *t, osz_hdl_t h,
+    sz_ipc_wait_t *w, uint32_t matched);
+uint32_t sz_ipc_event_consume_locked(osz_task_t *t, osz_hdl_t h,
+    sz_ipc_wait_t *w, uint32_t *matched);</div>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">阶段</th><th style="width:39%">task 独占的原子动作</th><th>SEM / EVT 的可见结果</th></tr></thead><tbody>
+<tr><td>通用 block</td><td>RUNNING→BLOCKED、FIFO 尾插、waiters++、wait_ref=h、SEM value=timeout_code；ticks&gt;0 同锁插 delay</td><td>SEM Q+1；无半挂接状态；随后由调用方锁外 schedule</td></tr>
+<tr><td>SEM grant</td><td>只取 FIFO 队首；wait/delay 摘除、granted++、waiters 不变、value=0、转 READY，wait_ref 保留</td><td>Q-1/G+1；count 不变；已递交但未消费</td></tr>
+<tr><td>SEM consume</td><td>校验当前任务与 h/wait_ref，granted--、waiters--、wait_ref=0、value=0</td><td>G-1/W-1；不退 count，此后允许任务或对象删除</td></tr>
+<tr><td>EVT block</td><td>复用通用挂接后，同锁写 value=mask、flags bit2/3=AND/CLEAR</td><td>Q+1；等待规格不扩 TCB，也不提前清 bits</td></tr>
+<tr><td>EVT match</td><td>只读指定 QUEUED 的 mask/mode/clear，结合当前 work_bits 输出 matched</td><td>不改任务或事件；非 QUEUED/规格损坏返回 CORRUPT</td></tr>
+<tr><td>EVT grant</td><td>处理预检指定的满足节点，不要求队首；wait/delay 摘除、G++/W 不变、value=matched、清选项位、READY</td><td>Q-1/G+1；CLEAR 与结果固定在同一个 EVT 联合锁内完成</td></tr>
+<tr><td>EVT consume</td><td>先复制 value=matched，再 G--/W--、wait_ref=0、value=0</td><td>read 返回固定结果；不退还已 CLEAR 位</td></tr>
+<tr><td>timeout</td><td>object IPC 专用解析公共前缀与类型；wait/delay 双摘、waiters--、wait_ref=0；SEM 保留 timeout_code，EVT 覆写完整 EVENT/TIMEOUT 并清选项位，再统一 READY</td><td>Q-1/W-1/G 不变；与 post/write 只产生一个赢家</td></tr>
+<tr><td>任务他删</td><td>QUEUED 双摘并清 wait_ref/value/选项；GRANTED 返回 TASK/BUSY；TIMED_OUT 无 IPC 清理</td><td>禁止销毁仍持有 SEM 令牌或 EVT matched 的任务</td></tr>
 </tbody></table></div>
-<p>公共 <code>sz_ipc_wait_t</code> 前缀由 <code>{dlink head; uint32_t waiters; uint32_t granted}</code> 构成，位于对象头之后。object 新增 IPC 专用解析只授权 SEM/EVT/MTX 的 ALIVE 视图，不写队列。由此 task 的 timeout/delete 不需要调用 sem 私有函数，也不存在 task→sem→task 运行期环。</p>
+<p>公共 <code>sz_ipc_wait_t</code> 前缀由 <code>{dlink head; uint32_t waiters; uint32_t granted}</code> 构成，位于对象头之后。object 的 IPC 专用解析只授权 SEM/EVT/MTX 的 ALIVE 视图，不写队列。由此 task 的 timeout/delete 不需要调用 sem/evt 私有函数，也不存在 task→IPC→task 运行期环。SEM 保持 wake_code 语义；EVT 才按 QUEUED/GRANTED/TIMED_OUT 阶段复用 value 与 flags bit2/3，MTX 后续另行签发。</p>
 </section>
 
 <section id="t6">
@@ -530,7 +543,7 @@ uint32_t sz_ipc_wait_unlink_for_delete_locked(osz_task_t *t);</div>
 <rect x="90" y="390" width="740" height="48" rx="8" fill="#fdeeec" stroke="#c0392b"/><text x="460" y="419" text-anchor="middle" font-size="13" font-weight="700" fill="#8e2a1f">硬顺序：摘队列 → 离开旧栈 → 对象失效与回收；禁止先 free 后摘链</text>
 </g></svg><figcaption>图 4　自删除时序。判断点是 SP 已切到独立调度栈，不是 yield 是否“看起来返回”。</figcaption></div>
 <p>他删 READY/BLOCKED/SUSPENDED 任务可在同一任务上下文完成摘除和最终销毁；单 hart 上若目标是 RUNNING，则它必然是 current，必须走自删。ISR 禁止删除任务，避免把资源回收与长后备块操作引入中断。</p>
-<p><b>IPC 是他删的额外前置条件。</b>QUEUED 任务先由 <code>sz_ipc_wait_unlink_for_delete_locked</code> 同锁双摘 wait/delay、waiters-- 并清 wait_ref；TIMED_OUT 已无对象引用，可直接按普通 READY 删除。GRANTED 表示 post 已交付令牌但 take 尚未 consume，他删必须返回 TASK/BUSY，等目标任务运行完成当前 take 后再重试；禁止清 wait_ref 后销毁，也不得由通用 task 猜测 sem 的 count/max 退还规则。</p>
+<p><b>IPC 是他删的额外前置条件。</b>QUEUED 任务先由 <code>sz_ipc_wait_unlink_for_delete_locked</code> 同锁双摘 wait/delay、waiters-- 并清 wait_ref/value/EVT 选项位；TIMED_OUT 已无对象引用，可直接按普通 READY 删除。GRANTED 表示 SEM 已交付令牌或 EVT 已固定 matched 但对应 read 尚未 consume，他删必须返回 TASK/BUSY，等目标任务运行完成当前 read 后再重试；禁止清 wait_ref 后销毁，也不得由通用 task 猜测 sem 的 count/max 退还规则或 EVT 的 bits 恢复规则。</p>
 
 <h3>7.3 延时插入与 tick 到期</h3>
 <pre><code>void osz_task_delay(uint32_t ms)
@@ -554,7 +567,7 @@ uint32_t sz_ipc_wait_unlink_for_delete_locked(osz_task_t *t);</div>
     OSZ_INT_UNLOCK(flags);
     sz_sched_schedule();
 }</code></pre>
-<p>tick 路径只让队首 delta 递减；到期后连续弹出 delta=0 的节点。若节点同时属于 IPC 超时等待，先由 <code>sz_ipc_wait_cancel_on_timeout</code> 通过 wait_ref 定位公共 IPC 前缀，原子摘除 wait/delay、waiters--、清 wait_ref 并保留 timeout_code，再由 task 统一 BLOCKED→READY。事件先到与 tick 先到只能有一个赢家，第二个唤醒源必须看到节点已游离并保持无副作用。<b>全部到期唤醒完成后，tick 调度段才调用 <code>sz_sched_on_tick</code></b>；FIXED/COOP 不增加轮转，RR 只更新自身量子并在需要时置请求，current 的 READY 尾插与真实切换仍由最外层 ISR 退出的公共 schedule 完成。</p>
+<p>tick 路径只让队首 delta 递减；到期后连续弹出 delta=0 的节点。若节点同时属于 IPC 超时等待，先由 <code>sz_ipc_wait_cancel_on_timeout</code> 通过 wait_ref 定位公共 IPC 前缀与 pool/type，原子摘除 wait/delay、waiters--、清 wait_ref，并按类型保留 SEM timeout_code 或覆写完整 EVENT/TIMEOUT、清 EVT 选项位，再由 task 统一 BLOCKED→READY。SEM post 与 tick、EVT write 与 tick 均只能有一个赢家，第二个唤醒源必须看到节点已游离并保持无副作用。<b>全部到期唤醒完成后，tick 调度段才调用 <code>sz_sched_on_tick</code></b>；FIXED/COOP 不增加轮转，RR 只更新自身量子并在需要时置请求，current 的 READY 尾插与真实切换仍由最外层 ISR 退出的公共 schedule 完成。</p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">场景</th><th style="width:32%">队列处理</th><th>必须保持</th></tr></thead><tbody>
 <tr><td>插入同到期任务</td><td>等于当前 delta 时继续向后</td><td>同 tick FIFO，不抢先到者</td></tr>
@@ -749,7 +762,7 @@ for_each_alive_task(t) {
 <tr><td>20</td><td>IPC 事件与超时竞争</td><td>只有一个唤醒赢家；wait/delay 均摘净；第二次无副作用</td><td>竞争收口</td></tr>
 </tbody></table></div>
 
-<h3>11.3 生命周期、栈与 BRINGUP 用例（21~44）</h3>
+<h3>11.3 生命周期、栈与 IPC/BRINGUP 用例（21~50）</h3>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:6%">#</th><th style="width:28%">构造</th><th style="width:40%">断言</th><th>覆盖</th></tr></thead><tbody>
 <tr><td>21</td><td>删除 READY/BLOCKED/SUSPENDED</td><td>先摘链再 gen=next(gen)；旧句柄立即 DEAD；task_count 正确</td><td>删除顺序</td></tr>
@@ -776,19 +789,25 @@ for_each_alive_task(t) {
 <tr><td>42</td><td>QUEUED 任务他删</td><td>wait/delay 双摘、waiters--、wait_ref=0 后才退休；sem 仍可服务</td><td>等待取消</td></tr>
 <tr><td>43</td><td>GRANTED 任务他删，再 consume 后重试</td><td>首次 TASK/BUSY 且 G/W/count 不变；consume 清 wait_ref 后重试成功</td><td>递交守恒</td></tr>
 <tr><td>44</td><td>BRINGUP 池14与量产四档布局</td><td>BRINGUP TCB 槽 48 B、较旧版 +4×N；量产四档总长与 stack@48 不变</td><td>RAM 边界</td></tr>
+<tr><td>45</td><td>EVT QUEUED 写 mask 与 AND/CLEAR</td><td>value=完整 32 bit mask、flags bit2/3 正确；TCB 仍 44 B</td><td>EVT 等待规格</td></tr>
+<tr><td>46</td><td>EVT 指定非队首节点 grant</td><td>wait/delay 摘除、G++/W 不变、value=matched、选项位清 0</td><td>有界广播</td></tr>
+<tr><td>47</td><td>EVT timeout 与 write 两序</td><td>只有一个赢家；timeout 写完整 EVENT/TIMEOUT，write 固定 matched</td><td>结果单源</td></tr>
+<tr><td>48</td><td>EVT GRANTED consume 与他删</td><td>consume 先复制 matched 再清 G/W/wait_ref；此前他删 BUSY</td><td>结果生命周期</td></tr>
+<tr><td>49</td><td>SEM/EVT 混合随机等待</td><td>SEM value=wake_code 不被新规则改变；EVT 不把 mask 当错误码</td><td>类型分派</td></tr>
+<tr><td>50</td><td>EVT 等待参数存储审计</td><td>无 N×8 B mask/matched 数组，量产 guard@44/stack@48 不变</td><td>零 RAM 增长</td></tr>
 </tbody></table></div>
 
 <h3>11.4 完成判据</h3>
 <ul>
-<li>44 条用例全部实现并有执行记录；当前文档只定义要求，不代表目标板或随机模型已运行。</li>
+<li>50 条用例全部实现并有执行记录；当前文档只定义要求，不代表目标板或随机模型已运行。</li>
 <li>主机模型每一步执行不变量检查；QEMU 验证自删除 SP、首次调度 entry/arg、tick 与 IPC 竞争。</li>
 <li>量产实测替换 §8 的指令估算；BRINGUP 输出实际配置、任务峰值和逐任务水位，可反推固定四档。</li>
 <li>静态检查无旧 obj_list/refcnt、无调度器直接访问 arch 寄存器、无 task 热路径动态分配。</li>
 </ul>
 </section>
 
-<p class="foot">OSZ 任务管理模块详细设计 · v1.3.0-draft · 2026-12-03<br>
-唯一上游：架构 v0.19.0 §5.4～5.7 / ADR-N/O/P/Q/R/S/T/U/V；全局契约：母本 v1.12.0；object v1.0.2 独占 reserve/publish/abort/retire 与 IPC 专用身份解析，调度决策归 sched v1.4.0，上下文/Trap 归 arch v1.1.3，tick 归 hwi v1.1.2，容器与后备块归 struct v2.0.1、mem v2.10.1，sem v1.0.1 通过 task IPC 适配器完成 QUEUED/GRANTED/TIMED_OUT 事务，err v1.0.0 独占固定错误槽，原始任务事件归 log v1.1.1。READY 挂接与对象 ALIVE 发布必须同锁，publish 前失败走 abort 且不消耗 gen、不清旧错误证据；publish 成功后同创建锁清 tid 复用槽，任务删除保留旧证据。自删除只有离开旧栈后才能 retire。task 若记录 create/delete，只能在对象/队列提交完成后写具名 event_id，不得持任务队列锁做格式化，也不得让日志失败改变生命周期结果。本文不参考现有 task 源码，不将文档检查通过等同于目标算法验证通过。</p>
+<p class="foot">OSZ 任务管理模块详细设计 · v1.4.0-draft · 2026-12-04<br>
+唯一上游：架构 v0.20.0 §5.4～5.7 / ADR-N/O/P/Q/R/S/T/U/V/W；全局契约：母本 v1.13.0；object v1.0.3 独占 reserve/publish/abort/retire 与 IPC 专用身份解析，调度决策归 sched v1.4.0，上下文/Trap 归 arch v1.1.3，tick 归 hwi v1.1.2，容器与后备块归 struct v2.0.1、mem v2.10.2。sem v1.0.2 保持 value=wake_code；evt v1.0.0 通过专用 block/match/grant/consume 适配器，在 QUEUED 复用 value=mask 与 flags bit2/3、GRANTED 固定 value=matched、TIMED_OUT 写完整 EVENT/TIMEOUT。task 独占 TCB 和 wait/delay/ready，不反调 IPC 私有函数，TCB44、guard@44/stack@48 与 typical RAM 不变。err v1.0.0 独占固定错误槽，原始任务事件归 log v1.1.1。READY 挂接与对象 ALIVE 发布必须同锁，publish 前失败走 abort 且不消耗 gen、不清旧错误证据；publish 成功后同创建锁清 tid 复用槽，任务删除保留旧证据。自删除只有离开旧栈后才能 retire。task 若记录 create/delete，只能在对象/队列提交完成后写具名 event_id，不得持任务队列锁做格式化，也不得让日志失败改变生命周期结果。本文不参考现有 task 源码，不将文档检查通过等同于目标算法验证通过。</p>
 </div>
 </body>
 </html>

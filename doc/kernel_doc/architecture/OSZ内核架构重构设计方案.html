@@ -98,9 +98,9 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.19.0 定稿 · 待复审</span>
-      <span>版本：v0.19.0</span>
-      <span>日期：2026-12-03</span>
+      <span>状态：v0.20.0 定稿 · 待复审</span>
+      <span>版本：v0.20.0</span>
+      <span>日期：2026-12-04</span>
       <span>基线：main @ dcc8c71</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
     </div>
@@ -483,7 +483,8 @@ typedef struct osz_context_t {      /* 执行上下文，arch 独占 */
 <tr><td>删除</td><td>仅 owner/system，且 waiters==0 后才 object retire</td><td>有排队或递交未消费者返回 SEM/BUSY，不广播、不级联、不遍历强删</td></tr>
 <tr><td>上下文</td><td>post 允许任务/ISR；take 在 ISR 仅 timeout=0；真实切换由 sched 决定</td><td>ISR 不阻塞，sem 不直接写 ready_map/need_resched 或调用 arch</td></tr>
 </tbody></table></div>
-<p>TCB 新增 <code>wait_ref</code> 后为 44 B，<code>blocking.value</code> 在 IPC 等待期间保存 16 bit wake_code。量产槽以新增字段替代原 4 B 对齐填充，guard@44、stack@48、四档槽尺寸及 typical 总账均不变；BRINGUP 池14由 44 B 调为 48 B，每配置任务增加 4 B。sem typical 统一为 10 槽，保留既有 107 槽与 1856 B 对象区账。完整算法、错误子码和 72 条验收见 sem v1.0.0。</p>
+<p>TCB 新增 <code>wait_ref</code> 后为 44 B，<code>blocking.value</code> 在 SEM IPC 等待期间保存 wake_code。量产槽以新增字段替代原 4 B 对齐填充，guard@44、stack@48、四档槽尺寸及 typical 总账均不变；BRINGUP 池14由 44 B 调为 48 B，每配置任务增加 4 B。sem typical 统一为 10 槽，保留既有 107 槽与 1856 B 对象区账。完整算法、错误子码和 72 条验收见 sem v1.0.2。</p>
+<p><b>ADR-W 复用同一 TCB 与公共 IPC 前缀签发 EVT：</b>事件对象为 obj8 + wait16 + bits4 = 28 B，pool6 每槽含守卫 32 B。EVT QUEUED 时 <code>blocking.value</code> 保存 32 bit 请求 mask、flags bit2/3 保存 AND/CLEAR；GRANTED 时 value 改为已固定的 matched_bits；TIMED_OUT 时写完整 EVENT/TIMEOUT 并清 wait_ref。task 独占这些字段与 wait/delay/ready 队列，EVT 只通过专用适配器访问。write 在同一关中断锁内先预检并模拟 CLEAR、再按 FIFO 扫描递交全部满足者；未满足队首不阻塞后继，非 CLEAR 可广播，CLEAR 在 grant 时消费而非任务恢复后补清。W=Q+G，QUEUED 可取消、GRANTED 他删 TASK/BUSY，W=0 才允许事件对象退休。完整算法、错误子码和 72 条验收见 evt v1.0.0。</p>
 
 </section>
 
@@ -1449,6 +1450,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>T</td><td>object 首代 gen=1、回绕跳 0；reserve 仅 INIT，完整子类初始化后以槽表 ALIVE 为唯一发布点，发布前 abort 不消耗 gen；子类先摘链再 retire，通用 destroy 限 OBJ；debug 每池 8 条 FIFO，合法 create attempt 至多推进最老一条，QUAR 位图保持占用，队满先 expire；release D=0。caller/now 由上层锁外采集传入，object 不反调 task/hwi，不新增 RAM 控制块</td><td>首代 0；取槽即 ALIVE；通用对象管理器回调子类摘链；先失效再摘链；debug 隔离不占槽；宣称 gen 永不 ABA；L1 object 直接调用 hwi/task；新增 obj_list/refcnt</td><td>消除 NULL 首代冲突、半初始化可见、销毁窗口与隔离永久泄漏，同时保持 L1 依赖方向和既有 5846/8816/5862/8832 B 总账；完整 20 bit 回绕后的极旧句柄复活仍是显式边界</td><td>首代/回绕、INIT 不可见、发布/撤销互斥、失败零残留、重复销毁、先摘链、D=8 边界与队满、位图/used 守恒、ISR 抢占、RV32 map/WCET；详细 60 条见 object v1.0.0</td></tr>
 <tr><td>U</td><td>sem 为 28 B 计数对象，保留三参数 create 并新增 create_ex；FIFO 等待、所有 post 先查 count+granted&lt;max 再直接递交队首或 count++、give/timeout 同锁单赢家。公共 IPC 前缀为 wait.head/waiters/granted；TCB 增 wait_ref 至 44 B，blocking.value 保存 wake_code。QUEUED 可取消，GRANTED 在 consume 前 sem/任务删除均 BUSY；sem 仅静默删除。量产槽填满原 4 B 对齐填充，总账不变；BRINGUP 槽 48 B</td><td>优先级等待或继承；先 count++ 再唤醒；只唤醒不保留令牌；带等待者广播删除；GRANTED 任务直接销毁；新增每任务 wait_ref 数组；object 反调 sem/task；ISR 阻塞 take</td><td>保持 O(1) 与无动态分配，关闭超时双醒、递交令牌丢失、上限回绕、删除留野节点和量产 RAM 暗增；三参数旧源码签名不变，新增显式上限能力</td><td>sem 28 B/TCB44/栈偏移编译断言，FIFO、max=1/65535、give/timeout 两序、GRANTED 删除、QUEUED 双摘、ISR、随机守恒、BRINGUP 4×N、移动/HTML/跨文档检查；RV32 map、QEMU、故障注入、WCET 与长稳仍待实现证据</td></tr>
 <tr><td>V</td><td>err 统一 OSZ_SS_ERR=17；固定 16 B 槽为 first/last/count/first_ts，N+2 按 tid 直索引并追加 SYSTEM/ISR；count 饱和，写/read/clear 同锁，快照 API 替代裸指针。任务删除保留旧证据，新任务 publish 成功后同创建锁清 tid 槽；site+arg 走可选锁外定长日志，基本 raise 不调 log。描述表给默认 severity，阶段表可覆盖但 raise 不自动 panic</td><td>severity 塞入错误码；旧 err/where/line/file 布局；idle 与 BOOT 共槽；16 B 结构体赋值冒充原子；创建 abort 清旧证据；每 hwi 槽；错误槽塞裸指针/完整现场；err↔log 无界递归；raise 热路径查表或自动停机</td><td>在不增加 typical 288 B RAM 的前提下保留根因、最近错误与风暴计数，闭合 idle/BOOT/ISR 归因、tid 复用、诊断一致读和扩展证据边界；未知非零码仍可留槽，fatal 处置归明确系统策略</td><td>err 定向与 100 种子 300,000 次随机状态模型、首发/饱和/复用/递归反例、HTML/跨文档/390×844 移动检查；RV32 sizeof/map、真实嵌套 ISR/QEMU、故障注入、flash/栈/WCET 与长稳仍待目标实现证据</td></tr>
+<tr><td>W</td><td>EVT=pool6/type4/ss2，obj8+wait16+bits4=28 B、含守卫槽 32 B；32 位 OR 累积，read 恰好 AND/OR 可选 CLEAR。QUEUED 复用 TCB.value=mask 与 flags bit2/3，GRANTED 固定 value=matched，TIMED_OUT 写完整错误码；write 同锁两遍扫描，先预检后递交，FIFO 仲裁 CLEAR、跳过未满足队首、非 CLEAR 广播。W=Q+G，GRANTED 他删 BUSY，W=0 才 retire</td><td>事件计数或消息语义；AND+OR 同时生效；任务恢复后才 CLEAR；只检查 FIFO 队首；扫描中 half-grant 后伪装回滚；新增 N×8 B 等待/结果数组；delete 强制唤醒/free；旧裸指针 ABI 不变</td><td>在不扩 TCB44、107 槽、1856 B 对象区和全局 typical RAM 的前提下，使多等待者匹配、破坏性消费、结果稳定、超时单赢家与删除排水可证明；write 有界 2Q，ISR 可写和 NOWAIT 读</td><td>EVT 定向 12/12 与 100 种子 300,000 次随机状态模型、CLEAR/广播/竞争/删除反例、HTML/跨文档/390×844 移动检查；RV32 sizeof/map、真实 ISR/QEMU、故障注入、2Q WCET、栈/flash 与长稳仍待目标实现证据</td></tr>
 </tbody>
 </table>
 </div>
@@ -1506,7 +1508,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.19.0 · 2026-12-03 · v0.9 定稿 obj 8 B / 初版 TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10～v0.16.0 依次加入 ADR-M/O/P/Q/R/S；v0.17.0 新增 ADR-T object 生命周期；v0.18.0 新增 ADR-U sem 直接递交与 GRANTED 守恒；v0.19.0 新增 ADR-V：err 16 B 固定槽、N+2 上下文归因、首发保留/饱和计数、同锁快照、任务复用清槽与可选日志证据。typical 保持 sem 10 槽、107 总槽、错误槽 288 B 及 5846/8816/5862/8832 B，PERSIST 再各加 20 B；BRINGUP 任务槽保持 48 B。详细契约见 err/错误管理模块详细设计.html v1.0.0、sem v1.0.1 与 object v1.0.2。后续模块引用 §14，不得以旧实现反推目标设计</p>
+<p class="foot">OSZ 内核架构重构设计方案 v0.20.0 · 2026-12-04 · v0.9 定稿 obj 8 B / 初版 TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10～v0.16.0 依次加入 ADR-M/O/P/Q/R/S；v0.17.0 新增 ADR-T object 生命周期；v0.18.0 新增 ADR-U sem 直接递交与 GRANTED 守恒；v0.19.0 新增 ADR-V err 固定槽与上下文归因；v0.20.0 新增 ADR-W：EVT 28 B 位图对象、TCB 等待字段按阶段复用、AND/OR/CLEAR、同锁两遍扫描广播、结果固定、超时单赢家与 W=Q+G 删除静默点。typical 保持 sem/evt 各 10 槽、107 总槽、1856 B 对象区、错误槽 288 B 及 5846/8816/5862/8832 B，PERSIST 再各加 20 B；BRINGUP 任务槽保持 48 B。详细契约见 evt/事件管理模块详细设计.html v1.0.0、err v1.0.0、sem v1.0.2、task v1.4.0 与 object v1.0.3。后续模块引用 §14，不得以旧实现反推目标设计</p>
 
 </div>
 </body>

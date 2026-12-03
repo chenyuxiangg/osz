@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSZ 事件管理模块 · 详细设计</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2027;--muted:#5c6675;--line:#e2e6ec;--accent:#145c9e;--accent-soft:#e8f0f9;--red:#c0392b;--red-soft:#fdeeec;--green:#1d7a54;--green-soft:#e9f5ef;--amber:#a05a00;--amber-soft:#fdf3e4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}.wrap{max-width:1080px;margin:0 auto;padding:0 22px 72px}header.hero{background:linear-gradient(135deg,#123c63 0%,#145c9e 55%,#1c7a9c 100%);color:#fff;padding:44px 0 38px;margin-bottom:26px}header.hero .wrap{padding-bottom:0}.hero h1{font-size:1.9rem;margin:0 0 10px;letter-spacing:.5px;font-weight:650}.hero .sub{font-size:1.02rem;opacity:.9;margin:0 0 18px}.meta{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:.82rem;opacity:.92}.meta span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);padding:3px 10px;border-radius:999px}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}.kpi{border:1px solid var(--line);border-radius:10px;background:#fbfcfe;padding:12px;text-align:center}.kpi b{display:block;font-size:1.35rem;color:var(--accent)}.kpi span{font-size:.78rem;color:var(--muted)}.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:26px}.toc h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);letter-spacing:.08em}.toc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 18px}.toc a{color:var(--accent);text-decoration:none;font-size:.9rem;padding:2px 0;display:block}.toc a:hover{text-decoration:underline}section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 28px;margin-bottom:22px}section h2{font-size:1.18rem;margin:0 0 6px;padding-left:12px;border-left:4px solid var(--accent);line-height:1.5}section h2 .no{color:var(--accent);margin-right:6px}section h3{font-size:1.02rem;margin:24px 0 8px;color:#243044}section p{margin:10px 0}.lead{color:var(--muted);font-size:.94rem;margin:-2px 0 14px;padding-left:12px}.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px}th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}th{background:#eef2f7;font-weight:600;color:#26313f;white-space:nowrap}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f3f6;border:1px solid #e4e8ee;border-radius:5px;padding:1px 5px;font-size:.86em;color:#24313f}pre{background:#f6f8fa;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:14px 0}pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.68}.note{background:var(--accent-soft);border-left:4px solid var(--accent);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.redline{background:var(--red-soft);border-left:4px solid var(--red);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.redline b{color:var(--red)}.ok{background:var(--green-soft);border-left:4px solid var(--green);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.warn{background:var(--amber-soft);border-left:4px solid var(--amber);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.badge{display:inline-block;font-size:.74rem;padding:2px 8px;border-radius:999px;border:1px solid;margin-left:8px;vertical-align:middle}.b-done{color:var(--green);border-color:#b9dfcb;background:#effaf3}.b-open{color:var(--amber);border-color:#e8d3ac;background:#fdf8ee}.b-risk{color:var(--red);border-color:#f1c6c1;background:#fdf1ef}.svgbox{border:1px solid var(--line);border-radius:12px;background:#fbfcfd;padding:12px;margin:18px 0}.svgbox figcaption{font-size:.82rem;color:var(--muted);text-align:center;margin-top:6px}svg{display:block;width:100%;height:auto}ul,ol{margin:10px 0 10px 20px}li{margin:5px 0}.sig{background:#f6f8fa;border:1px solid var(--line);border-left:3px solid var(--accent);padding:10px 14px;margin:12px 0;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.84rem;white-space:pre-wrap;overflow-x:auto}.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:10px}
+@media(max-width:820px){.toc .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){body{font-size:15px}.wrap{padding:0 14px 48px}header.hero{padding:30px 0 26px}.hero h1{font-size:1.45rem}section{padding:20px 16px;border-radius:12px}section h2{font-size:1.06rem}table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}pre{padding:11px 12px}.kpis{grid-template-columns:1fr 1fr}}@media print{body{background:#fff}.wrap{padding-bottom:0}.note,.redline,.ok,.warn,.svgbox,.toc,.kpi{break-inside:avoid}pre{break-inside:auto}tr,td,th{break-inside:avoid}h2,h3{break-after:avoid}section{break-inside:auto;border:none;padding:0;margin-bottom:0}header.hero{padding:20px 0 16px;margin-bottom:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}a{color:inherit;text-decoration:none}.foot{font-size:.72rem}}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wrap"><h1>OSZ 事件管理模块 · 详细设计</h1><p class="sub">32 位事件 · AND / OR · 原子 CLEAR · 有界广播与超时竞争收口</p><div class="meta"><span>版本：v1.0.0-draft</span><span>模块：kernel/ipc/evt</span><span>对应架构：v0.20.0</span><span>全局约定：v1.13.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 5dc00af</span></div></div></header>
+<div class="wrap">
+<div class="kpis"><div class="kpi"><b>28 B</b><span>evt 固定载荷，另有 4 B 槽守卫</span></div><div class="kpi"><b>32 bit</b><span>位图事件，不计数、不排队消息</span></div><div class="kpi"><b>2Q</b><span>write 最坏预检 + 提交扫描</span></div><div class="kpi"><b>0 B</b><span>量产 typical 新增常驻 RAM</span></div></div>
+<div class="toc"><h3>目录</h3><div class="grid"><a href="#m1">01 设计概述</a><a href="#m2">02 数据结构</a><a href="#m3">03 依赖设计</a><a href="#m4">04 资源与配置设计</a><a href="#m5">05 内部接口设计</a><a href="#m6">06 对外接口设计</a><a href="#m7">07 算法与流程设计</a><a href="#m8">08 实时性设计</a><a href="#m9">09 小型化设计</a><a href="#m10">10 错误处理与安全性设计</a><a href="#m11">11 可测试性设计</a></div></div>
+
+<section id="m1"><h2><span class="no">01</span>设计概述</h2>
+<p class="lead">EVT 是 32 位位图同步对象。它只拥有事件位、等待头和递交账本；对象身份归 object，任务字段与队列归 task，真实切换归 sched，tick 到期归 task/hwi。</p>
+<h3>1.1 目标与排除项</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:18%">范围</th><th style="width:38%">本版契约</th><th>明确不做</th></tr></thead><tbody>
+<tr><td>事件位</td><td>32 bit；write 按位 OR，重复写同一位自然合并</td><td>计数、消息 payload、每 bit 队列、丢失次数统计</td></tr>
+<tr><td>读取</td><td>mask 非零；AND/OR 恰好一个；可选 CLEAR；成功返回匹配子集</td><td>同时 AND+OR、空掩码、未定义标志、隐式读全部</td></tr>
+<tr><td>等待</td><td>任务可永久或有限等待；NOWAIT 只尝试一次</td><td>优先级继承、等待插队、虚假唤醒、跨对象等待</td></tr>
+<tr><td>唤醒</td><td>write 扫描全部 Q；满足者均可 GRANTED，未满足队首不阻塞后继</td><td>只唤醒队首、只唤醒一个、锁外回调业务</td></tr>
+<tr><td>清除</td><td>快速读取或等待递交时原子清匹配位；FIFO 顺序仲裁 CLEAR 等待者</td><td>任务再次运行后才清、按 write 包清、清未匹配位</td></tr>
+<tr><td>删除</td><td>waiters=Q+G 为 0 才退休；否则 BUSY</td><td>强制唤醒全部、级联删除、隐式 detach</td></tr>
+</tbody></table></div>
+<div class="warn"><b>EVT 不是 sem，也不是消息队列。</b>同一 bit 写十次仍只是一次置位；需要次数守恒用 sem，需要数据与顺序用队列类对象。非 CLEAR 是水平触发广播，CLEAR 是破坏性消费，业务必须明确选择。</div>
+<h3>1.2 本轮裁决与反例</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:23%">未决风险</th><th style="width:38%">裁决</th><th>可证伪反例</th></tr></thead><tbody>
+<tr><td>CLEAR 等待者被唤醒后才清位</td><td>在 write/grant 同一锁内清位并把 matched 固定到 TCB.value</td><td>两个 CLEAR 等待者因同一 bit 都返回成功，或第一位已被后续读者消费</td></tr>
+<tr><td>队首 AND 缺位导致后续 OR 饥饿</td><td>遍历全部 Q；只递交当前满足者，不满足者继续排队</td><td>队首等 0x4、次位等 0x2，write(0x2) 后次位仍未唤醒</td></tr>
+<tr><td>扫描中发现损坏导致半提交</td><td>同锁两遍扫描；第一遍预检并模拟 CLEAR，第二遍只做已证明可成功的递交</td><td>非法等待元数据返回 CORRUPT 时 bits、Q/G/W 或任何任务状态已变化</td></tr>
+<tr><td>每任务等待参数扩 TCB</td><td>QUEUED 复用 value=mask、flags bit2/3=AND/CLEAR；GRANTED 复用 value=matched</td><td>TCB 不再是 44 B，量产 guard@44/stack@48 或新增 N×8 B 事件数组</td></tr>
+<tr><td>旧指针 API 直接兼容</td><td>目标统一句柄 API；旧 osz_events_* 调用点必须迁移，只保留三个选项值别名</td><td>没有适配层却宣称旧 **outter_obj 或二进制 ABI 可直接工作</td></tr>
+</tbody></table></div>
+<h3>1.3 强性质证明卡</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:17%">性质</th><th style="width:27%">观察者 / 写者</th><th style="width:29%">唯一提交点</th><th>失败窗口与恢复</th></tr></thead><tbody>
+<tr><td>创建可见性</td><td>EVT API / object resolver；EVT 创建者</td><td>28 B 载荷完整后，槽态 INIT→ALIVE</td><td>发布前 abort，gen 不变；out 始终 NULL</td></tr>
+<tr><td>读取与 CLEAR</td><td>read/write/get_info；EVT + task</td><td>同一关中断锁内计算 matched、清位或固定 GRANTED 结果</td><td>参数/解析失败不改 bits；解锁后不再重算已成功结果</td></tr>
+<tr><td>write 广播</td><td>全部排队者与后续读者；EVT + task</td><td>预检后的同一锁事务：位更新、CLEAR、逐任务递交全部完成</td><td>预检失败零副作用；预检后违背断言属 CORRUPT/fail-stop，不伪装可回滚</td></tr>
+<tr><td>超时单赢家</td><td>被阻塞任务与 write；task tick + IPC 适配器</td><td>同锁 wait/delay 双摘并写唯一终止结果</td><td>write 先到则 delay 已摘；timeout 先到则 write 看不到旧节点</td></tr>
+<tr><td>销毁失效</td><td>所有句柄用户；EVT + object</td><td>权限与 W==0 通过后 object 写 DEAD/new gen</td><td>BUSY/预检失败不改 bits、gen、used 或队列</td></tr>
+</tbody></table></div>
+<div class="redline"><b>“事务原子”指同一单 hart 关中断联合提交，不是一个 CPU 指令同时写多个字段。</b>调度在锁外发生；READY 只表示可被选择，不表示 write 返回前已运行。</div>
+</section>
+
+<section id="m2"><h2><span class="no">02</span>数据结构</h2>
+<p class="lead">【算】均指 RV32 ILP32、4 B 对齐的静态算术，不冒充目标编译证据。evt 载荷 28 B；对象头必须位于偏移 0。</p>
+<h3>2.1 固定身份、常量与对象布局</h3>
+<pre><code>#define OSZ_OT_EVT              4u
+#define OSZ_POOL_EVT            6u
+#define OSZ_SS_EVENT            2u
+#define OSZ_EVENT_OR            1u
+#define OSZ_EVENT_AND           2u
+#define OSZ_EVENT_CLEAR         4u
+#define OSZ_WAIT_FOREVER        UINT32_MAX
+
+typedef struct osz_event {
+    osz_obj_t      obj;      /* 0..7：type/state/owner/reserved */
+    sz_ipc_wait_t  wait;     /* 8..23：公共 FIFO / W / G */
+    uint32_t       bits;     /* 24..27：当前已置位且尚未 CLEAR 的事件 */
+} osz_event_t;               /* RV32 = 28 B【算】 */</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th style="width:12%">偏移</th><th style="width:20%">字段</th><th style="width:12%">大小</th><th style="width:24%">唯一写者</th><th>语义</th></tr></thead><tbody>
+<tr><td>0</td><td><code>obj</code></td><td>8 B</td><td>object / EVT 创建者</td><td>普通访问只接受 ALIVE；owner 创建后固定</td></tr>
+<tr><td>8</td><td><code>wait.head</code></td><td>8 B</td><td>task IPC wait 适配器</td><td>只链接 TCB.ready_node；扫描顺序即等待 FIFO</td></tr>
+<tr><td>16</td><td><code>wait.waiters</code></td><td>4 B</td><td>task IPC wait 适配器</td><td>W=Q+G；QUEUED 与 GRANTED 未消费的总和</td></tr>
+<tr><td>20</td><td><code>wait.granted</code></td><td>4 B</td><td>task IPC wait 适配器</td><td>G；已固定 matched、尚未由 read 返回消费的数量</td></tr>
+<tr><td>24</td><td><code>bits</code></td><td>4 B</td><td>EVT</td><td>write 按位 OR；read/grant 的 CLEAR 按 matched 清除</td></tr>
+</tbody></table></div>
+<h3>2.2 TCB 字段按等待阶段复用</h3>
+<pre><code>/* task 独占；不新增字段，TCB 仍为 44 B */
+#define OSZ_TASK_F_IPC_AND      (1u &lt;&lt; 2)  /* flags bit2，仅 EVT QUEUED 有效 */
+#define OSZ_TASK_F_IPC_CLEAR    (1u &lt;&lt; 3)  /* flags bit3，仅 EVT QUEUED 有效 */
+
+/* QUEUED EVT：blocking.value = request_mask，flags 保存 AND/CLEAR。
+ * GRANTED EVT：blocking.value = matched_bits，AND/CLEAR 已清，wait_ref 保留。
+ * TIMED_OUT EVT：blocking.value = OSZ_E(EVENT,TIMEOUT)，wait_ref=0。
+ * SEM 的 value=wake_code 契约不变；MTX 后续另行签发。 */</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th style="width:19%">任务阶段</th><th style="width:20%">wait_ref</th><th style="width:28%">blocking.value / flags</th><th>队列与删除规则</th></tr></thead><tbody>
+<tr><td>QUEUED · 永久</td><td>evt 句柄</td><td>value=mask；bit2/3 表达选项</td><td>在 EVT FIFO，blocking.node 自环；他删可原子摘除</td></tr>
+<tr><td>QUEUED · 有限</td><td>evt 句柄</td><td>value=mask；bit2/3 表达选项</td><td>同时在 EVT FIFO 与 delay；write/timeout 单赢家</td></tr>
+<tr><td>GRANTED</td><td>仍为 evt 句柄</td><td>value=matched，选项位清 0</td><td>已离开 wait/delay；他删 TASK/BUSY，EVT 删除也 BUSY</td></tr>
+<tr><td>TIMED_OUT</td><td>0</td><td>value=完整 EVENT/TIMEOUT，选项位清 0</td><td>已离开 wait/delay；他删不再访问 EVT</td></tr>
+<tr><td>普通 READY/RUNNING</td><td>0</td><td>value=0；bit2/3=0</td><td>无 EVT 尾部清理义务</td></tr>
+</tbody></table></div>
+<div class="ok"><b>不增加每任务事件数组。</b>task 提供专用适配器读写上述字段；EVT 不直接写 TCB。量产 guard@44、stack@48、四档槽长不变；BRINGUP 池14仍为 48 B。</div>
+<h3>2.3 状态变量与守恒</h3>
+<p>令 Q 为 wait.head 中实际 QUEUED 任务数，G=<code>granted</code>，W=<code>waiters</code>，B=<code>bits</code>。Q 由队列观察，不另存镜像计数。</p>
+<div class="tbl-wrap"><table><thead><tr><th style="width:25%">不变量</th><th style="width:37%">含义</th><th>违反后的处理</th></tr></thead><tbody>
+<tr><td><code>W=Q+G，G≤W</code></td><td>等待账本覆盖排队和已递交未消费</td><td>公开操作返回 EVENT/CORRUPT，不继续修改</td></tr>
+<tr><td>QUEUED ⇒ mask≠0 且 mode∈{AND,OR}</td><td>每个等待条件完整且只属一个 EVT</td><td>停止服务并保留现场，不猜测默认 OR</td></tr>
+<tr><td>GRANTED ⇒ matched≠0 且 wait_ref=h</td><td>成功结果已固定，不能因后续 CLEAR 改变</td><td>consume 拒绝并上报事务不匹配</td></tr>
+<tr><td>操作边界：Q 中没有任何当前可满足任务</td><td>write 已递交所有满足者；新 read 只有不匹配才排队</td><td>发现可满足仍 QUEUED 即为漏唤醒/CORRUPT</td></tr>
+<tr><td>matched≠0 且 matched⊆mask</td><td>OR 返回 bits&amp;mask；AND 成功时 matched=mask</td><td>禁止返回不相关位或空成功</td></tr>
+<tr><td><code>W=0 ⇒ Q=G=0</code></td><td>只有完全静默才允许删除</td><td>W!=0 一律 BUSY，不遍历后强退</td></tr>
+</tbody></table></div>
+<h3>2.4 AND / OR / CLEAR 真值表</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:17%">模式</th><th style="width:24%">成功条件</th><th style="width:24%">matched</th><th>CLEAR 后 bits</th></tr></thead><tbody>
+<tr><td>OR</td><td><code>(bits &amp; mask) != 0</code></td><td><code>bits &amp; mask</code></td><td>无 CLEAR 不变；CLEAR 为 <code>bits &amp; ~matched</code></td></tr>
+<tr><td>AND</td><td><code>(bits &amp; mask) == mask</code></td><td><code>mask</code></td><td>无 CLEAR 不变；CLEAR 为 <code>bits &amp; ~mask</code></td></tr>
+<tr><td>AND+OR</td><td colspan="3">EINVAL；不允许借“其中一个生效”制造二义性</td></tr>
+<tr><td>仅 CLEAR / mask=0</td><td colspan="3">EINVAL；没有匹配模式或非空集合就不构成读取</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="m3"><h2><span class="no">03</span>依赖设计</h2>
+<p class="lead">调用方向保持 L3→L2→L1；EVT 与 task 通过显式适配器协作，object 只提供身份视图，不理解事件位。</p>
+<h3>3.1 依赖矩阵</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:18%">协作者</th><th style="width:34%">EVT 使用 / 提供什么</th><th style="width:18%">方向</th><th>禁止事项</th></tr></thead><tbody>
+<tr><td>object</td><td>pool6 reserve/publish/abort、EVT/IPC resolve、retire</td><td>EVT → object</td><td>不直接写 gen_st、位图、used 或 QUAR</td></tr>
+<tr><td>mem / struct</td><td>固定槽和 dlink/sortlink 物理原语</td><td>EVT/task → L1</td><td>不在堆里分配等待节点；容器不自行加锁</td></tr>
+<tr><td>task</td><td>EVT block/match/grant/consume/timeout/delete 适配</td><td>同层显式接口</td><td>EVT 不写 sched_state、flags、value、ready_map 或 delay</td></tr>
+<tr><td>sched</td><td>block/wake 后请求与锁外 schedule</td><td>EVT → sched</td><td>不选择 next、不直接切栈；ISR 不特判切换</td></tr>
+<tr><td>hwi / tick</td><td>纯 ms→tick 换算；task 统一到期处理</td><td>值输入 / task 收口</td><td>hwi 不遍历 EVT，不在 tick 中解释 AND/OR</td></tr>
+<tr><td>err / log / DFX</td><td>结构化错误、可选现场、弱一致信息快照</td><td>锁外记录 / 只读</td><td>锁内不格式化、不 flash、不调用未知函数指针</td></tr>
+</tbody></table></div>
+<h3>3.2 初始化、锁与锁外动作</h3>
+<ol><li>mem 建立 pool6，type=EVT、slot_size=32、slot_cnt=OSZ_CFG_EVENT_LIMIT；0 表示模块裁剪。</li><li>object 完成池描述符、位图和槽表校验；EVT 不另建全局对象数组或每任务等待表。</li><li>task IPC wait 适配器与 delay 初始化完成后才开放可阻塞 read；EVT_LIMIT=0 时公开 API 返回 EVENT/NOSYS。</li><li>创建时 wait.head 自环、bits=0、W=G=0，完整 28 B 后才 publish。</li></ol>
+<div class="tbl-wrap"><table><thead><tr><th style="width:22%">机制</th><th style="width:38%">保护集合</th><th>边界</th></tr></thead><tbody>
+<tr><td><code>OSZ_INT_LOCK</code></td><td>EVT bits/wait 前缀 + TCB wait_ref/value/flags + wait/delay/ready + 对象账本</td><td>write 预检和提交在同一锁；禁止只锁 EVT 不锁 delay</td></tr>
+<tr><td>锁外 caller/now</td><td>create 的 caller、now_ms、site</td><td>object L1 不反调 task/hwi</td></tr>
+<tr><td>锁外 schedule</td><td>阻塞或一个以上唤醒后的真实调度</td><td>ISR 退出由 sched 统一处理，不在 write 内直接切换</td></tr>
+<tr><td>锁外 err/log</td><td>ISR 基本错误槽、可选 site+mask 定长日志</td><td>错误记录不延长 2Q 临界区，不改变已提交结果</td></tr>
+<tr><td>调度锁</td><td>能否阻塞</td><td>快速匹配可成功；不匹配且 sched_lock_nest!=0 返回 EVENT/STATE</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="m4"><h2><span class="no">04</span>资源与配置设计</h2>
+<p class="lead">EVT 完全使用既有 pool6 和任务槽，不引入动态内存。typical 为 10 槽、320 B，与架构 §9 和 1856 B 对象区总账一致。</p>
+<h3>4.1 配置与容量</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:27%">配置</th><th style="width:17%">typical</th><th style="width:23%">合法范围</th><th>含义</th></tr></thead><tbody>
+<tr><td><code>OSZ_CFG_EVENT</code></td><td>y</td><td>y/n</td><td>n 时 pool6 slot_cnt=0，保留编号与 NOSYS 弱入口</td></tr>
+<tr><td><code>OSZ_CFG_EVENT_LIMIT</code></td><td>10</td><td>0..255</td><td>0=裁剪；其余为 pool6 固定槽数</td></tr>
+<tr><td><code>OSZ_WAIT_FOREVER</code></td><td>0xFFFFFFFF</td><td>固定</td><td>不插 delay；其余非零 ms 向上换算 tick</td></tr>
+<tr><td><code>OSZ_CFG_EVENT_DIAG</code></td><td>跟随 DFX</td><td>y/n</td><td>只影响额外断言与输出，不改变功能账本</td></tr>
+</tbody></table></div>
+<pre><code>BUILD_BUG_ON(OSZ_CFG_EVENT_LIMIT &gt; 255);
+BUILD_BUG_ON(sizeof(osz_event_t) != 28);
+BUILD_BUG_ON(sizeof(sz_ipc_wait_t) != 16);
+BUILD_BUG_ON(offsetof(osz_event_t, obj) != 0);
+BUILD_BUG_ON(offsetof(osz_event_t, wait) != 8);
+BUILD_BUG_ON(offsetof(osz_event_t, bits) != 24);
+BUILD_BUG_ON(sizeof(osz_task_t) != 44);
+BUILD_BUG_ON(offsetof(osz_task_t, wait_ref) != 40);</code></pre>
+<h3>4.2 RAM 与复杂度预算</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:23%">项目</th><th style="width:28%">算法</th><th style="width:18%">typical</th><th>变化</th></tr></thead><tbody>
+<tr><td>EVT 数据槽</td><td>L×(28+4)，L=EVENT_LIMIT</td><td>10×32=320 B</td><td>不变</td></tr>
+<tr><td>pool6 槽表</td><td>L×12/16 B</td><td>120/160 B</td><td>已含在 107 槽总账</td></tr>
+<tr><td>任务等待参数</td><td>复用 value/flags</td><td>0 B</td><td>TCB44 不变</td></tr>
+<tr><td>EVT 全局控制块</td><td>无</td><td>0 B</td><td>不新增</td></tr>
+<tr><td>read 快速 / 阻塞</td><td>O(1) / O(1+delay 插入)</td><td>有界</td><td>不遍历 Q 判断当前任务</td></tr>
+<tr><td>write</td><td>两遍 Q，最多 2×(OSZ_TASK_MAX-1) 节点</td><td>典型上界 30 节点</td><td>有界但非 O(1)</td></tr>
+<tr><td>delete / get_info</td><td>O(1)</td><td>固定</td><td>delete 只读 W，不强扫清空</td></tr>
+</tbody></table></div>
+<div class="note"><b>全局 typical 总账仍为 5846/8816/5862/8832 B，PERSIST=y 各加 20 B。</b>EVT 不把已有 pool6 320 B 再记成“新增”；旧母本 40 B 和 mem 裁剪表 400 B 属残留，统一校正为 32 B / 320 B。</div>
+</section>
+
+<section id="m5"><h2><span class="no">05</span>内部接口设计</h2>
+<p class="lead">接口按所有者分组。EVT 可以请求 task 做等待事务，但不能绕过适配器写任务字段；object 不提供事件业务回调。</p>
+<h3>5.1 EVT 私有接口</h3>
+<div class="sig">uint32_t sz_evt_resolve_locked(osz_hdl_t h, osz_event_t **evt);
+uint32_t sz_evt_create_locked(const sz_evt_create_arg_t *arg);
+uint32_t sz_evt_match(uint32_t bits, uint32_t mask, uint8_t mode);
+uint32_t sz_evt_write_locked(osz_event_t *evt, osz_hdl_t h, uint32_t set);
+uint32_t sz_evt_delete_locked(osz_hdl_t h, osz_id_t caller);</div>
+<div class="tbl-wrap"><table><thead><tr><th style="width:27%">接口</th><th style="width:36%">职责</th><th>关键后置条件</th></tr></thead><tbody>
+<tr><td><code>resolve_locked</code></td><td>object expected=EVT 解析并检查 W/G/head 不变量</td><td>裸指针只在当前锁内有效；OBJECT 错误原样返回</td></tr>
+<tr><td><code>create_locked</code></td><td>reserve→head 自环/bits 清零→publish/abort</td><td>out 只在 ALIVE 后提交；失败 out=NULL</td></tr>
+<tr><td><code>match</code></td><td>纯函数计算 matched，不读 TCB、不改 bits</td><td>AND 成功 matched=mask；OR 成功返回交集</td></tr>
+<tr><td><code>write_locked</code></td><td>两遍扫描、CLEAR 仲裁、批量递交</td><td>预检失败零副作用；成功后 Q 中无可满足任务</td></tr>
+<tr><td><code>delete_locked</code></td><td>owner/system 授权，W==0 后 object retire</td><td>BUSY/预检失败不变；成功后旧句柄失效</td></tr>
+</tbody></table></div>
+<h3>5.2 task 拥有的 EVT 专用适配器</h3>
+<div class="sig">uint32_t sz_ipc_event_block_locked(osz_task_t *t, osz_hdl_t h,
+    sz_ipc_wait_t *w, uint32_t mask, uint8_t op, uint32_t ticks);
+uint32_t sz_ipc_event_match_locked(osz_task_t *t, uint32_t bits,
+    uint32_t *matched, uint8_t *clear);
+uint32_t sz_ipc_event_grant_locked(osz_task_t *t, osz_hdl_t h,
+    sz_ipc_wait_t *w, uint32_t matched);
+uint32_t sz_ipc_event_consume_locked(osz_task_t *t, osz_hdl_t h,
+    sz_ipc_wait_t *w, uint32_t *matched);</div>
+<div class="tbl-wrap"><table><thead><tr><th style="width:25%">适配器</th><th style="width:41%">task 独占的原子动作</th><th>不允许</th></tr></thead><tbody>
+<tr><td><code>block</code></td><td>通用 RUNNING→BLOCKED/FIFO 尾插/W++/delay 后，同锁写 value=mask 与 AND/CLEAR flags</td><td>不选择 next，不直接切换，不提前清 bits</td></tr>
+<tr><td><code>match</code></td><td>只读 QUEUED 的 mask/mode/clear，结合 EVT 当前 work_bits 返回 matched</td><td>不修改任务或事件；非 QUEUED/规格损坏返回 CORRUPT</td></tr>
+<tr><td><code>grant</code></td><td>处理指定的已预检 QUEUED 节点；wait/delay 摘除、G++/W 不变、value=matched、清选项位、READY</td><td>不要求 FIFO 队首，不清 wait_ref，不减少 W，不重算 matched</td></tr>
+<tr><td><code>consume</code></td><td>校验当前任务与 h/wait_ref/G，先复制 matched，再 G--/W--、wait_ref=0、value=0</td><td>不退还已 CLEAR 位，不重新排队，不二次消费</td></tr>
+<tr><td>通用 timeout/delete</td><td>解析 pool/type 后按 EVT 规则写完整 TIMEOUT 或双摘；QUEUED 清 value/flags，GRANTED 他删 BUSY</td><td>不把 mask 当 wake_code 返回，不反调 EVT 私有函数</td></tr>
+</tbody></table></div>
+<p>sem 的通用 grant 仍只取 FIFO 队首；EVT 专用 grant 接受扫描中指定的满足节点。两者共享物理前缀，不共享业务判断。object 的 IPC 专用解析只返回 ALIVE 视图，不读写上述字段。</p>
+</section>
+
+<section id="m6"><h2><span class="no">06</span>对外接口设计</h2>
+<p class="lead">所有目标 API 使用句柄并返回 uint32_t 结构化错误。object 的 STALE/TYPE/NOMEM 等原样传播；EVENT 子码只描述事件自身语义。</p>
+<h3>6.1 API 总表</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:35%">接口</th><th style="width:16%">任务</th><th style="width:14%">ISR</th><th>成功与主要失败</th></tr></thead><tbody>
+<tr><td><code>osz_event_create(out,owner)</code></td><td>允许</td><td>禁止</td><td>bits=0；INVAL/NOSYS/NOMEM/OBJECT</td></tr>
+<tr><td><code>osz_event_delete(h)</code></td><td>允许</td><td>禁止</td><td>仅 owner/system；BUSY/PERM/STALE/CORRUPT</td></tr>
+<tr><td><code>osz_event_read(h,mask,op,timeout_ms,out)</code></td><td>允许</td><td>仅 timeout=0</td><td>返回 matched；TIMEOUT/INVAL/STATE/OBJECT</td></tr>
+<tr><td><code>osz_event_write(h,set)</code></td><td>允许</td><td>允许</td><td>置位并递交所有满足者；INVAL/STALE/CORRUPT</td></tr>
+<tr><td><code>osz_event_get_info(h,info)</code></td><td>允许</td><td>允许</td><td>同锁复制单对象弱一致快照；INVAL/STALE</td></tr>
+</tbody></table></div>
+<h3>6.2 完整签名与信息结构</h3>
+<pre><code>uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner);
+uint32_t osz_event_delete(osz_hdl_t h);
+uint32_t osz_event_read(osz_hdl_t h, uint32_t mask, uint8_t op,
+                        uint32_t timeout_ms, uint32_t *out);
+uint32_t osz_event_write(osz_hdl_t h, uint32_t set);
+
+typedef struct osz_event_info {
+    osz_hdl_t  h;
+    uint32_t   bits;
+    uint32_t   waiters;
+    uint32_t   granted;
+    osz_id_t   owner;
+    uint8_t    state;
+    uint8_t    queue_empty;
+    uint16_t   reserved;
+} osz_event_info_t;           /* RV32 = 24 B【算】 */
+uint32_t osz_event_get_info(osz_hdl_t h, osz_event_info_t *info);</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th style="width:22%">输入 / 输出</th><th style="width:40%">规则</th><th>失败原子性</th></tr></thead><tbody>
+<tr><td>create <code>out</code></td><td>入口先置 NULL；非空才可创建</td><td>任何失败保持 NULL，不暴露 INIT 句柄</td></tr>
+<tr><td><code>owner</code></td><td>创建后固定；可不等于 caller；删除只认 owner/system</td><td>owner 死亡不级联删除</td></tr>
+<tr><td>read <code>out</code></td><td>非空；入口先写 0；成功才写 matched</td><td>TIMEOUT/INVAL/STALE/CORRUPT 均保持 0</td></tr>
+<tr><td><code>mask / set</code></td><td>都必须非零；read mask 是条件，write set 是置位集合</td><td>零掩码不解析、不排队、不改 bits</td></tr>
+<tr><td><code>op</code></td><td>OR/AND 恰好一个，可叠加 CLEAR，其他位为 0</td><td>非法组合在任何对象副作用前拒绝</td></tr>
+<tr><td><code>timeout_ms=0</code></td><td>NOWAIT；不匹配立即 EVENT/TIMEOUT</td><td>无 wait/delay/schedule 副作用</td></tr>
+<tr><td><code>timeout_ms=FOREVER</code></td><td>永久等待，不插 delay</td><td>只能由 write、任务删除或系统停机结束</td></tr>
+<tr><td><code>info</code></td><td>只反映复制瞬间；queue_empty 不另遍历 Q</td><td>info==NULL 返回 INVAL，不写输出</td></tr>
+</tbody></table></div>
+<h3>6.3 旧源码迁移边界</h3>
+<pre><code>/* 仅保留选项数值的源码别名；不保留旧指针对象 ABI。 */
+#define EVENT_FLAG_OR     OSZ_EVENT_OR
+#define EVENT_FLAG_AND    OSZ_EVENT_AND
+#define EVENT_FLAG_CLEAN  OSZ_EVENT_CLEAR</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th style="width:30%">旧接口</th><th style="width:35%">目标替换</th><th>必须迁移的原因</th></tr></thead><tbody>
+<tr><td><code>osz_events_init/create(name,...)</code></td><td><code>osz_event_create(&amp;h,owner)</code></td><td>名称与裸指针对象不再是目标身份；使用 pool6+gen 句柄</td></tr>
+<tr><td><code>osz_events_read(ptr,...)</code></td><td><code>osz_event_read(h,...)</code></td><td>选项值保留，返回值与 out 失败清零规则按新契约</td></tr>
+<tr><td><code>osz_events_write(ptr,set)</code></td><td><code>osz_event_write(h,set)</code></td><td>write 在同锁内置位并扫描，不再锁外读位</td></tr>
+<tr><td><code>delete/detach(ptr)</code></td><td><code>osz_event_delete(h)</code></td><td>不再强制唤醒/free；W!=0 返回 BUSY</td></tr>
+</tbody></table></div>
+<div class="warn"><b>已发现 qemu_virt/main.c 与 test_event_semantics.c 使用旧接口，实现阶段必须同步迁移。</b>本轮只签发目标设计，不修改 C，也不宣称旧二进制或全部未知调用点兼容。</div>
+</section>
+
+<section id="m7"><h2><span class="no">07</span>算法与流程设计</h2>
+<p class="lead">所有多字段迁移在一个关中断事务内完成。调度、错误记录和业务善后放在锁外，不改变锁内已经提交的事实。</p>
+<h3>7.1 创建：完整 28 B 后单点发布</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:15%">阶段</th><th style="width:44%">动作</th><th>失败语义</th></tr></thead><tbody>
+<tr><td>参数</td><td>out=NULL；校验 out、任务上下文和 EVENT_LIMIT</td><td>不进入对象池，不写其他状态</td></tr>
+<tr><td>reserve</td><td>锁外采集 caller/now；锁内 object reserve(pool6,EVT)</td><td>NOMEM 只增加 pool6 exhaust；QUAR 规则由 object 执行</td></tr>
+<tr><td>初始化</td><td>对象头镜像 owner/type；wait.head 自环、W=G=0、bits=0</td><td>已知失败 abort，gen 不变，普通 walker 不可见</td></tr>
+<tr><td>publish</td><td>槽态 INIT→ALIVE；成功后才写 *out=h</td><td>提交后不 abort；后续只能 delete</td></tr>
+</tbody></table></div>
+<h3>7.2 read：快速匹配、阻塞与消费</h3>
+<ol><li>配置、输出指针、mask/op、ISR timeout 形式先检查；out=0。锁内解析 EVT 并验证账本。</li><li>用当前 bits 计算 matched。成功时若有 CLEAR 立即 <code>bits&amp;=~matched</code>，锁外返回 matched；不创建 Q/G。</li><li>不匹配且 timeout=0 返回 TIMEOUT；需要阻塞时再检查 idle、调度锁和 RUNNING 状态，并完成 ms→tick 预检。</li><li>task block 同锁挂 wait/delay、写 mask/op；解锁并 schedule。write 唤醒后任务再次进入本函数尾部，由 consume 从 TCB 取固定 matched 并清 G/W/wait_ref。</li><li>timeout 路径 task 已写 EVENT/TIMEOUT、wait_ref=0，read 直接返回该码且 out=0；不得再次解析 EVT 或重算 bits。</li></ol>
+<div class="svgbox"><svg viewBox="0 0 920 390" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="事件读取与结果固定"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif"><rect x="35" y="28" width="180" height="66" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="125" y="56" text-anchor="middle" font-size="13" font-weight="700">参数 + 对象预检</text><text x="125" y="79" text-anchor="middle" font-size="11">out=0；mask/op 合法</text><path d="M215 61 H285" stroke="#145c9e" stroke-width="1.5"/><rect x="285" y="28" width="185" height="66" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="377" y="56" text-anchor="middle" font-size="13" font-weight="700">计算 matched</text><text x="377" y="79" text-anchor="middle" font-size="11">AND / OR 纯函数</text><path d="M470 61 H540" stroke="#145c9e" stroke-width="1.5"/><rect x="540" y="28" width="330" height="66" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="705" y="53" text-anchor="middle" font-size="13" font-weight="700">快速成功：同锁 CLEAR + 返回 matched</text><text x="705" y="78" text-anchor="middle" font-size="11">没有 Q/G；bits 之外无任务副作用</text><path d="M377 94 V150 H185" fill="none" stroke="#a05a00" stroke-width="1.5"/><rect x="45" y="150" width="280" height="82" rx="9" fill="#fdf6e8" stroke="#a05a00"/><text x="185" y="180" text-anchor="middle" font-size="13" font-weight="700">不匹配且允许阻塞</text><text x="185" y="204" text-anchor="middle" font-size="11">QUEUED：value=mask，flags=AND/CLEAR</text><text x="185" y="222" text-anchor="middle" font-size="10.5">wait + delay + wait_ref 同锁挂接</text><path d="M325 191 H455" stroke="#145c9e" stroke-width="1.5"/><rect x="455" y="150" width="405" height="82" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="657" y="179" text-anchor="middle" font-size="13" font-weight="700">GRANTED：write 同锁固定 value=matched</text><text x="657" y="204" text-anchor="middle" font-size="11">CLEAR 已完成；后续 write/read 不改变该结果</text><text x="657" y="222" text-anchor="middle" font-size="10.5">consume 后才 G--/W--/wait_ref=0</text><rect x="210" y="285" width="500" height="66" rx="9" fill="#fdeeec" stroke="#c0392b"/><text x="460" y="313" text-anchor="middle" font-size="13" font-weight="700" fill="#8e2a1f">TIMED_OUT：value=EVENT/TIMEOUT，out 保持 0</text><text x="460" y="337" text-anchor="middle" font-size="11">write 与 timeout 只有一个终止原因，不重算、不二次唤醒</text></g></svg><figcaption>图 1　read 的三个终态。GRANTED 的结果在唤醒时固定，而不是恢复运行后再读 bits。</figcaption></div>
+<h3>7.3 write：两遍扫描与 CLEAR 仲裁</h3>
+<pre><code>new_bits = evt-&gt;bits | set;
+work = new_bits;
+/* 第一遍：只读预检 + 模拟 CLEAR；任何失败直接返回，公开状态未改。 */
+for (t in FIFO) {
+    validate_task_wait(t);
+    matched = match(t, work);
+    if (matched &amp;&amp; t.clear) work &amp;= ~matched;
+}
+planned_bits = work;
+/* 第二遍：同锁重算同一序列；grant 当前节点前保存 next。
+ * 预检后的 grant 必须无普通失败。 */
+work = new_bits;
+for (t in FIFO snapshot order) {
+    matched = match(t, work);
+    if (!matched) continue;
+    if (t.clear) work &amp;= ~matched;
+    sz_ipc_event_grant_locked(t, h, w, matched);
+}
+evt-&gt;bits = planned_bits;
+assert(work == planned_bits);</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th style="width:18%">步骤</th><th style="width:39%">提交内容</th><th>为什么需要</th></tr></thead><tbody>
+<tr><td>预检 1</td><td>W=Q+G、每节点 QUEUED/wait_ref/mask/mode/value/delay 关系统可信</td><td>避免已唤醒一半才发现坏节点</td></tr>
+<tr><td>预检 2</td><td>从 new_bits 起按 FIFO 模拟 matched 与 CLEAR，得到 planned_bits</td><td>不分配 Q 个结果记录也能保证第二遍确定重放</td></tr>
+<tr><td>递交</td><td>满足节点 wait/delay 摘除、READY、value=matched、G++，W 不变</td><td> CLEAR 在 grant 同锁完成，结果不受后续写入影响</td></tr>
+<tr><td>收尾</td><td>bits=planned_bits；断言 work 相同；锁外请求调度</td><td>提交边界 Q 中不存在仍满足的任务</td></tr>
+</tbody></table></div>
+<div class="svgbox"><svg viewBox="0 0 920 410" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="事件写入两遍扫描"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif"><rect x="35" y="25" width="850" height="55" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="460" y="49" text-anchor="middle" font-size="13" font-weight="700">同一 OSZ_INT_LOCK：new_bits = old_bits | set</text><text x="460" y="68" text-anchor="middle" font-size="10.5">不会在锁外先写 bits，再回头寻找等待者</text><rect x="45" y="112" width="385" height="205" rx="10" fill="#f6f8fa" stroke="#4e6f91"/><text x="237" y="143" text-anchor="middle" font-size="14" font-weight="700">第一遍 · 预检与模拟</text><text x="70" y="177" font-size="12">① 验证 Q/G/W 与每个 QUEUED 规格</text><text x="70" y="207" font-size="12">② 按 FIFO 计算 matched</text><text x="70" y="237" font-size="12">③ CLEAR 只修改局部 work_bits</text><text x="70" y="267" font-size="12">④ 得到 planned_bits；失败零副作用</text><text x="70" y="297" font-size="11" fill="#5c6675">不 READY、不写 TCB、不改 evt-&gt;bits</text><rect x="490" y="112" width="385" height="205" rx="10" fill="#eef7f2" stroke="#1d7a54"/><text x="682" y="143" text-anchor="middle" font-size="14" font-weight="700">第二遍 · 确定递交</text><text x="515" y="177" font-size="12">① 从同一 new_bits 重放匹配序列</text><text x="515" y="207" font-size="12">② 满足者 value=matched、READY</text><text x="515" y="237" font-size="12">③ CLEAR 位已在 grant 事务中消费</text><text x="515" y="267" font-size="12">④ G++、W 不变；最后写 planned_bits</text><text x="515" y="297" font-size="11" fill="#14543a">Q 中无可满足任务后才解锁</text><path d="M430 214 H490" stroke="#145c9e" stroke-width="2"/><rect x="185" y="347" width="550" height="43" rx="8" fill="#fdf6e8" stroke="#a05a00"/><text x="460" y="374" text-anchor="middle" font-size="12" font-weight="700">未满足队首只跳过，不阻塞后续；非 CLEAR 不消费位，可广播</text></g></svg><figcaption>图 2　write 的最坏扫描为 2Q；预检后不再允许普通可恢复失败插入递交中段。</figcaption></div>
+<h3>7.4 竞争、任务删除与对象删除</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:22%">竞争 / 操作</th><th style="width:37%">唯一结果</th><th>失败与禁止动作</th></tr></thead><tbody>
+<tr><td>write 先于 timeout</td><td>QUEUED→GRANTED，delay 同锁摘除；tick 后看节点游离</td><td>read 返回 matched；禁止再次 TIMEOUT</td></tr>
+<tr><td>timeout 先于 write</td><td>wait/delay 双摘、W--、wait_ref=0、value=TIMEOUT</td><td>write 不再看到旧任务；禁止重复 READY</td></tr>
+<tr><td>QUEUED 任务他删</td><td>task 双摘、W--、清 value/flags/wait_ref 后才退休</td><td>EVT 不反调；不得遗留 wait 节点</td></tr>
+<tr><td>GRANTED 任务他删</td><td>TASK/BUSY；等 read consume 后重试</td><td>禁止清 wait_ref 或丢弃 matched 后销毁</td></tr>
+<tr><td>EVT 删除 W!=0</td><td>EVENT/BUSY；bits/Q/G/W 与任务状态不变</td><td>禁止 broadcast-delete、强制 flush 或隐式 detach</td></tr>
+<tr><td>EVT 删除 W=0</td><td>owner/system 授权后 object retire，旧 gen 立即失效</td><td>通用 object destroy(EVT) 必须 TYPE 拒绝</td></tr>
+</tbody></table></div>
+<div class="svgbox"><svg viewBox="0 0 920 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="事件超时与删除边界"><g font-family="system-ui,-apple-system,'Ping Fang SC','PingFang SC',sans-serif"><rect x="45" y="30" width="385" height="112" rx="10" fill="#eef7f2" stroke="#1d7a54"/><text x="237" y="60" text-anchor="middle" font-size="14" font-weight="700">write 获得锁</text><text x="70" y="91" font-size="12">matched 固定 + CLEAR + delay 摘除 + READY</text><text x="70" y="119" font-size="11">后续 tick 看不到 delay 节点，不产生第二结果</text><rect x="490" y="30" width="385" height="112" rx="10" fill="#fdf6e8" stroke="#a05a00"/><text x="682" y="60" text-anchor="middle" font-size="14" font-weight="700">tick 获得锁</text><text x="515" y="91" font-size="12">wait/delay 双摘 + TIMEOUT + READY</text><text x="515" y="119" font-size="11">后续 write 看不到 QUEUED 节点，不固定 matched</text><rect x="45" y="185" width="250" height="92" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="170" y="215" text-anchor="middle" font-size="13" font-weight="700">QUEUED</text><text x="170" y="241" text-anchor="middle" font-size="11">任务他删：先双摘再退休</text><text x="170" y="260" text-anchor="middle" font-size="10.5">W--；EVT 可继续服务</text><rect x="335" y="185" width="250" height="92" rx="9" fill="#fdeeec" stroke="#c0392b"/><text x="460" y="215" text-anchor="middle" font-size="13" font-weight="700">GRANTED</text><text x="460" y="241" text-anchor="middle" font-size="11">任务他删：TASK/BUSY</text><text x="460" y="260" text-anchor="middle" font-size="10.5">consume 后才允许重试</text><rect x="625" y="185" width="250" height="92" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="750" y="215" text-anchor="middle" font-size="13" font-weight="700">EVT delete</text><text x="750" y="241" text-anchor="middle" font-size="11">W=Q+G 必须为 0</text><text x="750" y="260" text-anchor="middle" font-size="10.5">否则 BUSY，绝不强制唤醒</text></g></svg><figcaption>图 3　超时单赢家与删除静默点。对象删除不是另一种广播。</figcaption></div>
+</section>
+
+<section id="m8"><h2><span class="no">08</span>实时性设计</h2>
+<p class="lead">EVT write 是有界 O(Q)，不是 O(1)。上界由包含 idle 的 OSZ_TASK_MAX 推导；idle 不可阻塞，因此实际 Q≤N-1。</p>
+<h3>8.1 操作复杂度与临界区</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:22%">操作</th><th style="width:22%">最坏复杂度</th><th style="width:18%">允许上下文</th><th>实时边界</th></tr></thead><tbody>
+<tr><td>create / delete</td><td>O(1)，object QUAR 策略另计</td><td>仅任务</td><td>delete 遇 W!=0 立即 BUSY，不扫描清空</td></tr>
+<tr><td>快速 read / get_info</td><td>O(1)</td><td>任务；read(0)/info 可 ISR</td><td>固定字段与位运算，无等待队列遍历</td></tr>
+<tr><td>阻塞 read</td><td>O(1)+delay 插入</td><td>可阻塞普通任务</td><td>delay 差值链成本归 task，不伪称整路径 O(1)</td></tr>
+<tr><td>write</td><td>O(Q)，最多 2(N-1) 节点</td><td>任务 / ISR</td><td>典型 N=16 上界 30 节点；不含格式化/flash</td></tr>
+<tr><td>tick timeout</td><td>O(1+到期数)</td><td>task tick 段</td><td>每个节点双摘；全部到期后才进入 sched tick</td></tr>
+</tbody></table></div>
+<h3>8.2 毫秒到 tick</h3>
+<pre><code>if (timeout_ms == 0)          ticks = 0;       /* NOWAIT */
+else if (timeout_ms == FOREVER) ticks = FOREVER;/* 不挂 delay */
+else {
+    ticks64 = ((uint64_t)timeout_ms * OSZ_TICK_HZ + 999u) / 1000u;
+    if (ticks64 == 0 || ticks64 &gt; UINT32_MAX) return EVENT/INVAL;
+    ticks = (uint32_t)ticks64;                 /* 向上取整，不提前到期 */
+}</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">输入</th><th style="width:39%">处理</th><th>拒绝 / 保证</th></tr></thead><tbody>
+<tr><td>0</td><td>不换算、不挂 delay</td><td>立即成功或 TIMEOUT</td></tr>
+<tr><td>1 ms</td><td>任意正 Hz 下至少 1 tick</td><td>不能因整数除法变成 NOWAIT</td></tr>
+<tr><td>FOREVER</td><td>永久等待</td><td>不与最大有限值混用</td></tr>
+<tr><td>换算溢出</td><td>挂接前返回 EVENT/INVAL</td><td>禁止截断为较短 timeout 或意外 FOREVER</td></tr>
+</tbody></table></div>
+<div class="redline"><b>不在本文预签 CPU 周期或 WCET。</b>真实上界依赖 N、队列实现、编译器、ISR 嵌套和调度策略，必须由 RV32 实现的最差路径与测量给出；BRINGUP 换栈也不能继承量产实时承诺。</div>
+</section>
+
+<section id="m9"><h2><span class="no">09</span>小型化设计</h2>
+<p class="lead">裁剪只减少对象容量和代码，不改变已编译 API 的位语义。选项别名不引入兼容层或隐藏 RAM。</p>
+<h3>9.1 裁剪与降级</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">配置</th><th style="width:30%">裁剪结果</th><th style="width:20%">保持</th><th>禁止</th></tr></thead><tbody>
+<tr><td><code>OSZ_CFG_EVENT=n</code></td><td>pool6 slot_cnt=0；业务实现可链接期裁掉</td><td>pool6/type4/ss2 编号与 NOSYS 弱入口</td><td>删除池项导致后续池号前移</td></tr>
+<tr><td><code>EVENT_LIMIT=0</code></td><td>无 320 B 数据槽及对应槽表/位图容量</td><td>公开 API 返回 EVENT/NOSYS</td><td>访问空描述符槽体或转 heap</td></tr>
+<tr><td><code>EVENT_DIAG=n</code></td><td>去掉额外断言、具名日志和 shell 展开</td><td>结构化返回值与基本功能</td><td>把正常错误改成模糊 OS_NOK</td></tr>
+<tr><td>LOG=n</td><td>无 EVT 扩展日志</td><td>ISR 基本 raise 与调用者返回值</td><td>错报事件现场已持久化</td></tr>
+</tbody></table></div>
+<h3>9.2 小型化约束清单</h3>
+<ul><li>无对象名称数组、等待参数数组、matched 结果数组、动态节点、引用计数或每 bit 计数器。</li><li>两遍扫描复用局部 work_bits，不为保存计划分配 Q 个记录；Q 的变化只由 task 在第二遍提交。</li><li>三个旧选项宏只是编译期别名，没有旧指针句柄映射表；旧 API 迁移属于源码修改，不靠运行期适配耗 RAM。</li><li>EVENT_LIMIT 可配到 255，但 typical 仍 10；容量增加必须同时重算 pool6 槽表、位图和对象区，不能只改一个宏。</li></ul>
+<div class="note"><b>最小事件对象只有 28 B 载荷。</b>其中 24 B 已与公共对象/IPC 前缀复用，真正事件语义只新增 4 B bits；TCB 等待参数复用使每任务增量为 0 B。</div>
+</section>
+
+<section id="m10"><h2><span class="no">10</span>错误处理与安全性设计</h2>
+<p class="lead">错误返回给当前调用者；ISR 失败同时通过 err v1.0.0 的基本 raise 写共享 ISR 错误槽。需要 mask/site 证据时在联合锁外另写定长日志。</p>
+<h3>10.1 EVENT 子码注册</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:14%">子码</th><th style="width:22%">名称</th><th style="width:34%">触发</th><th>状态保证</th></tr></thead><tbody>
+<tr><td>0x0001</td><td><code>EVT_INVAL</code></td><td>out/info NULL、mask/set=0、op 冲突、tick 溢出、ISR 非零 timeout</td><td>操作前拒绝；read out=0，无 bits/队列副作用</td></tr>
+<tr><td>0x0002</td><td><code>EVT_NOSYS</code></td><td>EVENT_LIMIT=0 或 EVT 尚未初始化</td><td>池号保留，不访问空描述符槽体</td></tr>
+<tr><td>0x0003</td><td><code>EVT_TIMEOUT</code></td><td>NOWAIT 不匹配，或有限等待到期</td><td>到期路径 wait/delay 已双摘，out=0，无 G</td></tr>
+<tr><td>0x0004</td><td>保留</td><td>本版不分配，不复用 sem OVERFLOW</td><td>事件位 OR 没有计数溢出语义</td></tr>
+<tr><td>0x0005</td><td><code>EVT_BUSY</code></td><td>删除时 W!=0</td><td>对象、gen、used、bits、队列均不变</td></tr>
+<tr><td>0x0006</td><td><code>EVT_PERM</code></td><td>删除 caller 非 owner/system</td><td>未进入退休</td></tr>
+<tr><td>0x0007</td><td><code>EVT_STATE</code></td><td>需要阻塞但为 idle、调度锁定或任务态不允许</td><td>未挂 wait/delay，out=0</td></tr>
+<tr><td>0x0008</td><td><code>EVT_CORRUPT</code></td><td>W/G/队列、等待规格或 GRANTED 事务不匹配</td><td>预检失败零副作用；停止当前修改并保留证据</td></tr>
+</tbody></table></div>
+<h3>10.2 错误优先级与记录通道</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">顺序 / 通道</th><th style="width:40%">检查或动作</th><th>理由</th></tr></thead><tbody>
+<tr><td>1 · 配置/参数</td><td>NOSYS、NULL、mask/op、ISR timeout 形式</td><td>避免未初始化访问和失败 out 污染</td></tr>
+<tr><td>2 · object 解析</td><td>范围→pool→slot→gen/state/type→对象头</td><td>STALE/TYPE 保留 OBJECT 子系统，不伪装成 EVENT/TIMEOUT</td></tr>
+<tr><td>3 · EVT/任务不变量</td><td>W=Q+G、队列节点、QUEUED 规格、GRANTED matched</td><td>元数据不可信时不能基于 bits 或 value 做分支</td></tr>
+<tr><td>4 · 操作语义</td><td>TIMEOUT/BUSY/PERM/STATE</td><td>只在对象有效且内部可信后产生</td></tr>
+<tr><td>任务可处理失败</td><td><code>OSZ_ERR_RETURN(rc)</code>；调用方需要时显式 raise/log</td><td>普通 NOWAIT 超时等不应强制写错误槽或刷屏</td></tr>
+<tr><td>ISR 失败</td><td>锁外 <code>OSZ_ERR_RAISE(rc)</code>；可选 RAISE_LOG(site,mask)</td><td>ISR 无后续任务返回路径时仍保留根因；基本 raise 不写日志</td></tr>
+</tbody></table></div>
+<h3>10.3 异常与不可恢复边界</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:28%">故障</th><th style="width:36%">响应</th><th>禁止的补救</th></tr></thead><tbody>
+<tr><td>write 第一遍发现等待规格坏</td><td>返回 EVENT/CORRUPT，bits/Q/G/W 和任务状态保持预检前</td><td>跳过坏节点继续唤醒其他任务</td></tr>
+<tr><td>write 第二遍断言失败</td><td>按内核一致性破坏进入 CORRUPT/fail-stop/域冻结</td><td>把已部分递交伪称为完整回滚</td></tr>
+<tr><td>tick 的 wait_ref 无法解析</td><td>记录 CORRUPT 并 fail-stop/域冻结</td><td>强行 READY 并留下 EVT 队列节点</td></tr>
+<tr><td>GRANTED 任务被他删</td><td>TASK/BUSY，consume 后重试</td><td>清 wait_ref 或 G-- 后直接销毁</td></tr>
+<tr><td>owner 已死亡</td><td>DFX 报孤儿；同步状态不变</td><td>自动删除 EVT、广播或转交 owner</td></tr>
+<tr><td>debug QUAR 预检失败</td><td>目标 EVT 未写 DEAD，gen/used/bits 不变</td><td>先写 DEAD 再尝试回滚</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="m11"><h2><span class="no">11</span>可测试性设计</h2>
+<p class="lead">验收分六组共 72 条。模型与主机检查只能证明模型/文档性质；目标 sizeof/map、真实 ISR、QEMU、故障注入、WCET 与长稳仍需后续实现证据。</p>
+<h3>11.1 A 组：布局与配置 A01～A12</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
+<tr><td>A01</td><td>RV32 sizeof/offsetof 编译断言</td><td>evt=28、prefix=16、task=44；bits@24、wait_ref@40</td></tr><tr><td>A02</td><td>量产任务槽布局</td><td>guard@44、stack@48；四档槽长不变</td></tr><tr><td>A03</td><td>pool/type/ss 身份</td><td>pool=6、type=4、ss=2；编号只追加</td></tr><tr><td>A04</td><td>typical EVT 容量</td><td>10 槽、28+4=32 B/槽、320 B，不再有 40 B/400 B 残留</td></tr><tr><td>A05</td><td>首次创建</td><td>bits=0、W=G=0、head 自环，out gen=1</td></tr><tr><td>A06</td><td>EVENT_LIMIT=0</td><td>所有 API NOSYS，无数组越界或 heap 回退</td></tr><tr><td>A07</td><td>EVENT_LIMIT=255</td><td>slot 编码与位图哨兵合法</td></tr><tr><td>A08</td><td>pool6 槽表账</td><td>release/debug 120/160 B，已含在 107 槽总账</td></tr><tr><td>A09</td><td>typical 静态 RAM</td><td>1856 B 对象区与 5846/8816/5862/8832 B 不变</td></tr><tr><td>A10</td><td>BRINGUP 账本</td><td>池14槽=48 B，不新增每任务事件表</td></tr><tr><td>A11</td><td>公共 IPC 前缀</td><td>head@8、waiters@16、granted@20；object 不解释 bits</td></tr><tr><td>A12</td><td>无动态内存</td><td>create/read/write/timeout/delete 均无 heap 分配需求</td></tr>
+</tbody></table></div>
+<h3>11.2 B 组：位语义与生命周期 B01～B12</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
+<tr><td>B01</td><td>OR 单 bit 成功</td><td>matched=bits&amp;mask，非相关位不返回</td></tr><tr><td>B02</td><td>AND 完整集合</td><td>缺任一请求位即不匹配；齐全返回 mask</td></tr><tr><td>B03</td><td>AND+OR / 仅 CLEAR</td><td>INVAL，bits/Q/G/W 不变，out=0</td></tr><tr><td>B04</td><td>mask=0 / set=0</td><td>INVAL，无排队或置位副作用</td></tr><tr><td>B05</td><td>OR+ CLEAR 当前子集</td><td>只清 matched；未请求和未置位不受影响</td></tr><tr><td>B06</td><td>AND+CLEAR</td><td>成功清完整 mask；失败不得清部分交集</td></tr><tr><td>B07</td><td>重复 write 同一 bit</td><td>bits 仍只有该位，无计数或重复消息</td></tr><tr><td>B08</td><td>无等待者删除</td><td>owner/system 成功，旧句柄 STALE</td></tr><tr><td>B09</td><td>非 owner 删除</td><td>PERM，对象/bits/gen 不变</td></tr><tr><td>B10</td><td>QUEUED 或 GRANTED 删除 EVT</td><td>BUSY，直至 consume/取消使 W=0</td></tr><tr><td>B11</td><td>通用 object destroy(EVT)</td><td>OBJECT/TYPE，不绕过事件删除</td></tr><tr><td>B12</td><td>owner 死亡 / 重复删除</td><td>不级联；旧 gen 拒绝且不二次 used--/QUAR</td></tr>
+</tbody></table></div>
+<h3>11.3 C 组：扫描、广播与 CLEAR C01～C12</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
+<tr><td>C01</td><td>单个 OR 等待者置位</td><td>Q-1/G+1/W 不变，value=matched</td></tr><tr><td>C02</td><td>多个非 CLEAR 等待者</td><td>全部满足者广播，bits 保留</td></tr><tr><td>C03</td><td>不同 AND/OR 混合等待</td><td>各自按自身 mask/mode 判断，不共享默认选项</td></tr><tr><td>C04</td><td>未满足 FIFO 队首</td><td>跳过队首，后续满足者仍可 GRANTED</td></tr><tr><td>C05</td><td>两个 CLEAR 争同一 bit</td><td>FIFO 前者获得并清除；后者保持 QUEUED</td></tr><tr><td>C06</td><td>前者 CLEAR 多位、后者非 CLEAR</td><td>后者只按消费后的 work_bits 判断</td></tr><tr><td>C07</td><td>前者非 CLEAR、后者 CLEAR</td><td>前者先固定结果，后者再消费相同可用位</td></tr><tr><td>C08</td><td>AND 部分交集 + CLEAR</td><td>不完整则不清位、不递交</td></tr><tr><td>C09</td><td>GRANTED 后新 write/CLEAR read</td><td>已固定 matched 不变，新操作只影响当前 bits</td></tr><tr><td>C10</td><td>write 预检损坏注入</td><td>CORRUPT；bits/Q/G/W/任务状态与调用前完全相同</td></tr><tr><td>C11</td><td>write 提交后边界</td><td>Q 中没有任何按最终 bits 可满足的任务</td></tr><tr><td>C12</td><td>随机 write/read/CLEAR 交织</td><td>matched⊆mask、无空成功、W=Q+G、无双重递交</td></tr>
+</tbody></table></div>
+<h3>11.4 D 组：阻塞、超时与删除 D01～D12</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
+<tr><td>D01</td><td>NOWAIT 不匹配</td><td>立即 TIMEOUT，out=0，无 wait/delay</td></tr><tr><td>D02</td><td>永久等待挂接</td><td>value=mask、flags 正确、blocking.node 自环</td></tr><tr><td>D03</td><td>有限等待挂接</td><td>wait 与 delay 同事务可见，选项不被 timeout_code 覆盖</td></tr><tr><td>D04</td><td>正常到期</td><td>wait/delay 双摘，W--、G 不变，value=完整 EVENT/TIMEOUT</td></tr><tr><td>D05</td><td>write 先竞争</td><td>GRANTED 唯一结果，后续 tick 无副作用</td></tr><tr><td>D06</td><td>timeout 先竞争</td><td>TIMEOUT 唯一结果，write 不触碰旧任务</td></tr><tr><td>D07</td><td>GRANTED consume</td><td>先复制 matched，再 G/W 各减 1、wait_ref/value 清零</td></tr><tr><td>D08</td><td>QUEUED 任务他删</td><td>双摘、W--、清选项和 wait_ref 后退休</td></tr><tr><td>D09</td><td>GRANTED 任务他删</td><td>TASK/BUSY；consume 后重试成功</td></tr><tr><td>D10</td><td>TIMED_OUT 任务他删</td><td>不再访问 EVT，可正常删除</td></tr><tr><td>D11</td><td>1 ms 与溢出换算</td><td>至少 1 tick；溢出 INVAL，不截断或变 FOREVER</td></tr><tr><td>D12</td><td>随机 write/tick/delete 交织</td><td>每个等待事务仅一个终止原因，无遗留 delay 或 G/W 漂移</td></tr>
+</tbody></table></div>
+<h3>11.5 E 组：上下文、错误与诊断 E01～E12</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
+<tr><td>E01</td><td>ISR write 无等待者</td><td>只 OR bits，不直接切换</td></tr><tr><td>E02</td><td>ISR write 多等待者</td><td>有界广播+调度请求，ISR 退出统一调度</td></tr><tr><td>E03</td><td>ISR read(0) 成功/失败</td><td>匹配可 CLEAR 成功；不匹配 TIMEOUT，不挂队列</td></tr><tr><td>E04</td><td>ISR read(非0)</td><td>INVAL，即使当前可匹配也不采用数据相关规则</td></tr><tr><td>E05</td><td>idle 阻塞 / 调度锁</td><td>需要阻塞时 STATE；快速读取不受调度锁影响</td></tr><tr><td>E06</td><td>陈旧/错型句柄</td><td>OBJECT 错误原样返回，bits 与队列不变</td></tr><tr><td>E07</td><td>ISR 错误双通道</td><td>返回值之外锁外写共享 ISR 错误槽，无格式化</td></tr><tr><td>E08</td><td>任务普通失败</td><td>可只返回码，不强制所有 TIMEOUT/INVAL 落槽</td></tr><tr><td>E09</td><td>get_info 快照</td><td>bits/W/G/owner/state 同锁复制；明确非全局原子</td></tr><tr><td>E10</td><td>W/G/等待规格损坏</td><td>EVENT/CORRUPT，不继续修改或猜测默认 OR</td></tr><tr><td>E11</td><td>timeout wait_ref 无法解析</td><td>CORRUPT/fail-stop，不强 READY 留野节点</td></tr><tr><td>E12</td><td>FIXED/RR/COOP 唤醒</td><td>EVT 行为一致，真实抢占只由 sched 决定</td></tr>
+</tbody></table></div>
+<h3>11.6 F 组：模型、文档与目标证据 F01～F12</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
+<tr><td>F01</td><td>定向状态模型</td><td>覆盖 OR/AND/CLEAR、广播、grant/consume/timeout/delete 全迁移</td></tr><tr><td>F02</td><td>随机状态模型</td><td>100 种子、300000 次操作检查守恒与单赢家</td></tr><tr><td>F03</td><td>CLEAR 仲裁模型</td><td>FIFO 顺序、队首跳过、结果固定与位消费均可证伪</td></tr><tr><td>F04</td><td>失败原子性模型</td><td>预检损坏不产生半置位、半唤醒或账本漂移</td></tr><tr><td>F05</td><td>HTML 结构检查</td><td>11 章、锚点/标签/表格列数/重复 id 全通过</td></tr><tr><td>F06</td><td>跨文档一致性</td><td>evt28/slot32/320 B、TCB44、选项、超时与删除无旧残留</td></tr><tr><td>F07</td><td>390×844 移动视口</td><td>真实 CSS innerWidth=390；页面无横溢，表格独立滚动</td></tr><tr><td>F08</td><td>Git 差异检查</td><td>diff --check 通过，只改目标文档</td></tr><tr><td>F09</td><td>目标 map/sizeof</td><td>UNKNOWN：需 RV32 实现编译与 map，不由主机模型替代</td></tr><tr><td>F10</td><td>真实 ISR/QEMU</td><td>UNKNOWN：需嵌套中断、write/timeout、广播与三策略用例</td></tr><tr><td>F11</td><td>故障注入/长稳</td><td>UNKNOWN：需元数据破坏、池耗尽、QUAR、随机压力与长时间运行</td></tr><tr><td>F12</td><td>WCET/栈/flash</td><td>UNKNOWN：需 .su、map、2Q 最差路径测量，不预签周期数</td></tr>
+</tbody></table></div>
+<h3>11.7 本轮验证记录</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:35%">证据</th><th style="width:15%">状态</th><th>边界 / 结果</th></tr></thead><tbody>
+<tr><td>EVT 主机状态模型</td><td id="verify-model">PASS</td><td>12/12 定向；100 种子共 300000 次随机操作通过，覆盖 W=Q+G、CLEAR、单赢家和删除排水</td></tr>
+<tr><td>HTML 与跨文档契约</td><td id="verify-html">PASS</td><td>七份 HTML 标签/锚点/表格列数通过；EVT 11 章、32 表、3 SVG、72 条 A01～F12 与跨文档断言全绿</td></tr>
+<tr><td>390×844 移动视口</td><td id="verify-mobile">PASS</td><td>CSS 390×844，root/body scrollWidth=390；32 表独立 overflow、3 SVG、badWraps=[]；390×844 首屏截图已人工检查</td></tr>
+<tr><td>RV32 / QEMU / 真实 ISR / 故障注入</td><td>UNKNOWN</td><td>目标 C 实现与测试尚未在本轮签发或执行</td></tr>
+<tr><td>WCET / 栈 / flash / 长稳</td><td>UNKNOWN</td><td>不根据模型或 HTML 检查推导目标性能</td></tr>
+</tbody></table></div>
+</section>
+<p class="foot">OSZ 事件管理模块详细设计 v1.0.0-draft · 2026-12-04 · 基线 5dc00af · 唯一上游为架构 v0.20.0 ADR-W。EVT=pool6/type4/ss2，28 B 载荷、32 B 含守卫槽；复用 task 44 B TCB 与 16 B IPC 前缀，CLEAR 在匹配/递交同锁完成，write 两遍有界扫描，W=Q+G 静默后才允许删除。本文签发目标契约，不代表 EVT 目标实现已存在或已通过硬件验证。</p>
+</div>
+</body>
+</html>
