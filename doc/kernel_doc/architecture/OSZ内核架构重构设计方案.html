@@ -98,10 +98,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.18.0 定稿 · 待复审</span>
-      <span>版本：v0.18.0</span>
+      <span>状态：v0.19.0 定稿 · 待复审</span>
+      <span>版本：v0.19.0</span>
       <span>日期：2026-12-03</span>
-      <span>基线：main @ 3384f18</span>
+      <span>基线：main @ dcc8c71</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
     </div>
   </div>
@@ -505,7 +505,7 @@ typedef struct {
 </code></pre>
 
 <div class="note">
-<b>对上一轮说法的修订：</b>不再把 severity 放进 bit31..24。原因有两个：一是现有 60 多个错误码值可以零修改迁移；二是“严重级”是策略而非事实，同一码在不同上下文可能等级不同（例如 <code>POOL_EMPTY</code> 在启动阶段是 FATAL、运行期是 DEGRADED）。
+<b>严重级与码值分离：</b>不再把 severity 放进 bit31..24。描述表给出默认等级，另有只读阶段策略表可按 BOOT / RUNTIME / RECOVERY 覆盖；例如 <code>POOL_EMPTY</code> 在启动阶段可以是 FATAL、运行期是 DEGRADED。两类查询不在 raise 热路径执行，严重级也不会自动改变返回值或触发 panic，致命处置仍由调用方显式进入 arch/log 路径。
 </div>
 
 <h3>6.2 子系统编号显式化</h3>
@@ -525,7 +525,8 @@ typedef struct {
 #define OSZ_SS_SHELL   13u
 #define OSZ_SS_DRV     14u
 #define OSZ_SS_STRUCT  15u   /* L1 容器：参数、满空与结构不变量错误 */
-#define OSZ_SS_HWI     16u   /* 中断路由、claim/EOI 与 tick 事件编排 */</code></pre>
+#define OSZ_SS_HWI     16u   /* 中断路由、claim/EOI 与 tick 事件编排 */
+#define OSZ_SS_ERR     17u   /* 错误注册、固定错误槽与诊断查询；下一可用为 18 */</code></pre>
 
 <h3>6.3 双通道</h3>
 <div class="tbl-wrap">
@@ -538,25 +539,25 @@ typedef struct {
 </table>
 </div>
 
-<p><b>槽位分配：18 个 = 16 任务 + 1 中断 + 1 系统。</b>中断必须独占一个槽而不是借用系统槽——ISR 会打断任务，如果和任务的槽共用，一次中断就能把任务的 <code>first_err</code>（根因线索）冲掉，而这恰恰是最该保住的那一条。多中断源共用这一个 ISR 槽是可接受的：中断本身串行，槽语义本来就是“最后一次”，覆盖即符合预期。</p>
+<p><b>槽位分配：通用为 N+2，typical 为 18 = 16 任务 + SYSTEM + ISR。</b>任务位置按 tid 直索引，SYSTEM=N、ISR=N+1；current 有效时 tid=0 是合法 idle，必须使用槽 0，只有 current=NULL 的 BOOT/系统上下文使用 SYSTEM。中断必须独占一个槽而不是借用任务或系统槽；嵌套、多源 ISR 共享该槽并由关中断锁序列化。</p>
 
 <pre><code>typedef struct osz_err_slot {
-    uint32_t first_err;   /* 首发：根因线索，永不覆盖 */
-    uint32_t last_err;    /* 最近：现在还在犯什么 */
-    uint32_t count;       /* 计数：区分偶发与风暴 */
+    uint32_t first_err;   /* 本代首发根因；0=EMPTY */
+    uint32_t last_err;    /* 最近错误；饱和后仍更新 */
+    uint32_t count;       /* 本代报告次数；UINT32_MAX 饱和 */
     uint32_t first_ts;    /* 首次时刻 */
-} osz_err_slot_t;
-</code></pre>
+} osz_err_slot_t;         /* RV32 = 16 B；RAM=16×(OSZ_TASK_MAX+2) */</code></pre>
 
 <div class="redline">
-<b>红线：</b><code>first_err</code> 与 <code>last_err</code> 必须分开。只留 last，错误风暴会把根因冲掉——排障时看到的永远是最后那个无关紧要的错。
+<b>红线：</b><code>first_err</code> 与 <code>last_err</code> 必须分开。只留 last，错误风暴会把根因冲掉。first 的“不覆盖”只持续到显式 clear 或任务槽成功复用；任务删除保留旧证据，创建 publish 失败/abort 不清槽，新任务对象发布成功后、离开创建锁前才清该 tid 槽。
 </div>
 
-<p><b>为什么不是“全部改成返回值”：</b>很多失败调用方无从处理（idle 创建失败只能停机），返回一个没人检查的码和吞掉没区别。<b>为什么不是“全部打日志”：</b>热路径格式化、printf 约 1 KB 栈、ISR 不可用。现场槽是零成本记账、零成本查询。</p>
+<p>raise、同锁快照 read 和 clear 共用关中断锁，不能把 RV32 的 16 B 结构体赋值当成多字段原子。公开诊断主路径使用 <code>osz_err_read(idx,out)</code> 复制槽，不提供可能撕裂 first/last/count 的裸指针 get；逐槽遍历不是全局同一瞬间快照。硬 Trap/double-fault 不进入通用 raise，直接写固定地址墓志铭。</p>
 
-<p><b>细粒度的真正含义：</b>光把码拆细没用。<code>SEM_PEND_OBJ_NOT_SEM_ERR</code> 只说明“它不是信号量”，不说明是哪个对象、当前什么类型、谁在 pend。错误记录必须是<b>码 + 现场</b>：</p>
-<pre><code>OSZ_ERR_RAISE(SEM_PEND_OBJ_NOT_SEM_ERR,
-              .obj = &amp;sem-&gt;supper, .arg0 = task_id, .stage = PEND_VALIDATE);</code></pre>
+<p><b>为什么不是“全部改成返回值”：</b>很多失败调用方无从处理（idle 创建失败只能停机），返回一个没人检查的码和吞掉没区别。<b>为什么不是“全部打日志”：</b>热路径格式化、printf 约 1 KB 栈、ISR 不可用。可由调用方处理的失败可以只返回；ISR、void API 和需留根失败显式 raise。</p>
+
+<p><b>细粒度证据采用“固定槽 + 可选日志”两层：</b>16 B 槽只存 first/last/count/first_ts；需要 site 和数值参数时，<code>OSZ_ERR_RAISE_LOG(err,site_event,arg)</code> 先提交基本槽，再在锁外写 <code>event_id=site_event,arg0=err,arg1=arg</code> 的定长日志。arg 只传句柄、ID、阶段或数值，不写裸对象指针。基本 raise 不调用 log；log 自身失败只基本 raise 一次，因此最大递归深度为 1。无 log、日志未初始化、冻结或环覆盖时，只能承诺槽内四项基本证据。</p>
+<p>完整接口、状态机、任务复用、静态描述/阶段策略、ERR=17 自身子码与 72 条验收由 <code>err/错误管理模块详细设计.html</code> v1.0.0 展开。典型 RAM 仍为 288 B，描述/策略表只增加待测 flash，不暗增全局 RAM 账。</p>
 </section>
 
 <!-- ================= 07 ================= -->
@@ -592,7 +593,7 @@ uint32_t seq, overwritten;
 uint16_t next, count;</code></pre>
 
 <p>规范写入接口为 <code>osz_log(event_id,a,b)</code>，level 由事件静态表给出；旧母本的 <code>osz_log(level,code,a,b)</code> 不再作为目标签名。读取采用 <code>read_open/read_next</code> 游标，记录非破坏性保留，慢 reader 只能跳过已覆盖区间并看到明确间隙，不能要求 writer 停止或为其复制第二份环。</p>
-<p>详细结构、初始化、冻结/恢复、持久化、弱兜底、错误子码与 76 条验收由 <code>log/日志管理模块详细设计.html</code> v1.1.0 展开。typical 128 条记录环 2048 B，控制块 release/debug 为 16/28 B；RETAIN=y 再加 48 B 快照头，log 合计 2112/2124 B，PERSIST=y 再加 20 B 控制块。RETAIN=n 保持旧 2064/2076 B，LOG=0 时全部为 0。</p>
+<p>详细结构、初始化、冻结/恢复、持久化、弱兜底、错误子码与 76 条验收由 <code>log/日志管理模块详细设计.html</code> v1.1.1 展开。typical 128 条记录环 2048 B，控制块 release/debug 为 16/28 B；RETAIN=y 再加 48 B 快照头，log 合计 2112/2124 B，PERSIST=y 再加 20 B 控制块。RETAIN=n 保持旧 2064/2076 B，LOG=0 时全部为 0。</p>
 <p>FATAL 写入的 seq++ 与 retained valid 是两个不同观察域的提交点：前者面向同锁运行期 reader，后者面向复位恢复。暖恢复只覆盖已完成密封的 FROZEN 快照，不承诺任意 READY 环或密封途中复位。flash 只保存 FROZEN/RECOVERED 快照，双槽原始容量按 48+DEPTH×16 每槽计算，实际分区依 board 擦除几何。</p>
 
 <div class="warn">
@@ -706,7 +707,7 @@ uint16_t next, count;</code></pre>
 <p>两段创建、销毁提交点、首代/回绕、逐槽遍历、错误子码和 60 条验收由 <code>object/对象管理模块详细设计.html</code> v1.0.0 展开；mem 只保留物理池、位图和隔离存储的协作契约。</p>
 
 <h3>8.4 溯源三件套</h3>
-<p><b>墓志铭</b>（release 可裁）：<code>{obj_id, gen, owner, ts, site}</code> 写环形区，<code>site</code> 存 <code>"file:line"</code> 字面量（§8.5.1），不用返回地址。<b>借用账本</b>（debug）：借出/归还各记一条。<b>错误槽</b>：访问失败时把“访问者、目标、期望 gen、实际 gen”一起落盘。</p>
+<p><b>墓志铭</b>（release 可裁）：<code>{obj_id, gen, owner, ts, site}</code> 写环形区，<code>site</code> 存 <code>"file:line"</code> 字面量（§8.5.1），不用返回地址。<b>借用账本</b>（debug）：借出/归还各记一条。<b>错误证据</b>：16 B 错误槽只保留 first/last/count/first_ts；访问者、目标、期望/实际 gen 等扩展现场由对象模块在锁外写定长日志或 debug 墓碑，不能声称全部塞进固定错误槽。</p>
 <pre><code>&gt; objtrace 0x12
 OBJ 0x12 (sem, gen=3) DEAD
   free  : t=1234 task3 @0x8000abcd (sem_delete)
@@ -1447,6 +1448,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>S</td><td>首条 FATAL/panic 在同一中断锁内将环冻结；RETAIN=y 使用 48 B 头、顺序 CRC 和最后 valid 提交，暖复位还须 board reset reason 与 RAM 保持声明，恢复后 RECOVERED 只读，导出/归档成功后仅 BOOT 显式 release。DFX task 以双槽保存冻结快照，每批最多 8 条，擦写/回读在锁外，新槽 valid 最后提交；archive 与活动环分离，代际按模 2<sup>32</sup> 半周比较。RETAIN 典型 log 2112/2124 B，PERSIST 再 +20 B；typical 双槽原始下限 4192 B，实际几何由 board 决定</td><td>故障后继续覆盖；依赖 DFX 在掉电前必运行；冷启动信任旧 .noinit；read 后自动清现场；panic/ISR 擦 flash；普通事件逐条落盘；新槽提交前擦旧槽；把 CRC 当防篡改</td><td>明确区分运行期 seq 与复位 valid 两个提交点，优先保住故障证据，同时限制异常路径、介质磨损和 RAM 成本；不能承诺故障前已覆盖根因或密封途中复位仍可恢复</td><td>FATAL 原子冻结/重复幂等、密封中复位、暖冷启动、CRC/布局/schema、恢复 release、双槽逐窗口掉电、旧槽保留、未知提交重试、generation 回绕/半周、archive pin、磨损预算、NOLOAD/map、seal WCET 与目标介质测试</td></tr>
 <tr><td>T</td><td>object 首代 gen=1、回绕跳 0；reserve 仅 INIT，完整子类初始化后以槽表 ALIVE 为唯一发布点，发布前 abort 不消耗 gen；子类先摘链再 retire，通用 destroy 限 OBJ；debug 每池 8 条 FIFO，合法 create attempt 至多推进最老一条，QUAR 位图保持占用，队满先 expire；release D=0。caller/now 由上层锁外采集传入，object 不反调 task/hwi，不新增 RAM 控制块</td><td>首代 0；取槽即 ALIVE；通用对象管理器回调子类摘链；先失效再摘链；debug 隔离不占槽；宣称 gen 永不 ABA；L1 object 直接调用 hwi/task；新增 obj_list/refcnt</td><td>消除 NULL 首代冲突、半初始化可见、销毁窗口与隔离永久泄漏，同时保持 L1 依赖方向和既有 5846/8816/5862/8832 B 总账；完整 20 bit 回绕后的极旧句柄复活仍是显式边界</td><td>首代/回绕、INIT 不可见、发布/撤销互斥、失败零残留、重复销毁、先摘链、D=8 边界与队满、位图/used 守恒、ISR 抢占、RV32 map/WCET；详细 60 条见 object v1.0.0</td></tr>
 <tr><td>U</td><td>sem 为 28 B 计数对象，保留三参数 create 并新增 create_ex；FIFO 等待、所有 post 先查 count+granted&lt;max 再直接递交队首或 count++、give/timeout 同锁单赢家。公共 IPC 前缀为 wait.head/waiters/granted；TCB 增 wait_ref 至 44 B，blocking.value 保存 wake_code。QUEUED 可取消，GRANTED 在 consume 前 sem/任务删除均 BUSY；sem 仅静默删除。量产槽填满原 4 B 对齐填充，总账不变；BRINGUP 槽 48 B</td><td>优先级等待或继承；先 count++ 再唤醒；只唤醒不保留令牌；带等待者广播删除；GRANTED 任务直接销毁；新增每任务 wait_ref 数组；object 反调 sem/task；ISR 阻塞 take</td><td>保持 O(1) 与无动态分配，关闭超时双醒、递交令牌丢失、上限回绕、删除留野节点和量产 RAM 暗增；三参数旧源码签名不变，新增显式上限能力</td><td>sem 28 B/TCB44/栈偏移编译断言，FIFO、max=1/65535、give/timeout 两序、GRANTED 删除、QUEUED 双摘、ISR、随机守恒、BRINGUP 4×N、移动/HTML/跨文档检查；RV32 map、QEMU、故障注入、WCET 与长稳仍待实现证据</td></tr>
+<tr><td>V</td><td>err 统一 OSZ_SS_ERR=17；固定 16 B 槽为 first/last/count/first_ts，N+2 按 tid 直索引并追加 SYSTEM/ISR；count 饱和，写/read/clear 同锁，快照 API 替代裸指针。任务删除保留旧证据，新任务 publish 成功后同创建锁清 tid 槽；site+arg 走可选锁外定长日志，基本 raise 不调 log。描述表给默认 severity，阶段表可覆盖但 raise 不自动 panic</td><td>severity 塞入错误码；旧 err/where/line/file 布局；idle 与 BOOT 共槽；16 B 结构体赋值冒充原子；创建 abort 清旧证据；每 hwi 槽；错误槽塞裸指针/完整现场；err↔log 无界递归；raise 热路径查表或自动停机</td><td>在不增加 typical 288 B RAM 的前提下保留根因、最近错误与风暴计数，闭合 idle/BOOT/ISR 归因、tid 复用、诊断一致读和扩展证据边界；未知非零码仍可留槽，fatal 处置归明确系统策略</td><td>err 定向与 100 种子 300,000 次随机状态模型、首发/饱和/复用/递归反例、HTML/跨文档/390×844 移动检查；RV32 sizeof/map、真实嵌套 ISR/QEMU、故障注入、flash/栈/WCET 与长稳仍待目标实现证据</td></tr>
 </tbody>
 </table>
 </div>
@@ -1504,7 +1506,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.18.0 · 2026-12-03 · v0.9 定稿 obj 8 B / 初版 TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10～v0.16.0 依次加入 ADR-M/O/P/Q/R/S；v0.17.0 新增 ADR-T object 生命周期；v0.18.0 新增 ADR-U：sem FIFO 直接递交、give/timeout 单赢家、GRANTED 守恒与静默删除，TCB 以 wait_ref 扩为 44 B 并消费量产任务槽原 4 B 对齐填充。typical 保持 sem 10 槽、107 总槽及 5846/8816/5862/8832 B，PERSIST 再各加 20 B；BRINGUP 任务槽调为 48 B。详细契约见 sem/信号量模块详细设计.html v1.0.0 与 object v1.0.1。后续模块引用 §14，不得以旧实现反推目标设计</p>
+<p class="foot">OSZ 内核架构重构设计方案 v0.19.0 · 2026-12-03 · v0.9 定稿 obj 8 B / 初版 TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10～v0.16.0 依次加入 ADR-M/O/P/Q/R/S；v0.17.0 新增 ADR-T object 生命周期；v0.18.0 新增 ADR-U sem 直接递交与 GRANTED 守恒；v0.19.0 新增 ADR-V：err 16 B 固定槽、N+2 上下文归因、首发保留/饱和计数、同锁快照、任务复用清槽与可选日志证据。typical 保持 sem 10 槽、107 总槽、错误槽 288 B 及 5846/8816/5862/8832 B，PERSIST 再各加 20 B；BRINGUP 任务槽保持 48 B。详细契约见 err/错误管理模块详细设计.html v1.0.0、sem v1.0.1 与 object v1.0.2。后续模块引用 §14，不得以旧实现反推目标设计</p>
 
 </div>
 </body>

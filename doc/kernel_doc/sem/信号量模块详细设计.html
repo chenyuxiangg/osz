@@ -11,7 +11,7 @@
 </style>
 </head>
 <body>
-<header class="hero"><div class="wrap"><h1>OSZ 信号量模块 · 详细设计</h1><p class="sub">16 bit 计数 · FIFO 等待 · 直接递交 · 单点超时竞争收口</p><div class="meta"><span>版本：v1.0.0-draft</span><span>模块：kernel/ipc/sem</span><span>对应架构：v0.18.0</span><span>全局约定：v1.11.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ 3384f18</span></div></div></header>
+<header class="hero"><div class="wrap"><h1>OSZ 信号量模块 · 详细设计</h1><p class="sub">16 bit 计数 · FIFO 等待 · 直接递交 · 单点超时竞争收口</p><div class="meta"><span>版本：v1.0.1-draft</span><span>模块：kernel/ipc/sem</span><span>对应架构：v0.19.0</span><span>全局约定：v1.12.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ dcc8c71</span></div></div></header>
 <div class="wrap">
 <div class="kpis"><div class="kpi"><b>28 B</b><span>sem 固定载荷，另有 4 B 槽守卫</span></div><div class="kpi"><b>O(1)</b><span>take / post / delete 热路径</span></div><div class="kpi"><b>FIFO</b><span>等待顺序，不作优先级继承</span></div><div class="kpi"><b>0 B</b><span>量产 typical 新增常驻 RAM</span></div></div>
 <div class="toc"><h3>目录</h3><div class="grid"><a href="#m1">01 设计概述</a><a href="#m2">02 数据结构</a><a href="#m3">03 依赖设计</a><a href="#m4">04 资源与配置设计</a><a href="#m5">05 内部接口设计</a><a href="#m6">06 对外接口设计</a><a href="#m7">07 算法与流程设计</a><a href="#m8">08 实时性设计</a><a href="#m9">09 小型化设计</a><a href="#m10">10 错误处理与安全性设计</a><a href="#m11">11 可测试性设计</a></div></div>
@@ -349,7 +349,7 @@ if (timeout_ms != OSZ_WAIT_FOREVER &amp;&amp; timeout_ms != 0) {
 </section>
 
 <section id="m10"><h2><span class="no">10</span>错误处理与安全性设计</h2>
-<p class="lead">错误返回给当前调用者；ISR 失败同时写既有 ISR 错误槽。任何错误路径都不通过“再分配一个节点”补救。</p>
+<p class="lead">错误返回给当前调用者；ISR 失败同时通过 err v1.0.0 的基本 raise 写共享 ISR 错误槽。基本 raise 不写日志，需要 site/参数证据时在联合锁外另写定长日志，任何错误路径都不通过“再分配一个节点”补救。</p>
 <h3>10.1 SEM 子码注册</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:14%">子码</th><th style="width:22%">名称</th><th style="width:31%">触发</th><th>状态保证</th></tr></thead><tbody>
 <tr><td>0x0001</td><td><code>SEM_INVAL</code></td><td>out/info NULL、max=0、cnt&gt;max、tick 溢出、ISR 非零 timeout</td><td>操作前拒绝，无队列/计数副作用</td></tr>
@@ -413,6 +413,6 @@ if (timeout_ms != OSZ_WAIT_FOREVER &amp;&amp; timeout_ms != 0) {
 <tr><td>RV32 / QEMU / 真 ISR / 故障注入 / WCET / 长稳</td><td>UNKNOWN</td><td>本文不冒充已验证实现；后续按 F09～F12 补证</td></tr>
 </tbody></table></div>
 </section>
-<p class="foot">OSZ 信号量模块详细设计 v1.0.0-draft · 2026-12-03 · 基线 3384f18 · 唯一上游为架构 v0.18.0 ADR-U。本文签发目标契约，不代表 sem 目标实现已存在或已通过硬件验证。</p>
+<p class="foot">OSZ 信号量模块详细设计 v1.0.1-draft · 2026-12-03 · 基线 dcc8c71 · 唯一上游为架构 v0.19.0 ADR-U/V。ISR 失败的基本错误槽、可选锁外证据日志与共享 ISR 槽归因遵循 err v1.0.0；sem 核心状态机和既有模型验证结果不变。本文签发目标契约，不代表 sem/err 目标实现已存在或已通过硬件验证。</p>
 </div>
 </body></html>

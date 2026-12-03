@@ -33,7 +33,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f
 <header class="hero"><div class="wrap">
 <h1>OSZ 对象管理模块 · 详细设计</h1>
 <p class="sub">固定池槽 + 20 bit 代际：两段创建发布、先摘链后失效、可验证回收</p>
-<div class="meta"><span>版本：v1.0.1-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.18.0</span><span>全局约定：v1.11.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ 3384f18</span></div>
+<div class="meta"><span>版本：v1.0.2-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.19.0</span><span>全局约定：v1.12.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ dcc8c71</span></div>
 </div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -600,7 +600,7 @@ quar_expire_locked(pid):
 <tr><td>BUSY</td><td>子类仍有等待者、在途回调或不能安全摘链</td><td>先取消/唤醒/延迟销毁</td><td>object 不改；子类保持原状态</td></tr>
 </tbody></table></div>
 <h3>10.2 故障记录边界</h3>
-<p>object 返回完整错误码，由对外包装在解锁后写 err/log。记录至少携带 h、期望 type、实际槽 state/type/gen、caller 和阶段；不得记录裸指针作为跨复位身份。ISR/void 路径必须写错误槽，普通任务可由调用方处理返回值。错误路径不分配对象、不格式化和不写 flash。</p>
+<p>object 返回完整错误码，由对外包装在解锁后调用 err v1.0.0 基本 raise 或可选扩展日志。固定 16 B 错误槽只保存 first/last/count/first_ts，不能声称其中同时容纳全部对象现场；需要详细证据时，由对象具名日志携带 h、期望 type、实际槽 state/type/gen、caller 和阶段，字段超过单条记录容量时拆成具名事件。不得记录裸指针作为跨复位身份；无 log、日志拒绝或环覆盖时只承诺基本错误槽证据。ISR/void 路径必须写错误槽，普通任务可由调用方处理返回值。错误路径不分配对象、不格式化和不写 flash。</p>
 <h3>10.3 防护覆盖与盲区</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:24%">失效模式</th><th style="width:18%">release</th><th style="width:18%">debug</th><th style="width:24%">机制</th><th>明确盲区</th></tr></thead><tbody>
 <tr><td>释放后立即用旧句柄</td><td>可拒绝</td><td>可拒绝</td><td>gen=next(gen) + 非 ALIVE</td><td>调用方绕过句柄直接使用裸指针</td></tr>
@@ -712,7 +712,7 @@ quar_expire_locked(pid):
 </ol>
 </section>
 
-<p class="foot">OSZ 对象管理模块详细设计 v1.0.1-draft · 2026-12-03 · 上游架构 v0.18.0 / ADR-D/E/J/K/N/T/U · 母本 v1.11.0 / mem v2.10.0。对象头 8 B、池描述符 16 B、槽表 release/debug 12/16 B；首代 gen=1、回绕跳 0，INIT→ALIVE 单点发布，子类先摘链后 retire，debug 每池 D=8 隔离、release 立即回收。v1.0.1 新增 IPC 专用 ALIVE 身份解析，不解释等待队列；sem v1.0.0 的 waiters!=0 或 GRANTED 未消费时删除返回 SEM/BUSY，waiters==0 才允许类型专用 retire。task v1.3.0 TCB44 毒化范围同步，量产总账 5846/8816/5862/8832 B 不变。RV32 sizeof/map、真实 ISR、故障注入、QEMU、长稳与 WCET 未执行前均为 UNKNOWN；主机模型不替代这些证据。</p>
+<p class="foot">OSZ 对象管理模块详细设计 v1.0.2-draft · 2026-12-03 · 上游架构 v0.19.0 / ADR-D/E/J/K/N/T/U/V · 母本 v1.12.0 / mem v2.10.1 / err v1.0.0。对象头 8 B、池描述符 16 B、槽表 release/debug 12/16 B；首代 gen=1、回绕跳 0，INIT→ALIVE 单点发布，子类先摘链后 retire，debug 每池 D=8 隔离、release 立即回收。IPC 专用 ALIVE 身份解析不解释等待队列；sem v1.0.1 的 waiters!=0 或 GRANTED 未消费时删除返回 SEM/BUSY，waiters==0 才允许类型专用 retire。固定错误槽只保存 first/last/count/first_ts，对象详细现场走可选具名日志，无日志时只承诺基本槽证据。task v1.3.1 TCB44 毒化范围同步，量产总账 5846/8816/5862/8832 B 不变。RV32 sizeof/map、真实 ISR、故障注入、QEMU、长稳与 WCET 未执行前均为 UNKNOWN；主机模型不替代这些证据。</p>
 </div>
 </body>
 </html>

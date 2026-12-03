@@ -93,12 +93,12 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.10.0-draft</span>
+      <span>版本：v2.10.1-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.18.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.11.0 §4 / §5</span>
+      <span>对应架构：v0.19.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.12.0 §4 / §5</span>
       <span>日期：2026-12-03</span>
-      <span>基线：main @ 3384f18</span>
+      <span>基线：main @ dcc8c71</span>
     </div>
   </div>
 </header>
@@ -869,7 +869,7 @@ static inline int sz_heap_ptr_ok(void *p)
 <tr><td>应用 slab 槽表</td><td>138 × 0 / 12 B</td><td>0</td><td>1656</td><td><code>OSZ_CFG_SLAB_TRACK</code></td></tr>
 <tr><td>对象槽守卫</td><td>94 × 4 B</td><td>376</td><td>376</td><td>对象区 48+30+16 槽；13 个栈守卫另列</td></tr>
 <tr><td>栈守卫</td><td>13 × 4 B</td><td>52</td><td>52</td><td>落 <code>.osz_stk</code></td></tr>
-<tr><td>错误槽</td><td>18 × 16 B</td><td>288</td><td>288</td><td>16 任务 + 1 中断 + 1 系统</td></tr>
+<tr><td>错误槽</td><td>18 × 16 B</td><td>288</td><td>288</td><td>err 所有；通用 N+2，typical 16 任务 + SYSTEM + ISR</td></tr>
 <tr><td>隔离区</td><td>13 × 8 × 8 B</td><td>0</td><td>832</td><td>release 编译为空</td></tr>
 <tr><td><code>g_qh[] + g_qn[]</code></td><td>13 × 2 B</td><td>0</td><td>26</td><td>同上</td></tr>
 <tr><td><code>g_leak[]</code></td><td>16 × 12 B</td><td>192</td><td>192</td><td>扫描用工作区</td></tr>
@@ -1780,7 +1780,7 @@ sz_leak_sort(g_leak, n);
 <tr><td>内核槽表</td><td>48×12 + 2×12 + 2×12 + 2×12 = 648</td><td>obj 池仍需 48 槽（通用对象）</td></tr>
 <tr><td>槽守卫</td><td>54×4 = 216</td><td>—</td></tr>
 <tr><td>栈守卫</td><td>2×4 = 8</td><td>—</td></tr>
-<tr><td>错误槽</td><td>288</td><td>16+1+1 全预留</td></tr>
+<tr><td>错误槽</td><td>288</td><td>err 所有；通用 N+2，typical 16+SYSTEM+ISR 全预留</td></tr>
 <tr><td>数据区</td><td>obj 960 + 1K×2 2176 = 3136</td><td>—</td></tr>
 <tr><td><b>合计</b></td><td><b>~4.97 KB</b></td><td>16 KB 里剩余约 11 KB 给应用与协议缓冲</td></tr>
 </tbody>
@@ -1936,7 +1936,7 @@ return osz_panic(OSZ_E(OSZ_SS_MEM, OSZ_ERR_SWAP_EXHAUST));</code></pre>
 
 <h3>10.5 错误路径的递归风险</h3>
 <div class="redline">
-<b>C4：错误路径不许分配内存。本模块自己的错误路径也不例外。</b>写入错误槽用的是 18 个静态槽（288 B），不是池；<code>osz_panic</code> 用的是静态缓冲区，不是堆。一旦允许“失败时再分配”，会出现：分配失败 → 想记录 → 记录要分配 → 又失败 → 再记录……而每一次失败都会改变池的真实水位，最终报表显示“池是满的”，但你不知道是真满还是被记录动作填满的。
+<b>C4：错误路径不许分配内存。本模块自己的错误路径也不例外。</b>错误槽由 err v1.0.0 所有，通用规模为 <code>16×(OSZ_TASK_MAX+2)</code>，typical 为 18 个静态槽（288 B），不是池；<code>osz_panic</code> 用的是静态缓冲区，不是堆。一旦允许“失败时再分配”，会出现：分配失败 → 想记录 → 记录要分配 → 又失败 → 再记录……而每一次失败都会改变池的真实水位，最终报表显示“池是满的”，但你不知道是真满还是被记录动作填满的。
 </div>
 
 <div class="tbl-wrap">
@@ -2099,8 +2099,8 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块详细设计 · v2.10.0-draft · 2026-12-03<br>
-全局约定见母本 v1.11.0 §4 / §5；架构决策见 v0.18.0 ADR-M/N/O/P/Q/R/S/T/U。object v1.0.1 独占对象生命周期与 IPC 身份解析，sem v1.0.0 和 task v1.3.0 把 TCB 扩为 44 B：wait_ref 占量产原 4 B 对齐填充，量产 guard@44、stack@48、四档槽长和总账不变，BRINGUP 池14由 44 调为 48 B、任务相关 RAM 增加 4×N。mem 只拥有池、槽表、位图和隔离 FIFO 物理存储；建池逐槽 gen=1，reserve 仅 INIT，abort 不耗 gen，debug QUAR 真实占槽并按每池合法 create attempt 推进。mem 自身 2990/5932 B 不变，全局 typical RETAIN=y/PERSIST=n 仍为 5846/8816/5862/8832 B，PERSIST 再各加 20 B。.osz_log_retain(NOLOAD) 由 log 所有，启动不得清零。arch v1.1.3 拥有帧型与原始 SP 访问器，hwi v1.1.2 提供唯一毫秒时间源但由上层锁外读取后传值；arch 三条独立栈另计 4 KiB。目标 RV32 map、ISR 并发、完整回绕压力与 WCET 未执行前仍为 UNKNOWN</p>
+<p class="foot">OSZ 内存管理模块详细设计 · v2.10.1-draft · 2026-12-03<br>
+全局约定见母本 v1.12.0 §4 / §5；架构决策见 v0.19.0 ADR-M/N/O/P/Q/R/S/T/U/V。err v1.0.0 独占固定错误槽，通用 16×(N+2)、typical 288 B，不改变 mem 总账。object v1.0.2 独占对象生命周期与 IPC 身份解析，sem v1.0.1 和 task v1.3.1 把 TCB 保持为 44 B：wait_ref 占量产原 4 B 对齐填充，量产 guard@44、stack@48、四档槽长和总账不变，BRINGUP 池14为 48 B、任务相关 RAM 增加 4×N。mem 只拥有池、槽表、位图和隔离 FIFO 物理存储；建池逐槽 gen=1，reserve 仅 INIT，abort 不耗 gen，debug QUAR 真实占槽并按每池合法 create attempt 推进。mem 自身 2990/5932 B 不变，全局 typical RETAIN=y/PERSIST=n 仍为 5846/8816/5862/8832 B，PERSIST 再各加 20 B。.osz_log_retain(NOLOAD) 由 log 所有，启动不得清零。arch v1.1.3 拥有帧型与原始 SP 访问器，hwi v1.1.2 提供唯一毫秒时间源但由上层锁外读取后传值；arch 三条独立栈另计 4 KiB。目标 RV32 map、ISR 并发、完整回绕压力与 WCET 未执行前仍为 UNKNOWN</p>
 </section>
 
 </div>

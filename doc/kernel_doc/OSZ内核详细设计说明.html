@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OSZ 内核详细设计说明 · 对应架构 v0.18.0</title>
+<title>OSZ 内核详细设计说明 · 对应架构 v0.19.0</title>
 <style>
 :root{
   --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
@@ -92,10 +92,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核详细设计说明</h1>
     <p class="sub">从架构决策落到可编码的字段、函数、算法与顺序</p>
     <div class="meta">
-      <span>版本：v1.11.0-draft</span>
-      <span>对应架构：v0.18.0</span>
+      <span>版本：v1.12.0-draft</span>
+      <span>对应架构：v0.19.0</span>
       <span>日期：2026-12-03</span>
-      <span>基线：main @ 3384f18</span>
+      <span>基线：main @ dcc8c71</span>
       <span>范围：kernel 全部子系统</span>
     </div>
   </div>
@@ -130,7 +130,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h3>1.1 两份文档的分工</h3>
 <div class="tbl-wrap">
 <table>
-<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.18.0）</th><th>本文（v1.11.0-draft）</th></tr></thead>
+<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.19.0）</th><th>本文（v1.12.0-draft）</th></tr></thead>
 <tbody>
 <tr><td>决策与理由</td><td>ADR A~T，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
 <tr><td>数据结构</td><td>字段清单、语义、为什么必须在这</td><td><b>完整定义</b>：类型、顺序、大小、对齐、所在段</td></tr>
@@ -142,7 +142,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.2 本文与模块文档的边界</h3>
-<p>模块目标设计已按职责下沉：<code>object/对象管理模块详细设计.html</code> v1.0.0 管句柄、两段创建、发布/撤销、销毁与隔离，<code>mem/内存管理模块详细设计.html</code> 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> 管任务与队列，<code>sched/调度管理模块详细设计.html</code> v1.3.3 管不可替换核心与策略，<code>arch/架构上下文与Trap模块详细设计.html</code> v1.1.3 管双帧型、独立栈与 Trap，<code>hwi/中断管理模块详细设计.html</code> v1.1.2 管静态路由、板级 claim/EOI 与 tick，<code>log/日志管理模块详细设计.html</code> v1.1.0 管 16 B 事件环、FATAL 冻结、暖复位恢复与双槽归档。它们都必须服从架构 v0.18.0 / ADR-O/P/Q/R/S/T；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
+<p>模块目标设计已按职责下沉：<code>object/对象管理模块详细设计.html</code> v1.0.2 管句柄、两段创建、发布/撤销、销毁与隔离，<code>mem/内存管理模块详细设计.html</code> v2.10.1 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> v1.3.1 管任务与队列，<code>sched/调度管理模块详细设计.html</code> v1.4.0 管不可替换核心与策略，<code>arch/架构上下文与Trap模块详细设计.html</code> v1.1.3 管双帧型、独立栈与 Trap，<code>hwi/中断管理模块详细设计.html</code> v1.1.2 管静态路由、板级 claim/EOI 与 tick，<code>err/错误管理模块详细设计.html</code> v1.0.0 管错误码、固定错误槽、快照与严重级查询，<code>log/日志管理模块详细设计.html</code> v1.1.1 管 16 B 事件环、FATAL 冻结、暖复位恢复与双槽归档。它们都必须服从架构 v0.19.0 / ADR-O/P/Q/R/S/T/U/V；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
 
 <div class="warn"><b>跨模块规则只在本文定义一次，模块内规则下沉到各模块文档。</b>槽表、句柄、错误码、池编号和切换钩子属于前者；后备块格式、紧凑化与换栈统计属于后者。禁止同一字段或算法在两处各写一套。</div>
 
@@ -369,8 +369,8 @@ osz_hdl_t osz_sem_create(uint16_t cnt, int *err);</code></pre>
 <p class="lead">对象是内核里唯一“有身份”的东西。这一章定四件事：对象长什么样、句柄怎么编、池和槽怎么摆、创建与销毁各走几步。</p>
 
 <h3>4.1 对象本体</h3>
-<p>本章服从架构 v0.18.0 §5.1 与 ADR-K/T：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。完整对象算法由 object v1.0.1 独占展开。</p>
-<pre><code>/* kernel/comm/include/object.h —— 架构 v0.18.0 目标定义 */
+<p>本章服从架构 v0.19.0 §5.1 与 ADR-K/T：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。完整对象算法由 object v1.0.2 独占展开。</p>
+<pre><code>/* kernel/comm/include/object.h —— 架构 v0.19.0 目标定义 */
 typedef struct osz_obj {
     uint8_t             type;       /* OSZ_OT_* 枚举，见 §4.3 */
     uint8_t             state;      /* 与槽表 gen_st[31:24] 同源，可交叉校验 */
@@ -552,7 +552,7 @@ typedef struct sz_slot {
 <tr><td>abort</td><td>仅 INIT 可执行；used--、位图清，gen=1 回 FREE，否则回 DEAD</td><td>从未成为服务对象</td><td>gen 不变、无隔离项、无 ALIVE 窗口</td></tr>
 </tbody></table></div>
 <div class="redline"><b>禁止取槽即 ALIVE。</b>否则 ISR、诊断或调度路径可能在载荷尚未就绪时解析成功。创建者在 reserve→publish/abort 期间不得被异步删除；out 失败路径必须清零。</div>
-<div class="note"><b>gen 在创建时沿用，在释放时递增。</b>首代由 mem 初始化为 1；回绕跳过 0。完整算法和错误子码见 object v1.0.1 §5/§7/§10。</div>
+<div class="note"><b>gen 在创建时沿用，在释放时递增。</b>首代由 mem 初始化为 1；回绕跳过 0。完整算法和错误子码见 object v1.0.2 §5/§7/§10。</div>
 
 <h3>4.8 销毁：子类先摘除，object 后退休</h3>
 <p>类型专用删除入口在同一次关中断内完成句柄解析、owner 权限检查和全部子类摘链；只有这些关系都解除后，才调用 <code>sz_obj_retire_locked</code>。retire 保留对象头 DEAD，随后把 gen 更新为下一非零值，used 恰好减一；debug 进入 QUAR，release 直接 DEAD 并清位图。</p>
@@ -571,7 +571,7 @@ typedef struct sz_slot {
 <tr><td>生命周期</td><td>STALE / STATE</td><td>FREE/DEAD/QUAR/gen 不同为 STALE；INIT/DEGRADED 为 STATE；普通路径仅 ALIVE 成功</td><td>半成品、已降级与旧代句柄需要不同恢复动作</td></tr>
 <tr><td>类型与镜像</td><td>TYPE / CORRUPT</td><td>slot.type、pool.type、expected_type 与 obj.type 一致；obj.state/owner 与槽表镜像一致</td><td>类型误用与元数据损坏不能混为“对象已死”</td></tr>
 </tbody></table></div>
-<p>任何失败都清空输出。成功不是引用租约：unlock 后不得继续缓存裸指针；跨阻塞点只保存句柄并重新解析。详细分支顺序见 object v1.0.1 §7.3。</p>
+<p>任何失败都清空输出。成功不是引用租约：unlock 后不得继续缓存裸指针；跨阻塞点只保存句柄并重新解析。详细分支顺序见 object v1.0.2 §7.3。</p>
 </section>
 <!-- ================= 05 ================= -->
 <section id="d5">
@@ -753,7 +753,7 @@ int sz_stack_alloc(uint8_t pool_id, uint8_t *slot_out)
 <div class="note"><b>量产不扩栈也是安全边界。</b>运行中的栈可能保存指向自身的局部变量地址，改变执行基址无法修复这些指针。BRINGUP_STACK_SWAP 的例外只允许“同一运行基址 ↔ 后备区”复制，不把执行中的栈搬到不同地址，详见下节。</div>
 
 <h3>5.6.1 BRINGUP_STACK_SWAP：标定模式契约</h3>
-<p>架构 v0.18.0 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
+<p>架构 v0.19.0 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">跨模块契约</th><th>硬约束</th></tr></thead><tbody>
 <tr><td>容量配置</td><td><code>OSZ_BRINGUP_RUN_STACK_BYTES</code> 默认 8192；<code>OSZ_BRINGUP_BACKING_BYTES</code> 默认 32768；<code>BRINGUP_TASK_MAX</code> 按板卡显式配置。三者依赖 BRINGUP 模式，量产不可见</td></tr>
@@ -781,7 +781,7 @@ static sz_quar_t g_quar[OSZ_POOL_NR][OSZ_QUAR_DEPTH];
 static uint8_t   g_qh[OSZ_POOL_NR];   /* 读：最老待放行 */
 static uint8_t   g_qn[OSZ_POOL_NR];   /* 条数；写位 = (qh + qn) % D */</code></pre>
 
-<p>释放流程因此分两段：<b>逻辑释放</b>立即生效（子类摘链后 <code>gen=next(gen)</code>），<b>物理回收</b>由该池后续合法 create attempt 逐条推进。FIFO 最多 8 条：单条记录在下一次 attempt 即放行，满队列的队尾在第 8 次放行；每次 reserve 至多 expire 一条，队满先放行再入队。字段取舍与 head + count 双指针算法见 mem §2.5 / §5.7，事务顺序见 object v1.0.1 §7。</p>
+<p>释放流程因此分两段：<b>逻辑释放</b>立即生效（子类摘链后 <code>gen=next(gen)</code>），<b>物理回收</b>由该池后续合法 create attempt 逐条推进。FIFO 最多 8 条：单条记录在下一次 attempt 即放行，满队列的队尾在第 8 次放行；每次 reserve 至多 expire 一条，队满先放行再入队。字段取舍与 head + count 双指针算法见 mem §2.5 / §5.7，事务顺序见 object v1.0.2 §7。</p>
 
 <div class="tbl-wrap">
 <table>
@@ -984,7 +984,7 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 </div>
 
 <div class="warn">
-<b>表内 2990 / 5932 B 属内存模块，无 log 的其余 744 B 属 task、arch、hwi 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、arch rt 8 B、量产任务水位 64 B、hwi 16 B、DFX 墓志铭 80 B；debug 的 hwi 为 32 B。v1.11.0 的 typical 恢复构建采用 LOG=y、RETAIN=y、PERSIST=n：log 为记录环 2048 B + 控制块 16/28 B + retained 头 48 B，即 <b>2112/2124 B</b>；单策略全局 <b>5846/8816 B</b>，运行时策略 <b>5862/8832 B</b>。PERSIST=y 再各加 20 B，分别为 <b>5866/8836/5882/8852 B</b>。RETAIN=n 回到 v1.8.0 的 5798/8768/5814/8784 B；LOG=0 回到无 log 基线。以上与架构 v0.18.0 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。arch 调度/中断/异常栈另计 1K+2K+1K=4 KiB，BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，均不混入本表对象口径。
+<b>表内 2990 / 5932 B 属内存模块，无 log 的其余 744 B 属 task、arch、hwi 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、arch rt 8 B、量产任务水位 64 B、hwi 16 B、DFX 墓志铭 80 B；debug 的 hwi 为 32 B。v1.12.0 的 typical 恢复构建采用 LOG=y、RETAIN=y、PERSIST=n：log 为记录环 2048 B + 控制块 16/28 B + retained 头 48 B，即 <b>2112/2124 B</b>；单策略全局 <b>5846/8816 B</b>，运行时策略 <b>5862/8832 B</b>。PERSIST=y 再各加 20 B，分别为 <b>5866/8836/5882/8852 B</b>。RETAIN=n 回到 v1.8.0 的 5798/8768/5814/8784 B；LOG=0 回到无 log 基线。以上与架构 v0.19.0 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。arch 调度/中断/异常栈另计 1K+2K+1K=4 KiB，BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，均不混入本表对象口径。
 </div>
 <!-- ================= 06 ================= -->
 <section id="d6">
@@ -1003,7 +1003,7 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 <tr><td>QUAR</td><td>reserve</td><td>—</td><td>拒绝直接复用</td><td>只能由 expire 转 DEAD</td></tr>
 <tr><td>非 ALIVE</td><td>重复销毁/普通访问</td><td>—</td><td>STALE 或 STATE，不改账本</td><td>不得二次 gen=next(gen)、used-- 或入隔离队</td></tr>
 </tbody></table></div>
-<div class="note"><b>完整状态图见 object v1.0.1 图 1～图 3。</b>母本不再保留 ALLOC 单一态或首代 gen=0 的旧图，避免与详细设计相冲突。</div>
+<div class="note"><b>完整状态图见 object v1.0.2 图 1～图 3。</b>母本不再保留 ALLOC 单一态或首代 gen=0 的旧图，避免与详细设计相冲突。</div>
 
 <h3>6.2 自删除：任务不能在自己的栈上把自己拆了</h3>
 <p>任务销毁要把自己的槽（含栈）还回池，但 CPU 正在用这个栈。标准解法是<b>延迟到切换之后</b>：</p>
@@ -1068,108 +1068,50 @@ void sz_sched_switch_hook(osz_task_t *prev)
 
 <!-- ================= 07 ================= -->
 <section id="d7">
-<h2><span class="no">07</span>错误处理</h2>
-<p class="lead">错误模型要解决一个很具体的问题：ISR 里出错了，但 printf 不能调、日志可能还没初始化、调用栈也已经没了。这章给两套通道和一份按上下文分配的存档。</p>
-
-<h3>7.1 错误码：32 位，前 8 位是子系统</h3>
-<pre><code>#define OSZ_E(ss,code)  ((((uint32_t)(ss) &amp; 0xFFu) &lt;&lt; 16) | \
-                         ((uint32_t)(code) &amp; 0xFFFFu))
-#define OSZ_E_SS(e)     (((e) &gt;&gt; 16) &amp; 0xFFu)
-#define OSZ_E_CODE(e)   ((e) &amp; 0xFFFFu)</code></pre>
-
-<div class="tbl-wrap">
-<table>
-<thead><tr><th style="width:10%">子系统</th><th style="width:16%">宏</th><th style="width:10%">子系统</th><th>宏</th></tr></thead>
-<tbody>
-<tr><td>1</td><td><code>OSZ_SS_OBJECT</code></td><td>8</td><td><code>OSZ_SS_MEM</code></td></tr>
-<tr><td>2</td><td><code>OSZ_SS_EVENT</code></td><td>9</td><td><code>OSZ_SS_TIMER</code></td></tr>
-<tr><td>3</td><td><code>OSZ_SS_SEM</code></td><td>10</td><td><code>OSZ_SS_SWT</code></td></tr>
-<tr><td>4</td><td><code>OSZ_SS_MUTEX</code></td><td>11</td><td><code>OSZ_SS_LOG</code></td></tr>
-<tr><td>5</td><td><code>OSZ_SS_TASK</code></td><td>12</td><td><code>OSZ_SS_DFX</code></td></tr>
-<tr><td>6</td><td><code>OSZ_SS_SCHED</code></td><td>13</td><td><code>OSZ_SS_SHELL</code></td></tr>
-<tr><td>7</td><td><code>OSZ_SS_TRAP</code></td><td>14</td><td><code>OSZ_SS_DRV</code></td></tr>
-<tr><td>15</td><td><code>OSZ_SS_STRUCT</code></td><td>16</td><td><code>OSZ_SS_HWI</code></td></tr>
-</tbody>
-</table>
-</div>
-
-<p>子系统号一旦发布就不能改，理由和池号一样：它会进日志、进现场报告、进客户的问题单。1～16 已全部显式分配，其中 15 为 STRUCT、16 为 HWI；新增子系统从 17 起使用，17～255 保留，禁止复用旧编号。</p>
-
-<h3>7.2 双通道：返回值给调用者，存档给事后</h3>
-<div class="tbl-wrap">
-<table>
-<thead><tr><th style="width:16%">通道</th><th style="width:20%">给谁看</th><th style="width:18%">时效</th><th>例子</th></tr></thead>
-<tbody>
-<tr><td>返回值</td><td>当前调用者</td><td>立即</td><td><code>if (e) return e;</code></td></tr>
-<tr><td>错误槽</td><td>事后排查的人 / 工具</td><td>保留到下次同槽覆盖</td><td>ISR 里的 <code>ERR_INVAL</code>，没人接返回值</td></tr>
-</tbody>
-</table>
-</div>
-
-<div class="note">
-<b>为什么必须有第二通道。</b>ISR 调用 <code>osz_sem_post</code> 失败时，没人检查返回值——ISR 没有调用者。如果没有错误槽，这条信息就彻底丢了。而它恰恰是最需要留的：中断里的失败通常意味着驱动装配错了。
-</div>
-
-<h3>7.3 错误槽：按上下文分配，不按任务</h3>
-<p>18 个槽是 typical 示例：16 个任务索引位 + 1 个中断 + 1 个系统。通用配置为 <code>OSZ_ERR_SLOTS = OSZ_TASK_MAX + 2</code>，每个 16 B；<code>OSZ_TASK_MAX</code> 含 idle，普通任务 tid 从 1 开始，最高序号槽作为配置余量保留，不能因 typical=16 写死数组或索引。</p>
-
-<pre><code>typedef struct {
-    uint32_t err;        /* 完整错误码 */
-    uint16_t where;      /* osz_id_t：哪个上下文 */
-    uint16_t line;       /* 行号（debug） */
-    uint32_t ts;
-    const char *file;    /* debug 才有；release 为 NULL */
-} osz_err_slot_t;        /* 16 B【实】 */
-
-static osz_err_slot_t g_err[OSZ_ERR_SLOTS];   /* 18 */
-
-/* 索引规则：任务按 tid，ISR 固定最后一个，系统倒数第二 */
-static inline int sz_err_idx(void)
-{
-    osz_rt_context_t *c = sz_cur_ctx();
-    if (c-&gt;nest)     return OSZ_ERR_SLOTS - 1;   /* 在中断里 */
-    if (!c-&gt;tid)     return OSZ_ERR_SLOTS - 2;   /* 无任务归属 */
-    return c-&gt;tid - 1;
-}</code></pre>
-
-<div class="tbl-wrap">
-<table>
-<thead><tr><th style="width:22%">上下文</th><th style="width:16%">索引</th><th>为什么这样分</th></tr></thead>
-<tbody>
-<tr><td>任务 tid 1~OSZ_TASK_MAX-1</td><td>0~OSZ_TASK_MAX-2</td><td>一个普通任务一个槽；typical 末位保留，系统/idle 仍走系统槽</td></tr>
-<tr><td>中断（所有 ISR 共用）</td><td><code>OSZ_ERR_SLOTS-1</code></td><td>ISR 里出错通常只关心“最近一次”，且 ISR 数量远多于 1，逐个分配不值</td></tr>
-<tr><td>系统 / idle / 定时器</td><td><code>OSZ_ERR_SLOTS-2</code></td><td>tid=0 的上下文没有普通任务归属</td></tr>
-</tbody>
-</table>
-</div>
-
-<div class="warn">
-<b>ISR 共用一个槽意味着会互相覆盖。</b>如果两个 ISR 交替出错，只能看到最后一次。这是刻意的取舍：给每个中断源分配独立槽，需要按中断号索引，而 RISC-V 的 PLIC 中断号可达 1024——那是 16 KB，不可能。要追中断错误，用 §10 的环形日志，那里有完整序列。
-</div>
-
-<h3>7.4 写入时机：只在失败路径上，且在临界区内</h3>
-<pre><code>#define OSZ_ERR_RET(ss, code) \
-    do { \
-        uint32_t _e = OSZ_E(ss, code); \
-        sz_err_store(_e, OSZ_SITE); \
-        return _e; \
-    } while (0)</code></pre>
-
-<div class="tbl-wrap">
-<table>
-<thead><tr><th style="width:26%">要求</th><th>理由</th></tr></thead>
-<tbody>
-<tr><td>只在 return 前调用</td><td>成功路径不写，避免把“上次的错”冲掉——那是排查线索</td></tr>
-<tr><td>写 16 B 是一次性结构体赋值</td><td>分字段写会被 ISR 打断，产生半新半旧的存档</td></tr>
-<tr><td>不调用 printf / 不加锁</td><td>错误路径可能在中断里、可能在关中断期间，任何阻塞都会扩大故障</td></tr>
-</tbody>
-</table>
-</div>
-
-<div class="redline">
-<b>错误路径不许分配内存。</b>出错往往就是“分配失败”，再去分配等于二次失败，而且会把池的真实水位搞乱。错误槽是<b>静态数组</b>，不是池——这条在评审里被单独确认过。
-</div>
+<h2><span class="no">07</span>错误管理：结构化错误码、双通道与固定现场槽</h2>
+<p class="lead">唯一上游为架构 v0.19.0 §6 / ADR-V；完整目标契约见 <a href="err/错误管理模块详细设计.html">err/错误管理模块详细设计.html</a> v1.0.0。err 拥有码值、描述/策略表与错误槽，不替代业务错误分类、日志环或 Trap 墓志铭。</p>
+<div class="note"><b>本节替换旧草案：</b>固定槽不再使用 err/where/line/ts/file，也不再把 idle、BOOT、SYSTEM 合并。诊断读取采用同锁 16 B 快照，不以 16 B 结构体赋值冒充多字段原子，也不继续签发裸指针 <code>osz_err_get</code>。</div>
+<h3>7.1 错误码、子系统与严重级</h3>
+<pre><code>#define OSZ_E(ss,code)  ((((uint32_t)(ss)&amp;0xFFu)&lt;&lt;16)|((uint32_t)(code)&amp;0xFFFFu))
+#define OSZ_E_SS(e)     (((uint32_t)(e)&gt;&gt;16)&amp;0xFFu)
+#define OSZ_E_CODE(e)   ((uint32_t)(e)&amp;0xFFFFu)
+#define OSZ_SS_ERR      17u</code></pre>
+<p>0 只表示成功；合法报告错误要求 err、ss、code 均非 0。1～16 保持原分配，ERR=17 只追加，下一可用为 18。未知非零组合仍允许写入槽，旧描述端显示原始 ss/code 和 UNKNOWN，不得当成成功。</p>
+<p>severity 不占码位。静态描述表保存完整 code、默认 severity 和可选 flash 文本，阶段策略表可按 BOOT/RUNTIME/RECOVERY 覆盖。两类查询不进入 raise 热路径，FATAL 不自动 panic，由调用方显式进入 arch/log 致命路径。</p>
+<h3>7.2 双通道与报告宏</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:23%">通道</th><th style="width:33%">适用</th><th>目标宏</th></tr></thead><tbody>
+<tr><td>纯返回值</td><td>调用方能够处理的失败</td><td><code>OSZ_ERR_RETURN(err)</code>：不写槽、不写日志</td></tr>
+<tr><td>返回 + 留根</td><td>既要返回又要求诊断保留</td><td><code>OSZ_ERR_RET(ss,code)</code>：基本 raise 后返回完整错误</td></tr>
+<tr><td>void / ISR / BOOT</td><td>无人接收返回值或失败必须留证</td><td><code>OSZ_ERR_RAISE(err)</code>：O(1) 基本槽，无格式化</td></tr>
+<tr><td>扩展现场</td><td>需要 site_event 与一个数值参数</td><td><code>OSZ_ERR_RAISE_LOG(err,site,arg)</code>：先槽、锁外日志</td></tr>
+</tbody></table></div>
+<p>普通可恢复返回值不强制全部打日志。扩展日志记录 <code>event_id=site,arg0=err,arg1=arg</code>，arg 只传句柄、ID、阶段或数值。基本 raise 不调用 log；log 自身失败仅基本 raise 一次，所以最大报告递归深度为 1。</p>
+<h3>7.3 错误槽：N+2、16 B 与一致快照</h3>
+<pre><code>typedef struct osz_err_slot {
+    uint32_t first_err;   /* 本代首发根因；0=EMPTY */
+    uint32_t last_err;    /* 最近错误 */
+    uint32_t count;       /* UINT32_MAX 饱和 */
+    uint32_t first_ts;    /* 首次报告时刻 */
+} osz_err_slot_t;         /* RV32=16 B【算】 */
+static osz_err_slot_t g_err[OSZ_TASK_MAX + 2];</code></pre>
+<ul>
+<li>tid 0..N-1 直接映射任务位置；<code>SYSTEM=N</code>、<code>ISR=N+1</code>，typical N=16 时为 18 槽/288 B。</li>
+<li>current 有效时 tid=0 是合法 idle，使用槽 0；current=NULL 的 BOOT/系统上下文才使用 SYSTEM；嵌套、多源 ISR 共享 ISR 槽。</li>
+<li>首次 raise 写 first/last/count=1/first_ts；后续只改 last 与饱和 count，first/first_ts 保留到显式 clear 或成功任务复用。</li>
+<li>raise、read、clear 使用同一关中断锁；read 复制完整 16 B 后在锁外使用。逐槽遍历不宣称全局同一瞬间。</li>
+<li>任务删除保留旧证据；创建 publish 失败/abort 不清槽；对象发布成功后、离开创建锁前清该 tid 槽，防止新任务继承上一代根因。</li>
+<li>g_err 位于 .bss，暖/冷复位都重新初始化，不声称跨复位持久化；硬 Trap/double-fault 直接写固定墓志铭，不进入通用 raise。</li>
+</ul>
+<h3>7.4 对外诊断接口与错误路径约束</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:38%">接口</th><th>语义</th></tr></thead><tbody>
+<tr><td><code>uint32_t osz_err_read(int32_t idx, osz_err_slot_t *out)</code></td><td>idx=-1 表示当前；同锁复制 16 B；NULL/越界返回 ERR 子码且不污染任何错误槽</td></tr>
+<tr><td><code>uint32_t osz_err_clear(int32_t idx)</code></td><td>任务侧显式整槽清零；ISR 拒绝；read 不隐式 clear</td></tr>
+<tr><td><code>uint32_t osz_err_describe(uint32_t err, osz_err_desc_t *out)</code></td><td>查询静态描述；未知非零码返回 ERR/UNKNOWN，不阻止原错误留槽</td></tr>
+<tr><td><code>uint8_t osz_err_severity(uint32_t err, uint8_t phase)</code></td><td>阶段覆盖优先，其次默认；未知回退 DEGRADED；纯查询，不改变控制流</td></tr>
+</tbody></table></div>
+<p>错误路径不分配内存、不格式化、不在 ISR 写 flash。无 log、日志未初始化、冻结或环覆盖时，只能承诺 first/last/count/first_ts 四项基本证据。旧裸指针 get 没有已发现实现或 C 调用点，本版不作未经验证的 ABI 兼容声明。</p>
 </section>
+
 <!-- ================= 08 ================= -->
 <section id="d8">
 <h2><span class="no">08</span>调度与上下文</h2>
@@ -1687,7 +1629,8 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 <table>
 <thead><tr><th style="width:38%">签名</th><th style="width:10%">本期</th><th>说明</th></tr></thead>
 <tbody>
-<tr><td><code>const osz_err_slot_t *osz_err_get(int idx)</code></td><td>★</td><td><code>idx = -1</code> 取当前上下文</td></tr>
+<tr><td><code>uint32_t osz_err_read(int32_t idx, osz_err_slot_t *out)</code></td><td>★</td><td><code>idx=-1</code> 取当前上下文；同锁复制 16 B 快照</td></tr>
+<tr><td><code>uint32_t osz_err_clear(int32_t idx)</code></td><td></td><td>任务侧显式清理；ISR 拒绝，read 不隐式 clear</td></tr>
 <tr><td><code>void osz_log(uint16_t event_id, uint32_t a, uint32_t b)</code></td><td>★</td><td>BOOT/task/ISR 可写；级别由静态事件表提供，不再传 level/code</td></tr>
 <tr><td><code>uint32_t osz_log_read_open(sz_log_cursor_t *c, uint32_t mode)</code></td><td>★</td><td>OLDEST/NEWEST 开启非破坏游标</td></tr>
 <tr><td><code>uint32_t osz_log_read_next(c,out,max,meta)</code></td><td>★</td><td>每批最多 8 条；meta 给 first/next/skipped，锁外格式化</td></tr>
@@ -1711,7 +1654,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 <tr><td><code>os_mem --leak</code></td><td>§5.11 的三张排序表</td><td><code>osz_mem_leak_scan</code></td></tr>
 <tr><td><code>os_mem --slot &lt;pool&gt; &lt;slot&gt;</code></td><td>单槽全字段（含 site）</td><td>debug 槽表</td></tr>
 <tr><td><code>os_stk</code></td><td>每任务水线与余量百分比</td><td><code>osz_task_stack_free</code></td></tr>
-<tr><td><code>os_err</code></td><td>18 个错误槽的最后一次</td><td><code>osz_err_get</code></td></tr>
+<tr><td><code>os_err</code></td><td>N+2 错误槽的 first/last/count/first_ts</td><td><code>osz_err_read</code>；显式清理用 <code>osz_err_clear</code></td></tr>
 <tr><td><code>os_log</code></td><td>当前/恢复环最近 N 条；分批输出并标明 source/skipped</td><td><code>osz_log_read_open/read_next</code>，锁外格式化</td></tr>
 <tr><td><code>os_log --archive</code></td><td>最新已提交冻结快照，显示 generation/schema</td><td>archive open/read_next/close；与活动环分离</td></tr>
 <tr><td><code>os_log --persist</code></td><td>双槽提交结果、代际或结构化错误</td><td>DFX task <code>osz_log_persist(expected_seq)</code></td></tr>
@@ -1796,7 +1739,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内核详细设计说明 · v1.11.0-draft · 对应架构 v0.18.0 · 2026-12-03<br>新增 ADR-U 与 sem v1.0.0：28 B 有上限计数信号量，FIFO 直接递交，QUEUED/GRANTED/TIMED_OUT 单一终止，GRANTED 在 take 消费前保留 wait_ref 并拒绝他删/信号量删除，静默 delete 仅在 waiters==0 时成立。object v1.0.1 提供 IPC 专用 ALIVE 身份解析，task v1.3.0 拥有公共等待适配器，sched v1.4.0 独占真实切换。TCB 44 B 的 wait_ref 消费量产原 4 B 对齐填充，guard@44、stack@48、四档槽长与 typical 全局 5846/8816/5862/8832 B 不变；BRINGUP 池14为 48 B、任务相关 RAM 较旧账增加 4×N，PERSIST 再各加 20 B。create 仅保留旧源码签名，新增 create_ex 不代表旧二进制或全调用点兼容已证实。目标 RV32 map、QEMU、真实 ISR、故障注入与 WCET 未执行前仍为 UNKNOWN</p>
+<p class="foot">OSZ 内核详细设计说明 · v1.12.0-draft · 对应架构 v0.19.0 · 2026-12-03<br>新增 ADR-V 与 err v1.0.0：ERR=17，16 B 固定槽 first/last/count/first_ts，N+2 直索引区分 idle/BOOT/SYSTEM/ISR，count 饱和，写/read/clear 同锁，公开 read 快照替代裸指针 get；任务删除保留证据，新任务 publish 成功后同创建锁清复用槽。site+arg 作为可选锁外定长日志，基本 raise 不调 log，日志失败只基本 raise 一次。sem v1.0.1、task v1.3.1、mem v2.10.1、log v1.1.1 同步该契约；typical 错误槽仍为 288 B，全局 5846/8816/5862/8832 B 不变，PERSIST 再各加 20 B。create 仅保留旧源码签名，不扩大未经验证的二进制兼容声明。目标 RV32 map、QEMU、真实 ISR、故障注入与 WCET 未执行前仍为 UNKNOWN</p>
 </section>
 
 </div>

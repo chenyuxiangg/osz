@@ -35,7 +35,7 @@ ul,ol{padding-left:23px}li{margin:5px 0}
 <h1>OSZ 任务管理模块 · 详细设计</h1>
 <p class="sub">任务身份、调度状态、生命周期、固定栈池与 BRINGUP 换栈标定</p>
 <div class="meta">
-<span>版本：v1.3.0-draft</span><span>模块：kernel/task</span><span>对应架构：v0.18.0</span><span>全局约定：v1.11.0</span><span>日期：2026-12-03</span><span>基线：main @ 3384f18</span>
+<span>版本：v1.3.1-draft</span><span>模块：kernel/task</span><span>对应架构：v0.19.0</span><span>全局约定：v1.12.0</span><span>日期：2026-12-03</span><span>基线：main @ dcc8c71</span>
 </div>
 </div></header>
 <div class="wrap">
@@ -339,7 +339,7 @@ stack_top  = stack_body + tier_bytes;</code></pre>
 <tr><td><code>sz_task_resolve_locked</code></td><td>句柄三校验 + TASK 类型 + 局部指针</td><td>任务，临界区</td><td>O(1)</td></tr>
 <tr><td><code>sz_tid_take_locked / give_locked</code></td><td>分配/归还诊断索引</td><td>task 内部</td><td>8 字 / O(1)</td></tr>
 <tr><td><code>sz_task_select_pool</code></td><td>量产按 stk_bytes 向上取档</td><td>创建前</td><td>4 次比较</td></tr>
-<tr><td><code>sz_task_publish_locked</code></td><td>NEW→READY、挂 ready 队列、<code>sz_obj_publish_locked</code> 转 ALIVE、写 out</td><td>创建末段，同一临界区</td><td>O(1)</td></tr>
+<tr><td><code>sz_task_publish_locked</code></td><td>NEW→READY、挂 ready 队列、<code>sz_obj_publish_locked</code> 转 ALIVE；成功后清 tid 复用错误槽、写 out</td><td>创建末段，同一临界区；publish 失败不得清旧错误证据</td><td>O(1)</td></tr>
 <tr><td><code>sz_ready_insert / remove</code></td><td>尾插/摘除并同步 ready_map</td><td>关中断</td><td>O(1)</td></tr>
 <tr><td><code>sz_task_ready_map</code></td><td>返回 ready_map 原子快照</td><td>sched，关中断</td><td>O(1)</td></tr>
 <tr><td><code>sz_task_ready_first</code></td><td>返回指定优先级队首，不做优先级决策</td><td>sched/活动策略只读，关中断</td><td>O(1)</td></tr>
@@ -503,6 +503,7 @@ uint32_t sz_ipc_wait_unlink_for_delete_locked(osz_task_t *t);</div>
         sz_task_create_rollback(h, tid);     /* INIT→abort；损坏则留 CORRUPT 现场 */
         return rc;
     }
+    sz_err_task_reuse_locked(tid);            /* ALIVE 已成功；旧证据到此才结束 */
     g_task_ctrl.task_count++;
     *out = h;                                /* 允许抢占前已写好 */
     sz_sched_request_locked(SZ_RESCHED_CREATE);
@@ -510,7 +511,7 @@ uint32_t sz_ipc_wait_unlink_for_delete_locked(osz_task_t *t);</div>
     sz_sched_schedule();
     return 0;
 }</code></pre>
-<p>publish_locked 若因元数据损坏失败，task 必须撤销刚挂接的 READY 关系并回滚 tid；从未成功发布的对象按 abort 语义处理，不得改用 retire 消耗 gen。普通对象解析和业务遍历在整个准备阶段都看不到 INIT。</p>
+<p>publish_locked 若因元数据损坏失败，task 必须撤销刚挂接的 READY 关系并回滚 tid；从未成功发布的对象按 abort 语义处理，不得改用 retire 消耗 gen，也不得清除该 tid 的旧错误槽。只有 publish 成功后，才在同一创建锁内调用 <code>sz_err_task_reuse_locked(tid)</code> 结束上一代错误证据；这样创建回滚保留历史，新任务也不会继承旧 first_err。普通对象解析和业务遍历在整个准备阶段都看不到 INIT。</p>
 
 <h3>7.2 删除与自删除</h3>
 <div class="svgbox"><svg viewBox="0 0 920 480" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="任务删除与自删除时序">
@@ -787,7 +788,7 @@ for_each_alive_task(t) {
 </section>
 
 <p class="foot">OSZ 任务管理模块详细设计 · v1.3.0-draft · 2026-12-03<br>
-唯一上游：架构 v0.18.0 §5.4～5.7 / ADR-N/O/P/Q/R/S/T/U；全局契约：母本 v1.11.0；object v1.0.1 独占 reserve/publish/abort/retire 与 IPC 专用身份解析，调度决策归 sched v1.4.0，上下文/Trap 归 arch v1.1.3，tick 归 hwi v1.1.2，容器与后备块归 struct v2.0.1、mem v2.10.0，sem v1.0.0 通过 task IPC 适配器完成 QUEUED/GRANTED/TIMED_OUT 事务，原始任务事件归 log v1.1.0。READY 挂接与对象 ALIVE 发布必须同锁，发布前失败走 abort 且不消耗 gen；自删除只有离开旧栈后才能 retire。task 若记录 create/delete，只能在对象/队列提交完成后写具名 event_id，不得持任务队列锁做格式化，也不得让日志失败改变生命周期结果。本文不参考现有 task 源码，不将文档检查通过等同于目标算法验证通过。</p>
+唯一上游：架构 v0.19.0 §5.4～5.7 / ADR-N/O/P/Q/R/S/T/U/V；全局契约：母本 v1.12.0；object v1.0.2 独占 reserve/publish/abort/retire 与 IPC 专用身份解析，调度决策归 sched v1.4.0，上下文/Trap 归 arch v1.1.3，tick 归 hwi v1.1.2，容器与后备块归 struct v2.0.1、mem v2.10.1，sem v1.0.1 通过 task IPC 适配器完成 QUEUED/GRANTED/TIMED_OUT 事务，err v1.0.0 独占固定错误槽，原始任务事件归 log v1.1.1。READY 挂接与对象 ALIVE 发布必须同锁，publish 前失败走 abort 且不消耗 gen、不清旧错误证据；publish 成功后同创建锁清 tid 复用槽，任务删除保留旧证据。自删除只有离开旧栈后才能 retire。task 若记录 create/delete，只能在对象/队列提交完成后写具名 event_id，不得持任务队列锁做格式化，也不得让日志失败改变生命周期结果。本文不参考现有 task 源码，不将文档检查通过等同于目标算法验证通过。</p>
 </div>
 </body>
 </html>

@@ -93,7 +93,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ 记录式日志模块 · 详细设计</h1>
 <p class="sub">16 B 事件环：FATAL 原子冻结、暖复位恢复、双槽快照持久化</p>
 <div class="meta">
-<span>版本：v1.1.0-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.16.0</span><span>全局约定：v1.9.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ 11ba770</span>
+<span>版本：v1.1.1-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.19.0</span><span>全局约定：v1.12.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ dcc8c71</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -116,7 +116,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <tr><td>持久化与复位恢复</td><td>可选 .noinit 冻结快照、CRC 校验、双槽归档及代际选择</td><td>普通事件逐条写 flash、panic 中擦写介质、把 CRC 当安全认证</td><td>只有已提交快照可恢复；存储几何和保持能力必须由 board 明确提供</td></tr>
 </tbody></table></div>
 
-<div class="redline"><b>日志不是第二套错误码系统。</b><code>event_id</code> 描述“发生了什么”，<code>owner</code> 描述“谁正在执行”，两个 <code>arg</code> 保存对象、错误码或阶段等原始证据。对象生命周期仍以槽表为准，首发/最近错误仍以错误槽为准，日志不替代它们。</div>
+<div class="redline"><b>日志不是第二套错误码系统。</b><code>event_id</code> 描述“发生了什么”，<code>owner</code> 描述“谁正在执行”，两个 <code>arg</code> 保存对象、错误码或阶段等原始证据。对象生命周期仍以槽表为准，首发/最近错误仍以错误槽为准，日志不替代它们。err v1.0.0 的 RAISE_LOG 先提交基本错误槽，再在锁外调用本模块；log 失败只基本 raise 一次，不写第二条日志，因此最大报告递归深度为 1。</div>
 
 <h3>1.2 设计约束</h3>
 <div class="tbl-wrap"><table>
@@ -425,6 +425,7 @@ typedef struct {
 <tbody>
 <tr><td><code>uint32_t sz_log_init(void)</code></td><td>kernel boot</td><td>调用时系统未并发</td><td>OK / LOG_CFG_ERR</td></tr>
 <tr><td><code>void sz_log_push(event,a,b)</code></td><td>各生产模块</td><td>函数内 lock/unlock</td><td>void；失败写统计/错误槽</td></tr>
+<tr><td><code>void sz_log_reject(err,event)</code></td><td>log 内部失败收口</td><td>短锁/基本错误报告</td><td>rejected 饱和计数 + err 基本 raise；不得再次 push</td></tr>
 <tr><td><code>uint16_t sz_log_oldest_locked()</code></td><td>log 内部</td><td>调用者已持锁</td><td>返回物理槽，不暴露给外部</td></tr>
 <tr><td><code>void sz_log_freeze(void)</code></td><td>arch panic/fatal</td><td>函数内 lock；内部 seal 调用者已持锁</td><td>READY→SEALING→FROZEN；重复 FROZEN 幂等</td></tr>
 <tr><td><code>uint32_t sz_log_persist(expected_seq)</code></td><td>DFX task</td><td>快照复制短锁；存储锁外</td><td>OK / STATE / STALE / IO / CORRUPT / BUSY</td></tr>
@@ -899,8 +900,8 @@ while (!err) {
 <div class="redline"><b>冻结、恢复与双槽提交方向已定，没有阻塞详细设计编码的开放决策。</b>但具体 flash 几何、reset reason、RAM 保持和磨损预算都是板级配置；目标 C sizeof、真实 ISR 抢占、FATAL seal WCET、暖复位、逐窗口掉电和介质寿命实测未完成前必须保持 draft/UNKNOWN，不能由主机模型推断目标硬件已经可靠。</div>
 
 <hr class="sep">
-<p class="foot">OSZ 记录式日志模块详细设计 · v1.1.0-draft · 2026-12-03<br>
-上游：架构 v0.16.0 §7 / ADR-R/S、全局母本 v1.9.0 §10 / §13.4；协作：arch v1.1.3、hwi v1.1.2、mem v2.8.0、task v1.2.3、sched v1.3.3。新增首条 FATAL/panic 同锁冻结、48 B retained 快照头、暖复位 CRC 认证、BOOT 显式 release、DFX 任务双槽持久化和 archive pin。typical RETAIN=y/PERSIST=n 的 log RAM 2112/2124 B，全局 5846/8816/5862/8832 B；PERSIST 再加 20 B，双槽原始下限 4192 B，实际分区依 board 几何。本文不读取旧实现反推目标设计，所有运行验收在执行前均保持 UNKNOWN。</p>
+<p class="foot">OSZ 记录式日志模块详细设计 · v1.1.1-draft · 2026-12-03<br>
+上游：架构 v0.19.0 §7 / ADR-R/S/V、全局母本 v1.12.0 §10 / §13.4；协作：arch v1.1.3、hwi v1.1.2、mem v2.10.1、task v1.3.1、sched v1.4.0、err v1.0.0。err 的 RAISE_LOG 先提交基本错误槽，再在锁外 push；log 失败只基本 raise 一次，不写第二条日志，最大递归深度为 1。首条 FATAL/panic 同锁冻结、48 B retained 快照头、暖复位 CRC 认证、BOOT 显式 release、DFX 任务双槽持久化和 archive pin 保持。typical RETAIN=y/PERSIST=n 的 log RAM 2112/2124 B，全局 5846/8816/5862/8832 B；PERSIST 再加 20 B，双槽原始下限 4192 B，实际分区依 board 几何。本文不读取旧实现反推目标设计，所有运行验收在执行前均保持 UNKNOWN。</p>
 </section>
 
 </div>
