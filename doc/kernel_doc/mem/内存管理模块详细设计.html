@@ -93,11 +93,12 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.8.0-draft</span>
+      <span>版本：v2.9.0-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.16.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.9.0 §4 / §5</span>
+      <span>对应架构：v0.17.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.10.0 §4 / §5</span>
       <span>日期：2026-12-03</span>
+      <span>基线：main @ 5aa3557</span>
     </div>
   </div>
 </header>
@@ -156,8 +157,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <table>
 <thead><tr><th style="width:22%">文档</th><th style="width:26%">回答什么</th><th style="width:22%">改它的触发条件</th><th>本模块怎么用它</th></tr></thead>
 <tbody>
-<tr><td>架构 v0.16.0</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
-<tr><td>全局约定 v1.9.0</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
+<tr><td>架构 v0.17.0</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
+<tr><td>全局约定 v1.10.0</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
 <tr><td>本文</td><td>本模块每个函数、每个字段、每条顺序</td><td>实现变更</td><td>—</td></tr>
 </tbody>
 </table>
@@ -168,7 +169,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.3 目标模型：从架构约束展开</h3>
-<p>本文不从现有实现反推设计。架构 v0.16.0 已确定四区模型、固定池号、对象槽表、量产档位边界、BRINGUP 换栈 ADR-M 与 arch 双帧 ADR-P，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
+<p>本文不从现有实现反推设计。架构 v0.17.0 已确定四区模型、固定池号、对象槽表、量产档位边界、BRINGUP 换栈 ADR-M 与 arch 双帧 ADR-P，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">架构输入</th><th style="width:30%">本模块展开</th><th>不可回退的结果</th></tr></thead><tbody>
 <tr><td>C2 确定性 / C3 可证明</td><td>池 + 位图，分配与释放按固定步骤执行</td><td>对象路径不依赖变长堆搜索</td></tr>
@@ -348,8 +349,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <thead><tr><th style="width:14%">问</th><th style="width:16%">字段</th><th style="width:20%">取值来源</th><th>不能省的理由</th></tr></thead>
 <tbody>
 <tr><td>归谁</td><td><code>owner</code></td><td>创建接口的 <code>owner</code> 参数</td><td>泄漏扫描按它聚合；语义上可以不是创建者</td></tr>
-<tr><td>谁申请</td><td><code>caller</code></td><td><code>sz_cur_id()</code></td><td>A 建 sem 给 B 用：owner=B、caller=A，两者差才是信息</td></tr>
-<tr><td>活了多久</td><td><code>alloc_ts</code></td><td><code>osz_tick_ms()</code></td><td>不记日志也能排年龄</td></tr>
+<tr><td>谁申请</td><td><code>caller</code></td><td>上层锁外调用 <code>sz_cur_id()</code> 后传值</td><td>A 建 sem 给 B 用：owner=B、caller=A，两者差才是信息</td></tr>
+<tr><td>活了多久</td><td><code>alloc_ts</code></td><td>上层锁外调用 <code>osz_tick_ms()</code> 后传值</td><td>不记日志也能排年龄</td></tr>
 <tr><td>哪一行</td><td><code>site</code></td><td>调用点 <code>OSZ_SITE</code> 字面量</td><td>debug 专用，把范围从“哪个任务”缩到“哪行”</td></tr>
 </tbody>
 </table>
@@ -403,20 +404,20 @@ static uint8_t   g_qn[OSZ_POOL_NR];   /* 条数；写位 = (qh + qn) % D */
 
 BUILD_BUG_ON(sizeof(sz_quar_t) != 8);</code></pre>
 
-<p>它存在的唯一理由是：<b>让“释放后继续写”这件事留下物理证据</b>。槽一旦被复用，越界写坏的是别人的数据，现场与肇事者完全无关；隔离区在“释放”和“可用”之间插一段 8 次分配的等待，让越界写落在还没人用的槽上。</p>
+<p>它存在的唯一理由是：<b>让“释放后继续写”这件事留下物理证据</b>。槽一旦被复用，越界写坏的是别人的数据，现场与肇事者完全无关；隔离区在“释放”和“可用”之间插一段 8 次合法 create attempt的等待，让越界写落在还没人用的槽上。</p>
 
 <div class="tbl-wrap">
 <table>
 <thead><tr><th style="width:14%">构建</th><th style="width:10%">D</th><th style="width:26%">释放后槽状态</th><th>代价</th></tr></thead>
 <tbody>
-<tr><td>release</td><td>0</td><td>直接 <code>SZ_ST_DEAD</code>，下次分配可复用</td><td>0 B；gen++ 与摘链表照走，UAF 判定不受影响</td></tr>
+<tr><td>release</td><td>0</td><td>直接 <code>SZ_ST_DEAD</code>，下次分配可复用</td><td>0 B；gen=next(gen) 与摘链表照走，UAF 判定不受影响</td></tr>
 <tr><td>debug</td><td>8</td><td>停在 <code>SZ_ST_QUAR</code>，位图不清</td><td>13×8×8 = 832 B + 指针表 26 B，且最多 8 槽被扣住不还</td></tr>
 </tbody>
 </table>
 </div>
 
 <div class="note">
-<b>为什么不能只靠槽表的 <code>state == SZ_ST_QUAR</code>，非要一个独立数组。</b>因为<b>放行必须 O(1)</b>：每次分配前要放行“该池隔离最久的那一条”，靠槽表就得扫完该池全部槽才知道谁最老，最坏 48 次比较，违反 §1.4 的 C1。独立 FIFO 读一次读指针就出队。这是它唯一不可替代的价值，也是它与 <code>sz_slot_t</code> <b>不重复</b>的根本原因：槽表答“现在谁占着”，隔离区答“刚被谁放掉、还差几次放行”。
+<b>为什么不能只靠槽表的 <code>state == SZ_ST_QUAR</code>，非要一个独立数组。</b>因为<b>放行必须 O(1)</b>：每次合法 create attempt 取位图前要放行“该池隔离最久的那一条”，靠槽表就得扫完该池全部槽才知道谁最老，最坏 48 次比较，违反 §1.4 的 C1。独立 FIFO 读一次读指针就出队。这是它唯一不可替代的价值，也是它与 <code>sz_slot_t</code> <b>不重复</b>的根本原因：槽表答“现在谁占着”，隔离区答“刚被谁放掉、还差几次放行”。
 </div>
 
 <div class="note">
@@ -549,7 +550,7 @@ BUILD_BUG_ON(BRINGUP_TASK_MAX &gt; 255);</code></pre>
 <!-- ================= 03 ================= -->
 <section id="m3">
 <h2><span class="no">03</span>依赖设计</h2>
-<p class="lead">本模块在依赖图里处于“最底层但不孤立”的位置：它被几乎所有模块调用，自己又必须依赖上下文识别与时间源。这两条依赖如果断掉，就不是编译错误，而是字段全填 <code>OSZ_ID_NONE</code>。</p>
+<p class="lead">mem 拥有池、位图、槽表和隔离区的物理存储，不拥有对象业务生命周期。caller 与 now_ms 由 object 的上层在锁外采集后作为值参数一路传入，mem/object 均不反调 sched/hwi。</p>
 
 <h3>3.1 头文件依赖</h3>
 
@@ -561,16 +562,14 @@ BUILD_BUG_ON(BRINGUP_TASK_MAX &gt; 255);</code></pre>
 <tr><td><code>object.h</code></td><td>kernel/comm</td><td><b>强</b></td><td><code>osz_obj_t</code>、<code>osz_task_t</code>、<code>OSZ_OT_*</code> 类型码</td></tr>
 <tr><td><code>osz_cfg.h</code></td><td>构建生成</td><td><b>强</b></td><td><code>OSZ_POOL_NR</code>、各区容量、<code>OSZ_DEBUG</code>、BRINGUP 三项容量配置</td></tr>
 <tr><td><code>dlink.h</code></td><td>kernel/struct</td><td>弱（仅 heap 可选）</td><td>仅当堆保留链表实现时需要；新模型不用</td></tr>
-<tr><td><code>sched.h</code></td><td>kernel/base/schedule</td><td><b>强</b>（仅一个函数）</td><td><code>sz_cur_id()</code>，填 <code>caller</code></td></tr>
-<tr><td><code>tick.h</code></td><td>kernel/drivers/hwi</td><td><b>强</b>（仅一个函数）</td><td><code>osz_tick_ms()</code>，填 <code>alloc_ts</code>；由 hwi v1.1.2 提供唯一毫秒时间源</td></tr>
+<tr><td><code>sched.h</code></td><td>kernel/base/schedule</td><td>仅上层</td><td>上层锁外调用 <code>sz_cur_id()</code> 后传 caller；mem 不直接包含/调用</td></tr>
+<tr><td><code>tick.h</code></td><td>kernel/drivers/hwi</td><td>仅上层</td><td>上层锁外调用 <code>osz_tick_ms()</code> 后传 now_ms；hwi v1.1.2 仍是唯一毫秒时间源</td></tr>
 <tr><td><code>panic.h</code></td><td>kernel/comm</td><td>弱</td><td>断言失败与堆损坏时的停机上报告</td></tr>
 </tbody>
 </table>
 </div>
 
-<div class="redline">
-<b>对本模块而言，“强依赖”的判据是：拿掉它就无法填出槽表。</b><code>sched.h</code> 与 <code>tick.h</code> 各只提供一个函数，缺了它们，<code>caller</code> 与 <code>alloc_ts</code> 就得填假值。因此 <code>OSZ_MEM_ALLOC_TS=y</code> 必须派生 <code>OSZ_NEED_TICK=y</code>；只有连 alloc_ts 及其报告能力一起显式裁剪时才允许移除 tick，禁止保留永远返回 0 的时间桩。身份字段的保留与能力裁剪边界见 §9.4。
-</div>
+<div class="redline"><b>值参数切断反向依赖。</b>对象创建入口在关中断前调用 sched/hwi 的唯一取值接口，再把 caller/now_ms 传给 reserve。mem 只存值，object 只写账本；二者移除 sched.h/tick.h 后仍可通过显式输入完成全部算法。禁止在锁内补读上下文或用永远为 0 的时间桩。</div>
 
 <h3>3.2 向上依赖的具体符号</h3>
 
@@ -578,8 +577,8 @@ BUILD_BUG_ON(BRINGUP_TASK_MAX &gt; 255);</code></pre>
 <table>
 <thead><tr><th style="width:26%">符号</th><th style="width:22%">提供者</th><th style="width:16%">调用频率</th><th>为什么不能内联复制一份</th></tr></thead>
 <tbody>
-<tr><td><code>sz_cur_id()</code></td><td>调度模块</td><td>每次创建</td><td>当前上下文由调度器唯一维护；内存模块自己缓存会与切换时机错位</td></tr>
-<tr><td><code>osz_tick_ms()</code></td><td>hwi 中断管理模块</td><td>每次创建</td><td>时间源必须单点，否则槽表时间与日志时间对不上；tick 直接累加周期，读取本身不加锁</td></tr>
+<tr><td><code>sz_cur_id()</code></td><td>调度模块（由上层锁外调用）</td><td>每次创建</td><td>当前上下文由调度器唯一维护；mem 不缓存、不直接调用</td></tr>
+<tr><td><code>osz_tick_ms()</code></td><td>hwi（由上层锁外调用）</td><td>每次创建</td><td>时间源必须单点；mem/object 接收 now_ms，不另造时间源</td></tr>
 <tr><td><code>OSZ_INT_LOCK/UNLOCK</code></td><td>架构层</td><td>每次分配释放</td><td>关中断的实现与 hart 数有关，不能在通用层写死</td></tr>
 <tr><td><code>osz_panic(reason)</code></td><td>comm</td><td>仅断言失败</td><td>停机上报告要带墓志铭，只有 DFX 侧能写</td></tr>
 </tbody>
@@ -597,9 +596,10 @@ BUILD_BUG_ON(BRINGUP_TASK_MAX &gt; 255);</code></pre>
 <table>
 <thead><tr><th style="width:22%">调用方</th><th style="width:26%">用哪个接口</th><th style="width:14%">上下文</th><th>约束</th></tr></thead>
 <tbody>
-<tr><td>task 模块</td><td><code>sz_stack_alloc</code> / <code>sz_obj_destroy</code></td><td>任务上下文</td><td>按需求档位创建；该档耗尽即失败，exhaust_cnt 记录缺口</td></tr>
-<tr><td>ipc 模块</td><td><code>sz_obj_create</code>（pool 5/6/7）</td><td>任务 <b>或 ISR</b></td><td>ISR 里创建信号量必须合法，关中断窗口不可省</td></tr>
-<tr><td>softtimer</td><td><code>sz_obj_create</code>（pool 8）</td><td>定时器回调</td><td>回调里创建/删除必须可在中断上下文完成</td></tr>
+<tr><td>object 模块</td><td>池/槽表存储、位图原语、每池隔离 FIFO</td><td>任务 / ISR</td><td>object 独占对象状态迁移；mem 不反调 task/hwi</td></tr>
+<tr><td>task 模块</td><td><code>sz_obj_reserve/publish_locked/abort</code>、固定栈池</td><td>任务上下文</td><td>按需求档位创建；READY 挂接与 ALIVE 发布必须同锁</td></tr>
+<tr><td>ipc 模块</td><td>object 创建事务（pool 5/6/7）</td><td>任务 <b>或 ISR</b></td><td>只有完整初始化后的简单对象才可发布；ISR 路径不得阻塞</td></tr>
+<tr><td>softtimer</td><td>object 创建事务（pool 8）</td><td>定时器回调</td><td>是否允许在途删除由 softtimer 模块另行约束</td></tr>
 <tr><td>应用层</td><td><code>osz_mem_alloc</code> / <code>osz_mem_free</code></td><td>仅任务上下文</td><td>slab 可，heap 只允许初始化阶段</td></tr>
 <tr><td>shell</td><td><code>osz_mem_leak_scan</code> / 池统计</td><td>shell 任务</td><td>只读，不许改变任何池状态</td></tr>
 <tr><td>DFX</td><td>槽表直读（只读指针）</td><td>任意</td><td>只读，且必须容忍 <code>slot_cnt=0</code> 的空池</td></tr>
@@ -880,7 +880,7 @@ static inline int sz_heap_ptr_ok(void *p)
 </div>
 
 <div class="warn">
-<b>精确合计与架构 v0.16.0 §12 对齐。</b>本表只统计量产固定池及对象/静态控制块，内存模块自身仍为 2990 / 5932 B；加上任务控制块 320 B、arch context 256 B、arch rt 8 B、任务 <code>min_sp</code> 64 B、DFX 墓志铭环 80 B 与 hwi 固定状态 16 / 32 B，无 log 的单策略基线为 <b>3734 / 6692 B</b>，启用运行时策略框架为 3750 / 6708 B。typical LOG=y、RETAIN=y、PERSIST=n 的 log 为记录环 2048 B + 控制块 16/28 B + retained 头 48 B，即 <b>2112 / 2124 B</b>；单策略总账 <b>5846 / 8816 B</b>，运行时策略 <b>5862 / 8832 B</b>。PERSIST=y 再各加 20 B，分别为 <b>5866 / 8836 / 5882 / 8852 B</b>；RETAIN=n 保持旧 5798/8768/5814/8784 B，LOG=0 完整扣除 log 项。双槽介质按 log §4.4 和 board 几何另计，不占 RAM。hwi typical 33 项路由表 528 B 位于 flash；driver cb/cb_arg 每启用实例 8 B 归驱动。reader/archive 工作区归 log 调用方。arch 调度/中断/异常栈另计 4096 B，任务执行栈按四区预算另计。typical 槽数仍为 107，对象区 94 槽与栈区 13 槽守卫不重复记账。BRINGUP 的 TCB、context、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
+<b>精确合计与架构 v0.17.0 §12 对齐。</b>本表只统计量产固定池及对象/静态控制块，内存模块自身仍为 2990 / 5932 B；加上任务控制块 320 B、arch context 256 B、arch rt 8 B、任务 <code>min_sp</code> 64 B、DFX 墓志铭环 80 B 与 hwi 固定状态 16 / 32 B，无 log 的单策略基线为 <b>3734 / 6692 B</b>，启用运行时策略框架为 3750 / 6708 B。typical LOG=y、RETAIN=y、PERSIST=n 的 log 为记录环 2048 B + 控制块 16/28 B + retained 头 48 B，即 <b>2112 / 2124 B</b>；单策略总账 <b>5846 / 8816 B</b>，运行时策略 <b>5862 / 8832 B</b>。PERSIST=y 再各加 20 B，分别为 <b>5866 / 8836 / 5882 / 8852 B</b>；RETAIN=n 保持旧 5798/8768/5814/8784 B，LOG=0 完整扣除 log 项。双槽介质按 log §4.4 和 board 几何另计，不占 RAM。hwi typical 33 项路由表 528 B 位于 flash；driver cb/cb_arg 每启用实例 8 B 归驱动。reader/archive 工作区归 log 调用方。arch 调度/中断/异常栈另计 4096 B，任务执行栈按四区预算另计。typical 槽数仍为 107，对象区 94 槽与栈区 13 槽守卫不重复记账。BRINGUP 的 TCB、context、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
 </div>
 
 <h3>4.7 链接脚本要提供的段</h3>
@@ -960,8 +960,8 @@ NOTE suggested_tier 仅由 BRINGUP 数据初筛；量产仍须叠加静态调用
 <tr><td><code>sz_bitmap_first_free</code></td><td>取本池第一个空闲位</td><td>任务 / ISR</td><td>调用者负责</td><td>8 word 比较</td></tr>
 <tr><td><code>sz_bitmap_set / clr</code></td><td>置位 / 清位</td><td>任务 / ISR</td><td>调用者负责</td><td>3 条</td></tr>
 <tr><td><code>sz_bitmap_count_free</code></td><td>统计空闲数</td><td>仅 shell</td><td>不需要</td><td>8 次 popc</td></tr>
-<tr><td><code>sz_slot_take</code></td><td>取槽 + 写槽表</td><td>任务 / ISR</td><td><b>必须在内</b></td><td>~30 条</td></tr>
-<tr><td><code>sz_slot_release</code></td><td>gen++ + 摘链 + 计数</td><td>任务 / ISR</td><td><b>必须在内</b></td><td>~15 条</td></tr>
+<tr><td><code>sz_obj_reserve</code></td><td>取槽 + 写 INIT 账本</td><td>任务 / ISR</td><td><b>状态提交在内；长载荷在锁外</b></td><td>O(1)，目标指令数 UNKNOWN</td></tr>
+<tr><td><code>sz_obj_retire_locked</code></td><td>gen/state + 计数 + 隔离</td><td>任务 / ISR</td><td><b>仅 object 退休在内；子类先摘链</b></td><td>O(1)，子类上界另算</td></tr>
 <tr><td><code>sz_stack_alloc</code></td><td>档位选择 + 耗尽</td><td>任务上下文</td><td><b>必须在内</b></td><td>1 次取槽</td></tr>
 <tr><td><code>sz_slab_class</code></td><td>字节数 → 档位</td><td>任意</td><td>不需要</td><td>4 次比较</td></tr>
 <tr><td><code>sz_heap_carve</code></td><td>切分 / 合并 / 首次适配</td><td>任务上下文</td><td><b>必须在内</b></td><td>O(n) 块数</td></tr>
@@ -1017,51 +1017,15 @@ static inline void sz_bitmap_clr(uint8_t pid, int s)
 </table>
 </div>
 
-<h3>5.3 取槽与归还</h3>
-<p>取槽是<b>唯一允许写槽表的入口</b>。这个收口很重要：一旦允许别处直接写槽表，<code>used/hwm</code> 就会和位图不一致，而两者不一致是最难查的一类 bug——现象是“池显示还有空槽，但分配一直失败”。</p>
-
-<pre><code>/* 调用者必须已关中断 */
-static uint32_t sz_slot_take(uint8_t pid, uint8_t type,
-                             osz_id_t owner, osz_hdl_t *out,
-                             const char *site)
-{
-    sz_pool_t *p = &amp;g_pools[pid];
-    int s = sz_bitmap_first_free(pid);
-    if (s &lt; 0)
-        return OSZ_E(OSZ_SS_MEM, OSZ_ERR_NOMEM);
-
-    sz_slot_t *sl = &amp;p-&gt;slots[s];
-    uint32_t gen = sl-&gt;gen_st &amp; 0xFFFFFu;      /* 沿用旧 gen */
-
-    sl-&gt;gen_st   = (SZ_ST_ALLOC &lt;&lt; 24)
-                 | ((uint32_t)type &lt;&lt; 20) | gen;
-    sl-&gt;owner    = (uint16_t)owner;
-    sl-&gt;caller   = (uint16_t)caller;            /* 传入，不在内取 */
-    sl-&gt;alloc_ts = osz_tick_ms();
-    sz_bitmap_set(pid, s);
-    p-&gt;used++;
-    if (p-&gt;used &gt; p-&gt;hwm) p-&gt;hwm = p-&gt;used;
-
-    *out = OSZ_H_MAKE(pid, (uint8_t)s, gen);    /* 最后给 */
-    return 0;
-}</code></pre>
-
-<div class="warn">
-<b><code>caller</code> 作为参数传入，不在函数内调 <code>sz_cur_id()</code>。</b>因为本函数在关中断窗口内，而 §3.2 已说明关中断后读当前上下文可能撕裂。所以调用方必须<b>在关中断之前</b>取好 <code>caller</code> 并传进来。这一条如果写错，现象是“偶发的 caller 指向错误任务”，而在单任务测试里永远复现不了。
-</div>
-
-<pre><code>/* 调用者必须已关中断；gen 在此 +1 */
-static void sz_slot_release(sz_pool_t *p, int s)
-{
-    sz_slot_t *sl = &amp;p-&gt;slots[s];
-
-    sl-&gt;gen_st = (SZ_ST_QUAR &lt;&lt; 24)
-               | (sl-&gt;gen_st &amp; 0x0FFFFFFFu);
-    sl-&gt;gen_st += 1;              /* 旧句柄立即失效 */
-    p-&gt;used--;
-    /* release 构建：位图立即清，槽立即可复用 */
-    sz_bitmap_clr(p-&gt;id, s);
-}</code></pre>
+<h3>5.3 取槽与归还：mem 供存储，object 管事务</h3>
+<p><code>sz_bitmap_first_free/set/clr</code> 是 mem 的物理原语；<code>sz_obj_reserve/publish/abort/retire</code> 是 object 的状态事务。<b>v2.9.0 起 mem 不再保留另一套 sz_slot_take/sz_slot_release 业务算法。</b>对象头、槽表、used/hwm 与位图只能由 object 的同一临界区事务联合修改，task/IPC 不得直接写字段。</p>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">层次</th><th style="width:34%">拥有内容</th><th style="width:22%">允许动作</th><th>明确禁止</th></tr></thead><tbody>
+<tr><td>mem</td><td>base/slot_size/slot_cnt/slots、位图数组、隔离 FIFO 存储</td><td>建池、首代初始化、O(1) 位图查询与置清</td><td>决定 READY/pend 摘链、直接调 sched/hwi</td></tr>
+<tr><td>object</td><td>gen/state/type、owner/caller/ts、used/hwm 一致性</td><td>reserve→INIT、publish/abort、子类摘链后的 retire</td><td>取槽即 ALIVE、通用核心回调子类 detach</td></tr>
+<tr><td>task / IPC / SWT</td><td>子类载荷和外部关系</td><td>锁外准备长载荷；锁内完成关系挂接/摘除</td><td>直接写 gen_st、绕过事务清位图</td></tr>
+</tbody></table></div>
+<p>建池时必须对每个槽显式写 <code>gen=1 / type=池类型 / state=FREE</code>，并把对象头置为对应 FREE 镜像；不得依赖 .bss 全零首代。这样 pool0/slot0 的首个句柄是 <code>0x00000001</code>，不等于 OSZ_H_NULL。完整伪码、错误返回与提交点见 object v1.0.0 §7.1～§7.5。</p>
+<div class="warn"><b>caller/now_ms 都是值参数。</b>上层在关中断前调用 <code>sz_cur_id()</code> 与 <code>osz_tick_ms()</code>，再传入 reserve。reserve 先通过 pool/type 校验，至多推进一条隔离项，再查位图；INIT 只保留资源，普通 resolver 与业务 walker 不可见。</div>
 
 <h3>5.4 栈档位与耗尽</h3>
 <pre><code>/* base_id 由 stack_size 决定；只访问这一座池 */
@@ -1153,48 +1117,39 @@ static void sz_heap_coalesce(sz_heap_blk_t *b)
 <b>尾标记是“反向合并”的唯一依据。</b>没有它，要合并前一块就必须维护前驱指针（bestfit 的 <code>prev_size</code> 就是干这个的，占 4 B 且要保证每次切分都同步更新两处）。尾标记把“前块大小”存在<b>本块头部前 4 字节</b>，切分时只需写一次，读时一次 load——这就是省下 4 B 并保持合并能力的机理。
 </div>
 
-<h3>5.7 隔离区</h3>
-<pre><code>/* 入队：队满先强制放行最老一条，绝不覆盖 */
-static void sz_quarantine_push(uint8_t pid, uint8_t slot, uint32_t gen)
-{
-    uint8_t t;
+<h3>5.7 隔离区：固定 FIFO 与 create attempt</h3>
+<p>mem 提供每池 <code>g_quar[16][8]</code>、<code>g_qh[16]</code> 与 <code>g_qn[16]</code> 的静态存储；object 在同一把中断锁内执行 preflight/push/expire。release 深度为 0，数组与相关符号完整裁剪。</p>
+<pre><code>/* object 锁内调用；now_ms 已由上层锁外采集 */
+quar_preflight_locked(pid):             /* 必须在目标 DEAD/gen 写入前 */
+#if OSZ_QUAR_DEPTH == 8
+    if g_qn[pid] == 8:
+        return quar_expire_locked(pid)  /* 先放行，禁止覆盖未到期项 */
+#endif
+    return 0
 
-    if (g_qn[pid] == OSZ_QUAR_DEPTH)
-        sz_quarantine_expire(pid);       /* 关键：不能直接覆盖 */
-    t = (uint8_t)((g_qh[pid] + g_qn[pid]) % OSZ_QUAR_DEPTH);
-    g_quar[pid][t].ts = osz_tick_ms();
-    g_quar[pid][t].gs = SZ_Q_MAKE(gen, slot);
-    g_qn[pid]++;
-}</code></pre>
+quar_push_locked(pid, slot, gen, now_ms):
+#if OSZ_QUAR_DEPTH == 8
+    if g_qn[pid] &gt;= 8: return CORRUPT /* 预检缺失；不得事后补救 */
+    tail = (g_qh[pid] + g_qn[pid]) % 8
+    g_quar[pid][tail] = { gs=pack(gen,slot), ts=now_ms }
+    g_qn[pid]++
+#endif
+    return 0
 
-<pre><code>/* 每次分配前调用：放行该池最老的一条 */
-static void sz_quarantine_expire(uint8_t pid)
-{
-    sz_quar_t *q;
-    sz_slot_t *s;
-    uint32_t   sl;
-
-    if (g_qn[pid] == 0) return;
-    q  = &amp;g_quar[pid][g_qh[pid]];
-    sl = SZ_Q_SLOT(q);
-    s  = &amp;g_pools[pid].slots[sl];
-
-    /* 只有“仍在隔离、且还是那一代”才清位图 */
-    if (((s-&gt;gen_st &gt;&gt; 24) &amp; 0xFFu) == SZ_ST_QUAR &amp;&amp;
-        (s-&gt;gen_st &amp; 0xFFFFFu) == SZ_Q_GEN(q))
-        sz_bitmap_clr(pid, sl);
-
-    g_qh[pid] = (uint8_t)((g_qh[pid] + 1) % OSZ_QUAR_DEPTH);
-    g_qn[pid]--;
-}</code></pre>
-
-<div class="warn">
-<b>隔离区的“到期”是按分配次数，不是按时间。</b>按时间会在“系统空闲 10 分钟”后一次性放出一批槽，此时越界写早就发生了；按次数能保证“这 8 次分配之间没人碰过它”，因果关系清晰。所以 <code>ts</code> 只用于报表展示，不参与判定。
-</div>
-
-<div class="warn">
-<b>v2.1 有两个实现错误，v2.2 已修，记在这里防止回退。</b>一是原来只有一个 <code>g_quar_head</code>：push 写它再前移，expire 读它却<b>不前进</b>——第二次 expire 读回同一条、<code>ts==0</code> 直接返回，该池此后永久空转，隔离深度实际只有 0~1。二是 push 无条件覆盖目标位置，连续 free 超过 8 次时被覆盖的那条<b>位图永远不清，该槽永久泄漏</b>。<b>“深度 8”不是安全边界，只是“刚好不覆盖”的巧合。</b>改成 head + count 双指针、队满先 expire 之后，这两条都不成立。
-</div>
+quar_expire_locked(pid):
+    if g_qn[pid] == 0: return 0
+    q = g_quar[pid][g_qh[pid]]
+    s = g_pools[pid].slots[SZ_Q_SLOT(q)]
+    if s.state != QUAR || s.gen != SZ_Q_GEN(q):
+        return CORRUPT               /* 不清位图、不丢弃损坏证据 */
+    poison_control_after_header(...)
+    s.state = DEAD                  /* gen/type/owner 证据保留 */
+    bitmap_clr(pid,SZ_Q_SLOT(q))
+    g_qh[pid] = (g_qh[pid] + 1) % 8
+    g_qn[pid]--
+    return 0</code></pre>
+<div class="warn"><b>到期按每池合法 create attempt，不按 tick。</b>reserve 通过基本 pool/type 校验后、取位图前至多 expire 一条；随后无论 publish、NOMEM 或 abort，本次 attempt 不重复推进。这样池全被 QUAR 占住时仍能逐条放行，不会发生“没有空槽所以无法回收、没有回收所以永远没有空槽”的自锁。</div>
+<div class="warn"><b>retire 队满预检必须先于目标 DEAD/gen 写入。</b>状态/gen 不符返回 CORRUPT，目标对象与账本不变；预检成功后的 push 不得再 expire，也不能覆盖未到期项。ts 仅用于诊断展示，不参与到期判断；debug QUAR 真实占物理槽，容量验收看 release。</div>
 
 <h3>5.8 泄漏扫描</h3>
 <pre><code>static sz_leak_row_t *sz_leak_find_or_add(sz_leak_row_t *rows,
@@ -1291,7 +1246,7 @@ static inline int sz_slot_guard_ok(void *slot_mem, uint16_t sz)
 <tr><td>1</td><td>读四个链接符号，算各区起址</td><td>先建池再读符号：<code>base</code> 是野值</td></tr>
 <tr><td>2</td><td>位图全填 1，再把 <code>[0, slot_cnt)</code> 清 0</td><td>反过来会把哨兵位清掉，<code>ctz</code> 可能返回 255</td></tr>
 <tr><td>3</td><td>写 16 个池描述符（含 <code>slot_cnt=0</code> 的空池）</td><td>空池不写：句柄 pool 域指向它时读到垃圾 <code>slot_cnt</code></td></tr>
-<tr><td>4</td><td>槽表全清 0，状态置 FREE</td><td>—</td></tr>
+<tr><td>4</td><td>逐槽写 FREE、池 type、gen=1，清 owner/caller/ts/site；对象头同步 FREE</td><td>槽表全 0 会让 pool0/slot0 首代句柄等于 NULL</td></tr>
 <tr><td>5</td><td>堆两端写哨兵，建首个空闲块</td><td>先建块后写哨兵：首块 <code>size</code> 可能覆盖尾哨兵</td></tr>
 <tr><td>6</td><td>BRINGUP：初始化任务记录与后备区首块，布公共栈守卫并整栈填毒</td><td>漏掉则首次调度无法区分 NEW/FREE，或把上电垃圾算进高水位</td></tr>
 </tbody>
@@ -1303,7 +1258,7 @@ static inline int sz_slot_guard_ok(void *slot_mem, uint16_t sz)
     sz_layout_from_linker();       /* ① 起址与容量 */
     sz_bitmap_init_all();          /* ② 全 1，再按 cnt 清 0 */
     sz_pools_init();               /* ③ 16 个描述符 */
-    sz_slots_clear_all();          /* ④ 槽表归零 */
+    sz_slots_init_all();           /* ④ 每槽 FREE/type/gen=1，非 .bss 全零首代 */
     sz_heap_init();                /* ⑤ 哨兵 + 首块 */
 #if OSZ_CFG_BRINGUP_STACK_SWAP
     sz_swap_init();                /* ⑥ 记录 FREE、后备首块、公共守卫与填毒 */
@@ -1512,7 +1467,7 @@ DEAD(task:5)    3    360      42  app/xfer.c:57</code></pre>
   <text x="440" y="302" font-size="9" fill="#7a8494" text-anchor="middle">失败 → 直接返回 NULL</text>
 
   <rect x="700" y="180" width="170" height="52" rx="7" fill="#eef7f2" stroke="#1d7a54"/>
-  <text x="785" y="200" font-size="10.5" fill="#14543a" text-anchor="middle" font-weight="700">sz_slot_take</text>
+  <text x="785" y="200" font-size="10.5" fill="#14543a" text-anchor="middle" font-weight="700">sz_obj_reserve → INIT</text>
   <text x="785" y="217" font-size="9" fill="#3a4454" text-anchor="middle">位图取槽 + 写槽表</text>
 
   <line x1="785" y1="232" x2="785" y2="252" stroke="#1d7a54" stroke-width="1.4" marker-end="url(#mb2)"/>
@@ -1550,77 +1505,18 @@ DEAD(task:5)    3    360      42  app/xfer.c:57</code></pre>
 </tbody></table></div>
 <div class="redline"><b>量产不允许“先建后扩”。</b>固定栈的执行基址不能迁移，创建前选错档只能改配置。BRINGUP_STACK_SWAP 是另一套互斥构建：它不改变执行基址，只按 §7.6 在同基址运行区与后备区之间复制有效镜像。</div>
 
-<h3>7.3 释放与隔离的状态迁移</h3>
-
-<div class="svgbox">
-<svg viewBox="0 0 900 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="槽状态迁移">
-  <defs>
-    <marker id="mc1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
-      <path d="M0,0 L7,3.2 L0,6.4 z" fill="#8d97a6"/>
-    </marker>
-    <marker id="mc2" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
-      <path d="M0,0 L7,3.2 L0,6.4 z" fill="#c0392b"/>
-    </marker>
-    <marker id="mc3" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
-      <path d="M0,0 L7,3.2 L0,6.4 z" fill="#a05a00"/>
-    </marker>
-  </defs>
-
-  <rect x="110" y="70" width="170" height="62" rx="9" fill="#f2f4f7" stroke="#8d97a6"/>
-  <text x="195" y="95" font-size="12" fill="#4a5464" text-anchor="middle" font-weight="700">FREE</text>
-  <text x="195" y="113" font-size="9.5" fill="#7a8494" text-anchor="middle">state=0 / 位图 0</text>
-
-  <rect x="620" y="70" width="170" height="62" rx="9" fill="#eef7f2" stroke="#1d7a54"/>
-  <text x="705" y="95" font-size="12" fill="#14543a" text-anchor="middle" font-weight="700">ALLOC</text>
-  <text x="705" y="113" font-size="9.5" fill="#3a4454" text-anchor="middle">state=1 / 位图 1</text>
-
-  <rect x="620" y="300" width="170" height="62" rx="9" fill="#fdf3e4" stroke="#a05a00"/>
-  <text x="705" y="325" font-size="12" fill="#7a4400" text-anchor="middle" font-weight="700">QUAR</text>
-  <text x="705" y="343" font-size="9.5" fill="#5c4a2e" text-anchor="middle">state=2 / 位图仍 1</text>
-
-  <rect x="110" y="300" width="170" height="62" rx="9" fill="#fdeeec" stroke="#c0392b"/>
-  <text x="195" y="325" font-size="12" fill="#8e2a1f" text-anchor="middle" font-weight="700">DEAD</text>
-  <text x="195" y="343" font-size="9.5" fill="#8e2a1f" text-anchor="middle">state=3 / 位图 0</text>
-
-  <line x1="280" y1="101" x2="612" y2="101" stroke="#8d97a6" stroke-width="1.5" marker-end="url(#mc1)"/>
-  <text x="446" y="86" font-size="10" fill="#24313f" text-anchor="middle">分配成功，gen 不变</text>
-  <text x="446" y="122" font-size="9" fill="#7a8494" text-anchor="middle">旧句柄继续有效</text>
-
-  <line x1="705" y1="132" x2="705" y2="292" stroke="#a05a00" stroke-width="1.5" marker-end="url(#mc3)"/>
-  <text x="717" y="200" font-size="10" fill="#7a4400">释放</text>
-  <text x="717" y="217" font-size="10" fill="#7a4400">gen + 1</text>
-  <text x="717" y="236" font-size="9" fill="#8e6a2f">旧句柄立即失效</text>
-
-  <line x1="620" y1="331" x2="288" y2="331" stroke="#8d97a6" stroke-width="1.5" marker-end="url(#mc1)"/>
-  <text x="454" y="322" font-size="10" fill="#24313f" text-anchor="middle">D 次分配后到期</text>
-  <text x="454" y="350" font-size="9" fill="#7a8494" text-anchor="middle">debug D=8；release 不经过此态</text>
-
-  <path d="M195,292 L195,140" stroke="#c0392b" stroke-width="1.5" fill="none" stroke-dasharray="6 4" marker-end="url(#mc2)"/>
-  <text x="205" y="215" font-size="10" fill="#8e2a1f">再次分配</text>
-  <text x="205" y="232" font-size="9" fill="#8e2a1f">复用槽，gen 不变</text>
-
-  <path d="M660,132 L470,290" stroke="#c0392b" stroke-width="1.4" fill="none" stroke-dasharray="5 4" marker-end="url(#mc2)"/>
-  <text x="540" y="200" font-size="9.5" fill="#8e2a1f" transform="rotate(38 540 200)">release（D=0）直接到 DEAD</text>
-
-  <text x="40" y="410" font-size="10" fill="#5c6675">release 构建只有三个状态：FREE ⇄ ALLOC ⇄ DEAD，虚线那条直连生效。</text>
-  <text x="40" y="430" font-size="10" fill="#5c6675">debug 构建多一个 QUAR：槽被扣住 8 次分配不还，越界写因此落在没人用的槽上。</text>
-  <text x="40" y="452" font-size="10" fill="#8e2a1f">gen 只在 ALLOC→QUAR/DEAD 时 +1，创建与复用时都不加——这是“释放即失效”的实现点。</text>
-</svg>
-<figcaption>图 3　槽的四状态与迁移。gen 的自增点只有一个，在释放那一侧。</figcaption>
-</div>
-
-<div class="tbl-wrap">
-<table>
-<thead><tr><th style="width:14%">迁移</th><th style="width:26%">触发</th><th style="width:16%">gen</th><th style="width:14%">位图</th><th>副作用</th></tr></thead>
-<tbody>
-<tr><td>FREE→ALLOC</td><td><code>sz_slot_take</code></td><td>不变</td><td>置 1</td><td><code>used++</code>、<code>hwm</code> 更新、写身份四字段</td></tr>
-<tr><td>ALLOC→QUAR</td><td>释放（debug）</td><td><b>+1</b></td><td>保持 1</td><td><code>used--</code>、压隔离区</td></tr>
-<tr><td>ALLOC→DEAD</td><td>释放（release / D=0）</td><td><b>+1</b></td><td>清 0</td><td><code>used--</code>、立即可复用</td></tr>
-<tr><td>QUAR→DEAD</td><td>该池又分配 D 次</td><td>不变</td><td>清 0</td><td>被扣的槽归还</td></tr>
-<tr><td>DEAD→FREE</td><td>下一次分配前</td><td>不变</td><td>已为 0</td><td>—（DEAD 与 FREE 的区别只在语义）</td></tr>
-</tbody>
-</table>
-</div>
+<h3>7.3 对象槽态与物理位图</h3>
+<p>完整状态图由 object v1.0.0 图 1～图 3 独占维护；mem 只从物理占用角度列出守恒关系。FREE 是首代未发布槽，DEAD 是保留非零历史 gen 的可回收槽，二者位图都为 0。</p>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">迁移</th><th style="width:20%">gen</th><th style="width:16%">位图</th><th style="width:20%">used</th><th>提交条件</th></tr></thead><tbody>
+<tr><td>FREE/DEAD→INIT</td><td>沿用非零值</td><td>0→1</td><td>+1</td><td>reserve 保留成功，普通解析不可见</td></tr>
+<tr><td>INIT→ALIVE</td><td>不变</td><td>保持 1</td><td>不变</td><td>完整初始化后的唯一发布点</td></tr>
+<tr><td>INIT→FREE/DEAD</td><td>不变</td><td>1→0</td><td>-1</td><td>abort，从未发布，不进 QUAR</td></tr>
+<tr><td>ALIVE→DEGRADED</td><td>不变</td><td>保持 1</td><td>不变</td><td>子类先停止服务；诊断仍可读</td></tr>
+<tr><td>ALIVE/DEGRADED→QUAR</td><td>next(gen)，跳 0</td><td>保持 1</td><td>-1</td><td>debug：子类已摘全部关系后 retire</td></tr>
+<tr><td>ALIVE/DEGRADED→DEAD</td><td>next(gen)，跳 0</td><td>1→0</td><td>-1</td><td>release：子类已摘全部关系后 retire</td></tr>
+<tr><td>QUAR→DEAD</td><td>不变</td><td>1→0</td><td>不变</td><td>每池 create attempt 推进，state/gen 匹配</td></tr>
+</tbody></table></div>
+<div class="redline"><b>守恒式：</b>位图 1 覆盖 INIT/ALIVE/DEGRADED/QUAR；used 只统计 INIT+ALIVE+DEGRADED。debug 为 <code>bitmap_used == used + g_qn[pid]</code>，release 为 <code>bitmap_used == used</code>。DEAD 不再经“分配前转 FREE”的多余迁移。</div>
 
 <h3>7.4 堆的切分与合并</h3>
 <p>四个动作，顺序固定：<b>找 → 切 → 标 → 合</b>。合并只在 free 路径发生，分配路径不合并（合并了的块照样可能不够用，不如省掉这次遍历）：</p>
@@ -1647,7 +1543,7 @@ for (pid = 0; pid &lt; OSZ_POOL_NR; pid++) {
     p = &amp;g_pools[pid];
     for (i = 0; i &lt; p-&gt;slot_cnt; i++) {
         sl = &amp;p-&gt;slots[i];
-        if (sl-&gt;state != SZ_ST_ALLOC) continue;
+        if (sl-&gt;state != SZ_ST_ALIVE) continue;
         r = sz_leak_find_or_add(g_leak, &amp;n, sl-&gt;owner);
         r-&gt;cnt++;
         r-&gt;bytes += p-&gt;slot_size;
@@ -1780,9 +1676,9 @@ sz_leak_sort(g_leak, n);
 <table>
 <thead><tr><th style="width:22%">函数</th><th style="width:14%">指令数</th><th style="width:16%">@100MHz</th><th style="width:24%">主要耗时构成</th><th>能否再缩</th></tr></thead>
 <tbody>
-<tr><td><code>sz_slot_take</code></td><td>~30</td><td>0.3 μs</td><td>位图 8 次比较 + 槽表 4 次写</td><td>不能：写槽表必须原子</td></tr>
-<tr><td><code>sz_slot_release</code></td><td>~15</td><td>0.15 μs</td><td>gen++ + 摘链 + 计数</td><td>不能：摘链必须原子</td></tr>
-<tr><td><code>sz_stack_alloc</code></td><td>~30</td><td>0.3 μs</td><td>请求池 1 次 <code>sz_slot_take</code></td><td>仅任务创建期，不在运行热路径</td></tr>
+<tr><td><code>sz_obj_reserve</code></td><td>O(1)</td><td>UNKNOWN</td><td>至多 expire 1 条 + 位图 8 字上界 + INIT 账本</td><td>长载荷准备移出锁；目标指令数待测</td></tr>
+<tr><td><code>sz_obj_retire_locked</code></td><td>O(1)</td><td>UNKNOWN</td><td>gen/state + 计数 + 至多 1 条隔离维护</td><td>子类摘链上界由子类另签，object 不回调</td></tr>
+<tr><td><code>sz_stack_alloc</code></td><td>O(1)</td><td>UNKNOWN</td><td>通过 object reserve 只访问请求池</td><td>仅任务创建期，不在运行热路径</td></tr>
 <tr><td><code>sz_heap_carve</code></td><td>O(n)</td><td><b>不可预测</b></td><td>遍历块数</td><td>不可：这就是堆被限制在初始化期的原因</td></tr>
 </tbody>
 </table>
@@ -1967,21 +1863,14 @@ sz_leak_sort(g_leak, n);
 <p>要点是<b>先开中断再返回</b>。若在关中断状态下直接 return，中断从此不再响应，系统静默死锁——这类 bug 在单步调试时看不出来，因为断点会掩盖时序。</p>
 
 <h4>路径 2：句柄校验失败（L2）</h4>
-<div class="tbl-wrap">
-<table>
-<thead><tr><th style="width:14%">道</th><th style="width:28%">检查</th><th style="width:20%">返回</th><th>写错误槽吗</th></tr></thead>
-<tbody>
-<tr><td>1</td><td><code>pid &lt; OSZ_POOL_NR</code> 且 <code>slot_cnt &gt; 0</code></td><td><code>E_INVAL</code></td><td>写</td></tr>
-<tr><td>2</td><td><code>sid &lt; slot_cnt</code></td><td><code>E_INVAL</code></td><td>写</td></tr>
-<tr><td>3a</td><td><code>state == SZ_ST_ALLOC</code></td><td><code>E_DEAD</code></td><td>写</td></tr>
-<tr><td>3b</td><td><code>gen == OSZ_H_GEN(h)</code></td><td><code>E_DEAD</code></td><td>写</td></tr>
-</tbody>
-</table>
-</div>
-
-<div class="warn">
-<b>道 3 必须查两次（state + gen），只查 state 会漏掉最常见的 UAF 形态。</b>“释放后立刻被复用”时，state 又变回 ALLOC 了，只查 state 完全通过；只有 gen 比较能发现“这个槽虽然有人用，但用的不是你那一代”。
-</div>
+<p>object 在任何池/槽表访问前先检查 h/gen 非零与 pid 数值域，再检查池能力和 sid 范围。随后区分 FREE/DEAD/QUAR/gen 不符（STALE）、INIT/DEGRADED（STATE）、type 不符（TYPE）以及对象头/槽表镜像不符（CORRUPT）。所有失败清空输出。</p>
+<div class="tbl-wrap"><table><thead><tr><th style="width:20%">检查顺序</th><th style="width:36%">判据</th><th style="width:20%">返回</th><th>原因</th></tr></thead><tbody>
+<tr><td>1 · 数值域</td><td>h≠0、gen≠0、pid&lt;16，之后才取 g_pools[pid]</td><td>INVAL</td><td>封死越界读窗口</td></tr>
+<tr><td>2 · 能力与范围</td><td>池已建、slots 非空、sid&lt;slot_cnt</td><td>NOSYS / INVAL</td><td>裁剪与坏句柄分开</td></tr>
+<tr><td>3 · 生命周期</td><td>FREE/DEAD/QUAR/gen；INIT/DEGRADED；普通仅 ALIVE 成功</td><td>STALE / STATE</td><td>旧句柄与半成品不能混为一类</td></tr>
+<tr><td>4 · 类型与镜像</td><td>pool/slot/expected/obj.type 及 state/owner 镜像</td><td>TYPE / CORRUPT</td><td>元数据损坏不得“挑一份继续用”</td></tr>
+</tbody></table></div>
+<div class="warn"><b>state 与 gen 缺一不可。</b>ALIVE 只说明当前槽已发布，不说明仍是旧句柄那一代；但 gen 检查必须在范围检查之后。完整算法见 object v1.0.0 §7.3。</div>
 
 <h4>路径 3：堆结构损坏（L3）</h4>
 <pre><code>uint32_t sz = SZ_BLK_SIZE(b);
@@ -2031,7 +1920,7 @@ return osz_panic(OSZ_E(OSZ_SS_MEM, OSZ_ERR_SWAP_EXHAUST));</code></pre>
 <thead><tr><th style="width:20%">错误</th><th style="width:18%">release 能否发现</th><th style="width:20%">debug 能否发现</th><th>靠什么</th></tr></thead>
 <tbody>
 <tr><td>UAF（释放后再用）</td><td><b>能</b></td><td><b>能</b></td><td>gen 比较（两种构建都有）</td></tr>
-<tr><td>重复释放</td><td><b>能</b></td><td><b>能</b></td><td>状态不再是 ALLOC → <code>E_DEAD</code></td></tr>
+<tr><td>重复释放</td><td><b>能</b></td><td><b>能</b></td><td>对象旧 gen 或非 ALIVE 槽态由 object 返回 STALE/STATE；heap 另走 MEM/DEAD</td></tr>
 <tr><td>释放后继续写未复用槽</td><td><b>不能</b></td><td>部分（隔离区窗口内）</td><td>debug 靠 QUAR 扣槽，窗口外仍漏</td></tr>
 <tr><td>跨槽越界写</td><td>不能</td><td>不能</td><td>需要总线监控或 MPU，本期外</td></tr>
 <tr><td>栈溢出</td><td><b>能</b>（销毁时）</td><td><b>能</b>（含巡检）</td><td>栈守卫 canary</td></tr>
@@ -2119,7 +2008,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 <tr><td>栈溢出</td><td>创建任务后手工改守卫</td><td><code>overflowed</code> 判定与水线返回 0</td></tr>
 <tr><td>时间回绕</td><td><code>tick = 0xFFFFFF00</code> 后分配</td><td>年龄计算不出现“活了 49 天”</td></tr>
 <tr><td>耗尽</td><td>先占满 1K 池，再申请 1K</td><td><code>exhaust_cnt</code> 记在请求池</td></tr>
-<tr><td>隔离到期</td><td>debug 构建释放后连续分配 D 次</td><td>槽在第 D 次时归还</td></tr>
+<tr><td>隔离到期</td><td>debug 每池先填满 8 条，再执行合法 create attempt</td><td>最老项在第 1 次归还，最新项在第 8 次归还；每次至多一条</td></tr>
 <tr><td>野指针 free</td><td><code>free(&amp;local)</code> / <code>free(NULL+1)</code></td><td><code>INVAL</code> 且不写任何内存</td></tr>
 </tbody>
 </table>
@@ -2151,7 +2040,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 <tr><td>17</td><td>free 传未对齐地址</td><td><code>INVAL</code></td><td>对齐检查</td></tr>
 <tr><td>18</td><td>位图手工改乱后分配</td><td>返回 <code>CORRUPT</code> 或 panic</td><td>一致性</td></tr>
 <tr><td>19</td><td>块头 <code>size=0</code></td><td><code>CORRUPT</code>，不死循环</td><td>遍历终止</td></tr>
-<tr><td>20</td><td>debug 构建释放后连分 8 次</td><td>第 8 次时该槽才可用</td><td>隔离到期</td></tr>
+<tr><td>20</td><td>debug 同一池连续 retire 8 个对象，再做 8 次合法 create attempt</td><td>8 个 QUAR 均真实占位；随后逐次放行，最老第 1 次、最新第 8 次可复用；无覆盖/泄漏</td><td>隔离到期</td></tr>
 <tr><td>21</td><td>裁掉 sem 池（<code>slot_cnt=0</code>）</td><td>创建返回 <code>NOSYS</code>，不影响其他池</td><td>裁剪</td></tr>
 <tr><td>22</td><td>init 前后各调一次 stat</td><td>init 前全 0，init 后容量正确</td><td>顺序</td></tr>
 <tr><td>23</td><td>两个任务持有各自栈内指针并反复换入换出</td><td>有效区逐字节一致，恢复后指针仍指同一公共基址且内容正确</td><td>同基址恢复</td></tr>
@@ -2209,8 +2098,8 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块详细设计 · v2.8.0-draft · 2026-12-03<br>
-全局约定见母本 v1.9.0 §4 / §5；架构决策见 v0.16.0 ADR-M/N/O/P/Q/R/S。mem 自身 2990/5932 B 不变；log v1.1.0 的 RETAIN 环、控制块与 48 B 头合计 2112/2124 B，全局 5846/8816/5862/8832 B，PERSIST 再各加 20 B。新增 .osz_log_retain(NOLOAD) 由 log 所有，启动不得清零，mem 不将其纳入分配器。arch v1.1.3 拥有帧型与原始 SP 访问器，hwi v1.1.2 提供共用毫秒时间源；arch 三条独立栈另计 4 KiB，BRINGUP 仅用于标定，量产固定四档语义不变</p>
+<p class="foot">OSZ 内存管理模块详细设计 · v2.9.0-draft · 2026-12-03<br>
+全局约定见母本 v1.10.0 §4 / §5；架构决策见 v0.17.0 ADR-M/N/O/P/Q/R/S/T。object v1.0.0 独占对象生命周期事务，mem 只拥有池、槽表、位图和隔离 FIFO 物理存储；建池逐槽 gen=1，reserve 仅 INIT，abort 不耗 gen，debug QUAR 真实占槽并按每池 create attempt 推进。mem 自身 2990/5932 B 不变，全局 typical RETAIN=y/PERSIST=n 仍为 5846/8816/5862/8832 B，PERSIST 再各加 20 B。.osz_log_retain(NOLOAD) 由 log 所有，启动不得清零。arch v1.1.3 拥有帧型与原始 SP 访问器，hwi v1.1.2 提供唯一毫秒时间源但由上层锁外读取后传值；arch 三条独立栈另计 4 KiB。目标 RV32 map、ISR 并发、完整回绕压力与 WCET 未执行前仍为 UNKNOWN</p>
 </section>
 
 </div>

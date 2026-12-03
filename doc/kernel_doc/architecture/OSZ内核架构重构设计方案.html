@@ -98,10 +98,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.16.0 定稿 · 待复审</span>
-      <span>版本：v0.16.0</span>
+      <span>状态：v0.17.0 定稿 · 待复审</span>
+      <span>版本：v0.17.0</span>
       <span>日期：2026-12-03</span>
-      <span>基线：main @ 11ba770</span>
+      <span>基线：main @ 5aa3557</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
     </div>
   </div>
@@ -319,7 +319,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <p>对象体只保存“身份与显式生命周期”，不承担遍历、共享引用或诊断索引。对象已经固定在类型池里，遍历对象就是遍历池槽；<code>obj_list</code> 与运行期 <code>refcnt</code> 均不进入对象体。</p>
 <pre><code>typedef struct osz_obj_t {          /* 身份 + 生命周期，L1 */
     uint8_t   type;                 /* OSZ_OT_*：编译期固定枚举 */
-    uint8_t   state;                /* ALIVE / DEGRADED / DEAD */
+    uint8_t   state;                /* INIT / ALIVE / DEGRADED / DEAD 镜像 */
     uint16_t  owner;                /* domain(4) | id(12) */
     uint32_t  reserved;             /* 置 0；为后续对象标志预留 */
 } osz_obj_t;                        /* 8 B；gen 只在槽表 */
@@ -396,6 +396,7 @@ typedef struct osz_context_t {      /* 执行上下文，arch 独占 */
 #define OSZ_H_SLOT(h)   (((h) &gt;&gt; 20) &amp; 0xFF)
 #define OSZ_H_GEN(h)    ( (h)        &amp; 0xFFFFF)
 #define OSZ_H_MAKE(p,s,g)  (((uint32_t)(p) &lt;&lt; 28) | ((uint32_t)(s) &lt;&lt; 20) | ((g) &amp; 0xFFFFF))</code></pre>
+<p><b>ADR-T 补齐首代与回绕：</b>mem 建池时每个槽的 gen 显式初始化为 1，gen=0 永不签发；销毁时 gen=next(gen)，0xFFFFF 的下一站为 1 而不是 0。这样池 0/槽 0 的首代句柄为 0x00000001，不会与全零空句柄冲突。20 bit 完整回绕后极旧同 gen 句柄仍可能复活，架构只承诺同一非零代际周期内拒绝 ABA，不宣称无限期防护。</p>
 
 <div class="ok">
 <b>为什么把位宽给 gen，而不是给 slot。</b>备选方案是 <code>pool(6)|slot(10)|gen(16)</code>：多给 slot 两位（1024 槽），但单池实际最多 48 槽，这 10 位用得上一半都不到；<code>pool</code> 给 6 位（64 个池）而实际只有 13 个，浪费更明显。<b>把省下的 8 位全给 gen</b>，回绕周期从 6.5 万次提到 104.8 万次，ABA 重现的概率降一个数量级——而 slot 与 pool 的 8/4 位对当前规模是够的、且有余量。
@@ -617,11 +618,11 @@ uint16_t next, count;</code></pre>
   <text x="426" y="153" font-size="13" fill="#123c63" font-weight="600">ALIVE</text>
 
   <rect x="580" y="120" width="140" height="56" rx="8" fill="#fdeeec" stroke="#c0392b"/>
-  <text x="614" y="153" font-size="13" fill="#c0392b" font-weight="600">DEAD</text>
+  <text x="614" y="153" font-size="13" fill="#c0392b" font-weight="600">RETIRE / DEAD 头</text>
 
   <rect x="770" y="120" width="130" height="56" rx="8" fill="#f2fbf6" stroke="#1d7a54"/>
-  <text x="790" y="143" font-size="12" fill="#14503a" font-weight="600">FREE（隔离区）</text>
-  <text x="790" y="162" font-size="11" fill="#14503a">D = 8 次分配后</text>
+  <text x="790" y="143" font-size="12" fill="#14503a" font-weight="600">QUAR 槽（debug）</text>
+  <text x="790" y="162" font-size="11" fill="#14503a">create attempt 推进</text>
 
   <rect x="390" y="24" width="140" height="44" rx="8" fill="#fdf3e4" stroke="#a05a00"/>
   <text x="418" y="51" font-size="12.5" fill="#6b4c00" font-weight="600">DEGRADED</text>
@@ -637,14 +638,14 @@ uint16_t next, count;</code></pre>
   <text x="553" y="196" font-size="11" fill="#c0392b" text-anchor="middle">delete：先摘链</text>
 
   <line x1="720" y1="148" x2="766" y2="148" stroke="#1d7a54" stroke-width="1.6" marker-end="url(#a3g)"/>
-  <text x="743" y="196" font-size="11" fill="#1d7a54" text-anchor="middle">毒值 + gen++</text>
+  <text x="743" y="196" font-size="11" fill="#1d7a54" text-anchor="middle">gen=next + 有界毒化</text>
 
   <line x1="460" y1="120" x2="460" y2="72" stroke="#a05a00" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a3o)"/>
 
   <text x="30" y="266" font-size="11.5" fill="#5c6675">迁移权限：FREE→INIT 归对象池管理器；INIT→ALIVE 归创建者；ALIVE→DEAD 归对象所有者；DEGRADED 由体检判定。</text>
-  <text x="30" y="286" font-size="11.5" fill="#5c6675">DEAD 之后必须经过隔离区，才能回到可复用状态——这段延迟就是“让悬空指针打在毒值上”的窗口。</text>
+  <text x="30" y="286" font-size="11.5" fill="#5c6675">debug：对象头 DEAD 后槽态 QUAR、位图保持，expire 才转 DEAD 槽并清位；release：直接 DEAD 槽、位图清。</text>
 </svg>
-<figcaption>图 3　对象生命周期。每个迁移只有一个模块有权执行；DEAD 之后必须经隔离区才回到可复用状态。</figcaption>
+<figcaption>图 3　对象生命周期。每个迁移只有一个模块有权执行；隔离是 debug 的延迟物理回收，不是 FREE 状态。</figcaption>
 </div>
 
 <h3>8.1 四个可判定问题与手段</h3>
@@ -652,7 +653,7 @@ uint16_t next, count;</code></pre>
 <table>
 <thead><tr><th style="width:22%">失效模式</th><th style="width:34%">手段</th><th style="width:16%">构建</th><th>开销</th></tr></thead>
 <tbody>
-<tr><td>越界写踩坏相邻对象</td><td>obj <code>magic</code>、栈底 magic 周期校验、非拥有指针地址区间校验</td><td>debug（release 留 magic）</td><td>2 次 load</td></tr>
+<tr><td>越界写踩坏相邻对象</td><td>对象头/槽表 type/state/owner 镜像、栈底 magic 周期校验、非拥有指针地址区间校验</td><td>debug（release 留核心镜像）</td><td>固定字段比较</td></tr>
 <tr><td>悬空读</td><td><code>state == DEAD</code> 直接拒绝 + 释放后写毒值 <code>0xDEADDEAD</code></td><td>debug + release</td><td>1 次 load + 比较</td></tr>
 <tr><td>悬空写 / 复用后 ABA</td><td><code>(slot, gen)</code> 代际校验</td><td>release 边界</td><td>bounds + gen 比较</td></tr>
 <tr><td>链表损坏</td><td><code>dlink</code> 双向一致性自检（<code>next-&gt;prev == node</code>）</td><td>debug</td><td>每节点 2 次 load</td></tr>
@@ -668,25 +669,27 @@ uint16_t next, count;</code></pre>
 
 <h3>8.2 四条硬规则</h3>
 <ol>
-<li><b>摘除先于释放（硬不变量）。</b>锁 → 从 ready/block/pend/used 全部链表摘除 → <code>state=DEAD</code> → <code>gen++</code> → 毒值 → 隔离区 → 才 free。review 用 grep 拦截“先 free 后摘链”。</li>
-<li><b>所有权单点。</b>每个对象只有一个 owner 负责 free；静态对象（<code>g_tasks[]</code>、静态 sem）永不 free，只有状态迁移。</li>
+<li><b>摘除先于释放（硬不变量）。</b>锁 → 从 ready/block/pend/delay 全部链表摘除 → debug 队满 expire 预检（失败不得写目标）→ 对象头 DEAD → <code>gen=next(gen)</code>（跳过 0）→ 有界控制区毒化 → debug 槽态 QUAR 且位图保持 / release 槽态 DEAD 且清位图。静态槽不存在 heap free；review 拦截“先复用后摘链”或“目标失效后才处理队满”。</li>
+<li><b>所有权单点。</b>每个对象只有一个 owner 负责授权销毁；静态对象（<code>g_tasks[]</code>、静态 sem）不归还 heap，只按槽表事务退役与复用。</li>
 <li><b>裸指针存活窗口。</b>只允许存在于关中断临界区内或单函数栈帧内；跨阻塞点、跨 API 边界一律只传 <code>(slot, gen)</code>。</li>
 <li><b>解析即用（resolve-then-use）。</b>API 第一步把 id 解析成局部指针，之后不再缓存。这条成本最低、收益最大——把悬空从运行期问题变成代码规范问题。</li>
 </ol>
+<p><b>创建采用 reserve → 子类初始化 → publish/abort。</b>reserve 只把槽置为 INIT，普通 resolver 与业务遍历不可见；子类完整初始化后，在同一关中断事务内完成必要的队列挂接，再以槽表 INIT→ALIVE 作为唯一发布提交点。发布前失败走 abort：gen 不变、used 回退、无隔离项；发布后不得 abort，只能走子类摘链与 retire。复合子类使用 publish_locked，不允许先 unlock 再补队列。</p>
 
 <div class="redline">
-<b>实现级红线：</b><code>gen</code> 必须存放在槽表里，<b>绝不能</b>存放在会被复用的对象体内。存在对象头里的话，<code>object_init</code> 一执行 gen 就被重置，旧句柄重新匹配，代际机制整个失效。
+<b>实现级红线：</b><code>gen</code> 必须存放在槽表里，<b>绝不能</b>存放在会被复用的对象体内。存在对象头里的话，<code>object_init</code> 一执行 gen 就被重置，旧句柄重新匹配，代际机制整个失效。<b>object 的 retire 不替子类摘链：</b>TASK/IPC/SWT 必须先经类型专用删除入口解除全部关系，再调用 retire_locked；通用 destroy 仅限无外部关系的 OBJ 叶子对象。
 </div>
 
 <h3>8.3 隔离区（quarantine）</h3>
-<p>free 之后不立刻回池，先放进冷藏区，等被后续 <b>8 次分配</b>顶出去才真正可复用。目的不是提高检出率，而是把“静默 ABA”改成“打在毒值上、一次检查就抓”。</p>
+<p>静态池槽在逻辑释放后不立刻复用，debug 下进入每池独立、最多 8 条的 FIFO；后续合法 create attempt 逐条顶出才真正可复用。单条记录若独占队列，下一次 attempt 就会放行；只有队尾在满 8 条时才经历 8 次推进。目的不是提高检出率，而是把“静默 ABA”改成“打在毒值上、一次检查就抓”。</p>
 <ul>
-<li>计数维度：<b>分配次数</b>，不按 tick（tick 随中断频率抖动，不可复现、不可断言）。</li>
-<li>计数作用域：<b>每个池一份单调递增分配序号</b>，<code>slot.alloc_seq - cur_seq &gt;= D</code> 才可复用；不是全局计数（全局计数会让大流量池把别的池的冷藏时间挤成 0）。</li>
-<li>冷藏区独立于对象池，不把池槽标成“不可用”，否则 debug 下容量语义与 release 不一致。</li>
-<li>动态对象在 debug 下延迟 <code>free</code>，否则内存已被别人复用，冷藏白做。代价：debug 多 8 块对象尺寸的峰值。</li>
-<li>release 编译为空宏，不参与 size 门禁。</li>
+<li>计数维度：<b>分配尝试次数</b>，不按 tick；通过基本 pool/type 校验并进入 reserve 即推进一次，之后成功、NOMEM 或子类 abort 都不重复推进。</li>
+<li>计数作用域：<b>每个池一份独立 FIFO</b>，每次 reserve 至多 expire 最老一条；不是全局计数，也不是时间到期。</li>
+<li>静态槽的物理语义：debug 的 QUAR 位图保持 1、used 已减，槽仍占容量；到期后才转 DEAD 并清位图。debug 容量因此不等于 release，不能再用“隔离不耗槽”描述。</li>
+<li>retire 队满时在目标 DEAD/gen 写入前先强制 expire 最老一条，预检成功后才提交目标并入队，绝不覆盖未到期记录；expire 只有 state=QUAR 且 gen 匹配才清位图，否则报 CORRUPT。</li>
+<li>release 的 D=0，编译后不保留隔离记录，逻辑 <code>gen=next(gen)</code> 与先摘链仍保留；debug 容量测试不能替代 release 容量门禁。</li>
 </ul>
+<p>两段创建、销毁提交点、首代/回绕、逐槽遍历、错误子码和 60 条验收由 <code>object/对象管理模块详细设计.html</code> v1.0.0 展开；mem 只保留物理池、位图和隔离存储的协作契约。</p>
 
 <h3>8.4 溯源三件套</h3>
 <p><b>墓志铭</b>（release 可裁）：<code>{obj_id, gen, owner, ts, site}</code> 写环形区，<code>site</code> 存 <code>"file:line"</code> 字面量（§8.5.1），不用返回地址。<b>借用账本</b>（debug）：借出/归还各记一条。<b>错误槽</b>：访问失败时把“访问者、目标、期望 gen、实际 gen”一起落盘。</p>
@@ -1385,7 +1388,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <thead><tr><th style="width:8%">阶段</th><th style="width:22%">动作</th><th style="width:30%">产出</th><th>验收</th></tr></thead>
 <tbody>
 <tr><td>P0</td><td>错误底座</td><td>子系统常量表、错误解码表、现场槽、<code>OSZ_ERR_RAISE</code></td><td>47 处静默返回全部有证据；<code>err</code> 命令可查到 first/last/count</td></tr>
-<tr><td>P1</td><td>对象底座</td><td>三段结构、槽表与 gen、显式对象状态机</td><td>对象 ID 与配置无关；DEAD 对象访问被拒绝并记账</td></tr>
+<tr><td>P1</td><td>对象底座</td><td>三段结构、槽表与 gen、INIT→ALIVE 发布、子类摘链后 retire、每池隔离</td><td>首代句柄非 0；INIT 不可见；发布前失败零残留；DEAD 访问被拒绝；位图/used/quar 守恒</td></tr>
 <tr><td>P2</td><td>上下文拆分</td><td>TCB 瘦身；调度器只碰调度字段；arch 独占 ctx</td><td>调度器源文件不再出现 <code>mepc/mstatus</code>；上下文切换耗时回归 ≤ +5%</td></tr>
 <tr><td>P3</td><td>异常归因</td><td>trap 分类、fault record、栈水位、墓志铭</td><td>注入 4 类异常（非法指令/取指/访存/ecall）均能归属到任务与对象</td></tr>
 <tr><td>P4</td><td>日志记录化与故障留证</td><td>16 B 记录环、格式表、dump、FATAL 冻结、retained CRC、DFX 双槽快照</td><td>内核无 printf；冻结后不可覆盖；暖/冷复位与逐窗口掉电模型通过；真实 WCET/介质保持 UNKNOWN</td></tr>
@@ -1402,7 +1405,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 
 <!-- ================= 14 ================= -->
 <section id="s14">
-<h2><span class="no">14</span>决策清单（ADR 十九条）</h2>
+<h2><span class="no">14</span>决策清单（ADR 二十条）</h2>
 <p class="lead">以下是本次讨论锁定的内容，后续每个模块设计文档引用本节即可。</p>
 
 <div class="tbl-wrap">
@@ -1428,6 +1431,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>Q</td><td>hwi 采用 const 直索引静态路由与 board ops；外部源 1..PLIC_MAX，MTIMER=0xFFFF、MSOFT=0xFFFE；claim/handler/EOI 守恒，board 保存恢复 threshold；tick 每次 ISR 只推进一拍，g_tick_ms 按周期累加，task 到期先于 sched tick；route.handler/arg 永久指向静态设备实例，应用动态 cb/cb_arg 仅属 driver，控制任务独占设备会话且源 masked + 关中断时按 arg→cb 注册、cb=NULL→arg 注销，unmask 独立且失败不回滚 pair；hwi 固定 RAM 16/32 B，路由表在 flash，driver pair 8 B/实例另计</td><td>通用 hwi 运行时路由注销/替换；未 mask 源时更新 driver 回调；回调链表；SMP 无 quiescence 直接复用单 hart 证明；线性 ISR 查找；通用层写死 PLIC/CLINT 地址；EOI 先于设备清源；while 追赶或 now+P 跳拍；逐中断源错误槽</td><td>让 hwi 路由保持 O(1) 和永久静态，同时允许设备应用受控换回调；避免电平中断风暴、混合 cb/arg、未隔离延迟引用和无界 tick，保持 arch/task/sched 既有所有权</td><td>ID/路由边界、claim/complete 与 threshold 守恒、嵌套优先级、tick 回绕/多拍积压、回调 pair/重复注册/误注销/unmask 失败/arg 生命周期、失败源隔离、map 账目、QEMU/目标板 WCET</td></tr>
 <tr><td>R</td><td>log 采用架构 §7 的 16 B <code>ts/event_id/owner/arg[2]</code> 记录；event_id 稠密追加、级别由静态表提供；典型 128 条环满时覆盖最老，32 bit seq 与显式 next/count 位于控制块。生产者与 raw reader 共用关中断锁，记录准备后最后 seq++ 提交；reader 每批最多 8 条，锁外格式化，慢 reader 通过 batch.skipped 跳过覆盖间隙。typical log RAM 2064/2076 B，LOG=0 为 0，写弱兜底、读 NOT_SUPPORTED</td><td>记录内 8 bit seq + 4 bit 子系统压缩；把 16 B 结构体赋值当硬件原子；一次关中断导出整环；无锁复制后无限重试；reader 专属镜像；热路径 printf；无 log 时伪报空环成功</td><td>保留固定 RAM 与 O(1) 写入，同时闭合 task/ISR 读写一致性、空满判定、慢 reader 实时性和裁剪可观测性；完整 8 bit 错误子系统可原样放 arg，不做不成立位压缩</td><td>RV32 sizeof/offset、写满/覆盖/饱和、seq/tick 回绕、task/ISR 锁平衡、8 条分批与 skipped、多 reader、恶意 arg、未知事件、LOG/FORMAT/STATS 矩阵、map 总账、反汇编与目标板 WCET</td></tr>
 <tr><td>S</td><td>首条 FATAL/panic 在同一中断锁内将环冻结；RETAIN=y 使用 48 B 头、顺序 CRC 和最后 valid 提交，暖复位还须 board reset reason 与 RAM 保持声明，恢复后 RECOVERED 只读，导出/归档成功后仅 BOOT 显式 release。DFX task 以双槽保存冻结快照，每批最多 8 条，擦写/回读在锁外，新槽 valid 最后提交；archive 与活动环分离，代际按模 2<sup>32</sup> 半周比较。RETAIN 典型 log 2112/2124 B，PERSIST 再 +20 B；typical 双槽原始下限 4192 B，实际几何由 board 决定</td><td>故障后继续覆盖；依赖 DFX 在掉电前必运行；冷启动信任旧 .noinit；read 后自动清现场；panic/ISR 擦 flash；普通事件逐条落盘；新槽提交前擦旧槽；把 CRC 当防篡改</td><td>明确区分运行期 seq 与复位 valid 两个提交点，优先保住故障证据，同时限制异常路径、介质磨损和 RAM 成本；不能承诺故障前已覆盖根因或密封途中复位仍可恢复</td><td>FATAL 原子冻结/重复幂等、密封中复位、暖冷启动、CRC/布局/schema、恢复 release、双槽逐窗口掉电、旧槽保留、未知提交重试、generation 回绕/半周、archive pin、磨损预算、NOLOAD/map、seal WCET 与目标介质测试</td></tr>
+<tr><td>T</td><td>object 首代 gen=1、回绕跳 0；reserve 仅 INIT，完整子类初始化后以槽表 ALIVE 为唯一发布点，发布前 abort 不消耗 gen；子类先摘链再 retire，通用 destroy 限 OBJ；debug 每池按 8 次合法 create attempt 隔离，QUAR 位图保持占用，队满先 expire；release D=0。caller/now 由上层锁外采集传入，object 不反调 task/hwi，不新增 RAM 控制块</td><td>首代 0；取槽即 ALIVE；通用对象管理器回调子类摘链；先失效再摘链；debug 隔离不占槽；宣称 gen 永不 ABA；L1 object 直接调用 hwi/task；新增 obj_list/refcnt</td><td>消除 NULL 首代冲突、半初始化可见、销毁窗口与隔离永久泄漏，同时保持 L1 依赖方向和既有 5846/8816/5862/8832 B 总账；完整 20 bit 回绕后的极旧句柄复活仍是显式边界</td><td>首代/回绕、INIT 不可见、发布/撤销互斥、失败零残留、重复销毁、先摘链、D=8 边界与队满、位图/used 守恒、ISR 抢占、RV32 map/WCET；详细 60 条见 object v1.0.0</td></tr>
 </tbody>
 </table>
 </div>
@@ -1485,7 +1489,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.16.0 · 2026-12-03 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10 新增 ADR-M；v0.11.0 新增 ADR-O；v0.12.0 新增 ADR-P；v0.13.0 新增 ADR-Q；v0.14.0 扩展 ADR-Q；v0.15.0 新增 ADR-R；v0.16.0 新增 ADR-S：首条 FATAL/panic 同锁冻结，48 B retained 快照与暖复位 CRC 认证，DFX 任务双槽持久化，archive 与活动环分离。typical RETAIN=y/PERSIST=n 全局 5846/8816/5862/8832 B，PERSIST 再各加 20 B；详细契约见 log/日志管理模块详细设计.html。后续模块文档引用 §14，不得以旧实现反推目标设计</p>
+<p class="foot">OSZ 内核架构重构设计方案 v0.17.0 · 2026-12-03 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10～v0.16.0 依次加入 ADR-M/O/P/Q/R/S；v0.17.0 新增 ADR-T：object 首代 gen=1、INIT→ALIVE 单点发布、发布前 abort、子类先摘链后 retire、debug 每池 8 条 FIFO、按 create attempt 推进及 release 立即回收。对象不新增 RAM，typical RETAIN=y/PERSIST=n 全局仍为 5846/8816/5862/8832 B，PERSIST 再各加 20 B；详细契约见 object/对象管理模块详细设计.html v1.0.0 与 log v1.1.0。后续模块文档引用 §14，不得以旧实现反推目标设计</p>
 
 </div>
 </body>
