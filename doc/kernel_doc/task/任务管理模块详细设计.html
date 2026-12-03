@@ -35,7 +35,7 @@ ul,ol{padding-left:23px}li{margin:5px 0}
 <h1>OSZ 任务管理模块 · 详细设计</h1>
 <p class="sub">任务身份、调度状态、生命周期、固定栈池与 BRINGUP 换栈标定</p>
 <div class="meta">
-<span>版本：v1.2.1-draft</span><span>模块：kernel/task</span><span>对应架构：v0.14.0</span><span>全局约定：v1.7.0</span><span>日期：2026-12-02</span><span>基线：main @ 954c6fb</span>
+<span>版本：v1.2.2-draft</span><span>模块：kernel/task</span><span>对应架构：v0.15.0</span><span>全局约定：v1.8.0</span><span>日期：2026-12-02</span><span>基线：main @ af9956a</span>
 </div>
 </div></header>
 <div class="wrap">
@@ -45,7 +45,7 @@ ul,ol{padding-left:23px}li{margin:5px 0}
 
 <section id="t1">
 <h2><span class="no">01</span>设计概述<span class="badge b-done">架构驱动</span></h2>
-<p class="lead">任务模块把“一个可执行实体”拆成可验证的身份、调度状态、执行上下文和栈需求。它不从现有 task 实现反推目标；唯一上游是架构 v0.14.0，母本只提供跨模块契约索引。</p>
+<p class="lead">任务模块把“一个可执行实体”拆成可验证的身份、调度状态、执行上下文和栈需求。它不从现有 task 实现反推目标；唯一上游是架构 v0.15.0，母本只提供跨模块契约索引。</p>
 
 <h3>1.1 设计目标</h3>
 <div class="kpis"><div class="kpi"><b>40 B</b><span>rv32 TCB 固定尺寸</span></div><div class="kpi"><b>32</b><span>固定优先级数，0 最高</span></div><div class="kpi"><b>O(1)</b><span>量产选最高优先级与让出</span></div><div class="kpi"><b>0</b><span>运行期堆分配与动态节点</span></div></div>
@@ -78,9 +78,9 @@ ul,ol{padding-left:23px}li{margin:5px 0}
 <h3>1.3 上游与引用关系</h3>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:25%">文档 / 模块</th><th style="width:34%">本文引用内容</th><th>不允许做的事</th></tr></thead><tbody>
-<tr><td>架构 v0.14.0 §5 / §8 / §9 / ADR-N/P/Q</td><td>三段结构、双状态机、容量口径、删除与换栈决策</td><td>从旧函数、旧缺陷或旧 TCB 反推字段</td></tr>
-<tr><td>全局母本 v1.7.0 §4 / §6 / §8 / §13.2</td><td>句柄、池号、公共 API、跨模块顺序</td><td>在母本另写一套任务算法替代本文</td></tr>
-<tr><td>sched v1.3.1 + arch v1.1.1</td><td>调度请求、候选选择、统一 arch 切换与双帧恢复；task 只提供队列与状态原语</td><td>task 直接操作 need_resched、调度锁或 CSR</td></tr>
+<tr><td>架构 v0.15.0 §5 / §8 / §9 / ADR-N/P/Q</td><td>三段结构、双状态机、容量口径、删除与换栈决策</td><td>从旧函数、旧缺陷或旧 TCB 反推字段</td></tr>
+<tr><td>全局母本 v1.8.0 §4 / §6 / §8 / §13.2</td><td>句柄、池号、公共 API、跨模块顺序</td><td>在母本另写一套任务算法替代本文</td></tr>
+<tr><td>sched v1.3.2 + arch v1.1.2</td><td>调度请求、候选选择、统一 arch 切换与双帧恢复；task 只提供队列与状态原语</td><td>task 直接操作 need_resched、调度锁或 CSR</td></tr>
 <tr><td>数据结构模块 v2.0.1</td><td><code>osz_list_t</code> 与 <code>osz_sortlink_t</code> 精确契约</td><td>在 task 内改容器语义或让容器关中断</td></tr>
 <tr><td>内存模块 v2.6.0</td><td>固定栈槽、守卫、BRINGUP 记录与后备区</td><td>跨档借用、把后备区当应用堆、双写 min_sp</td></tr>
 <tr><td>arch</td><td>16 B context 静态数组、初始帧、保存/恢复与独立切换栈</td><td>task 解引用 mepc/mstatus 或直接写汇编保存区</td></tr>
@@ -748,8 +748,8 @@ for_each_alive_task(t) {
 </ul>
 </section>
 
-<p class="foot">OSZ 任务管理模块详细设计 · v1.2.1-draft · 2026-12-02<br>
-唯一上游：架构 v0.14.0 §5.4～5.6 / ADR-N/O/P/Q；全局契约：母本 v1.7.0；调度决策归 sched v1.3.1，上下文/Trap 归 arch v1.1.1，tick 事件归 hwi v1.1.0，容器与后备块细节分别归 struct v2.0.1、mem v2.6.1。本文不参考现有 task 源码，不将文档打印通过等同于目标算法验证通过。</p>
+<p class="foot">OSZ 任务管理模块详细设计 · v1.2.2-draft · 2026-12-02<br>
+唯一上游：架构 v0.15.0 §5.4～5.6 / ADR-N/O/P/Q/R；全局契约：母本 v1.8.0；调度决策归 sched v1.3.2，上下文/Trap 归 arch v1.1.2，tick 归 hwi v1.1.1，容器与后备块归 struct v2.0.1、mem v2.7.0，原始任务事件归 log v1.0.0。task 若记录 create/delete，只能在对象/队列提交完成后写具名 event_id，不得持任务队列锁做格式化，也不得让日志失败改变生命周期结果。本文不参考现有 task 源码，不将文档打印通过等同于目标算法验证通过。</p>
 </div>
 </body>
 </html>

@@ -91,12 +91,12 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 调度管理模块 · 详细设计</h1>
     <p class="sub">不可替换调度核心 · 静态策略注册 · 运行时原子切换 · FIXED / RR / COOP · 统一上下文切换编排</p>
     <div class="meta">
-      <span>版本：v1.3.1-draft</span>
+      <span>版本：v1.3.2-draft</span>
       <span>模块：kernel/sched</span>
-      <span>对应架构：v0.14.0</span>
-      <span>全局约定：v1.7.0</span>
+      <span>对应架构：v0.15.0</span>
+      <span>全局约定：v1.8.0</span>
       <span>日期：2026-12-02</span>
-      <span>基线：main @ 954c6fb</span>
+      <span>基线：main @ af9956a</span>
     </div>
   </div>
 </header>
@@ -125,9 +125,9 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <p class="lead">sched 是单 hart 的不可替换调度核心与可替换策略框架：核心独占临界区、调度锁、任务切换顺序和异常处理；静态注册策略只决定“下一个候选是谁、RUNNING 是否应被抢占、tick/yield 如何影响策略状态”。任务对象、寄存器帧和后备块仍分别归 task、arch、mem。</p>
 <h3>1.1 设计目标与输入边界</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:22%">项目</th><th style="width:43%">本文采用</th><th>明确不做</th></tr></thead><tbody>
-<tr><td>唯一上游</td><td>架构 v0.14.0 §5.4～5.6、§8、§9.4.1、ADR-M/N/O/P/Q</td><td>不读取现有 sched 汇编/C 源码反推目标</td></tr>
-<tr><td>全局契约</td><td>母本 v1.7.0 §6、§8、§12；对象句柄与 SCHED=6 错误编号</td><td>不另定义对象状态、任务状态或子系统编号</td></tr>
-<tr><td>下游输入</td><td>task v1.2.1、struct v2.0.1、mem v2.6.1、arch v1.1.1 的队列、容器、换栈与双帧契约</td><td>不复制 ready/delay/current/context/min_sp，不直接操作 CSR</td></tr>
+<tr><td>唯一上游</td><td>架构 v0.15.0 §5.4～5.6、§8、§9.4.1、ADR-M/N/O/P/Q</td><td>不读取现有 sched 汇编/C 源码反推目标</td></tr>
+<tr><td>全局契约</td><td>母本 v1.8.0 §6、§8、§12；对象句柄与 SCHED=6 错误编号</td><td>不另定义对象状态、任务状态或子系统编号</td></tr>
+<tr><td>下游输入</td><td>task v1.2.2、struct v2.0.1、mem v2.7.0、arch v1.1.2 的队列、容器、换栈与双帧契约</td><td>不复制 ready/delay/current/context/min_sp，不直接操作 CSR</td></tr>
 <tr><td>平台范围</td><td>rv32 单 hart；32 个固定优先级；首批 FIXED/RR/COOP 同构策略</td><td>不承诺 SMP、运行时加载外部代码；EDF/动态优先级/公平调度另立 ADR</td></tr>
 </tbody></table></div>
 <h3>1.2 责任边界</h3>
@@ -317,7 +317,7 @@ irq_flags     /* arch 中断锁保存值 */</code></pre>
 <tr><td>318</td><td>need_resched</td><td>1 B</td><td>sched 请求合并位</td></tr>
 <tr><td>319</td><td>sched_lock_nest</td><td>1 B</td><td>sched 锁嵌套深度</td></tr>
 </tbody></table></div>
-<p>typical 的任务侧静态基线仍为 640 B：控制块 320 B + arch context 256 B + 量产 min_sp 64 B；arch 当前身份 g_rt 另计 8 B。BRINGUP 由 mem 持水位，task 不再分配 64 B 数组。启用运行时策略时 sched 另有自己的 16 B 控制块，对象与静态控制块合计由单策略 3718/6660 B 变为 3734/6676 B；单策略构建没有这份第二账本。arch 调度/中断/异常栈 1K+2K+1K 另计，不混入本表。</p>
+<p>typical 的任务侧静态基线仍为 640 B：控制块 320 B + arch context 256 B + 量产 min_sp 64 B；arch 当前身份 g_rt 另计 8 B。BRINGUP 由 mem 持水位，task 不再分配 64 B 数组。启用运行时策略时 sched 另有自己的 16 B 控制块。无 log 的单策略对象与静态控制块基线为 3734/6692 B，运行时策略为 3750/6708 B；typical log v1.0.0 另加 2064/2076 B 后，分别为 <b>5798/8768 B</b> 与 <b>5814/8784 B</b>。单策略构建仍裁掉 sched 注册表/代际控制块；LOG=0 则完整裁掉 log 两项。arch 调度/中断/异常栈 1K+2K+1K 另计，不混入本表。</p>
 <h3>4.2 运行时策略控制块布局</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:18%">偏移</th><th style="width:28%">字段</th><th style="width:14%">尺寸</th><th>提交规则</th></tr></thead><tbody>
 <tr><td>0..3</td><td>active</td><td>4 B</td><td>指向 const 描述符；只在关中断事务成功后替换</td></tr>
@@ -845,7 +845,7 @@ static osz_task_t *sz_sched_pick_locked(const sz_sched_view_t *view)
 </ol>
 <div class="ok"><b>模块边界收口：</b>task 管任务与队列，sched 核心管请求、策略事务与切换，静态策略管选择/抢占/tick，arch 管寄存器，mem 管换栈镜像。五者通过受控接口组成一条切换链，不共享可随意写的“全局调度状态”。</div>
 <hr class="sep">
-<p class="foot">OSZ 调度管理模块详细设计 v1.3.1-draft · 2026-12-02<br>唯一上游：架构 v0.14.0 §5.4～5.6 / ADR-M/N/O/P/Q；全局契约：母本 v1.7.0；任务与队列：task v1.2.1；上下文/Trap：arch v1.1.1；tick 事件：hwi v1.1.0；换栈：mem v2.6.1；容器：struct v2.0.1。<br>本文不参考现有 sched 源码。指令预算和 56 条用例均为设计/验收要求，未执行前不代表目标板、QEMU、随机策略模型或 WCET 已通过。</p>
+<p class="foot">OSZ 调度管理模块详细设计 v1.3.2-draft · 2026-12-02<br>唯一上游：架构 v0.15.0 §5.4～5.6 / ADR-M/N/O/P/Q/R；全局契约：母本 v1.8.0；协作：task v1.2.2、arch v1.1.2、hwi v1.1.1、mem v2.7.0、struct v2.0.1、log v1.0.0。策略 pick/tick/on_switch 回调仍禁止格式化日志；任何策略事件只能在固定上界的原始事件接口许可点写入，不能反向进入调度。<br>本文不参考现有 sched 源码。指令预算和 56 条用例均为设计/验收要求，未执行前不代表目标板、QEMU、随机策略模型或 WCET 已通过。</p>
 </section>
 </div>
 </body>

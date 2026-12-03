@@ -91,7 +91,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ hwi 中断管理模块 · 详细设计</h1>
 <p class="sub">静态路由、驱动动态回调、CLINT/PLIC 适配、嵌套优先级、设备 ISR 边界与毫秒 tick</p>
 <div class="meta">
-<span>版本：v1.1.0-draft</span><span>模块：kernel/drivers/hwi + board + device</span><span>对应架构：v0.14.0</span><span>全局约定：v1.7.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-02</span>
+<span>版本：v1.1.1-draft</span><span>模块：kernel/drivers/hwi + board + device</span><span>对应架构：v0.15.0</span><span>全局约定：v1.8.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-02</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -252,13 +252,13 @@ typedef struct {
 <tr><td>driver cb/cb_arg</td><td colspan="2">8 B/启用动态回调的设备实例</td><td>driver .bss；不计入 hwi 16/32 B，可选 drop 统计另计</td></tr>
 </tbody></table></div>
 <h3>4.2 全局对象与静态控制块总账</h3>
-<div class="tbl-wrap"><table><thead><tr><th style="width:32%">配置</th><th style="width:22%">既有基线</th><th style="width:20%">hwi 增量</th><th>新合计</th></tr></thead><tbody>
-<tr><td>单策略 release</td><td>3718 B</td><td>16 B</td><td><b>3734 B</b></td></tr>
-<tr><td>单策略 debug</td><td>6660 B</td><td>32 B</td><td><b>6692 B</b></td></tr>
-<tr><td>运行时策略 release</td><td>3734 B</td><td>16 B</td><td><b>3750 B</b></td></tr>
-<tr><td>运行时策略 debug</td><td>6676 B</td><td>32 B</td><td><b>6708 B</b></td></tr>
+<div class="tbl-wrap"><table><thead><tr><th style="width:24%">配置</th><th style="width:18%">hwi 前基线</th><th style="width:14%">hwi</th><th style="width:18%">typical log</th><th>新合计</th></tr></thead><tbody>
+<tr><td>单策略 release</td><td>3718 B</td><td>16 B</td><td>2064 B</td><td><b>5798 B</b></td></tr>
+<tr><td>单策略 debug</td><td>6660 B</td><td>32 B</td><td>2076 B</td><td><b>8768 B</b></td></tr>
+<tr><td>运行时策略 release</td><td>3734 B</td><td>16 B</td><td>2064 B</td><td><b>5814 B</b></td></tr>
+<tr><td>运行时策略 debug</td><td>6676 B</td><td>32 B</td><td>2076 B</td><td><b>8784 B</b></td></tr>
 </tbody></table></div>
-<p>mem 模块自身仍为 2990 / 5932 B，arch 三条独立栈仍为 4096 B，任务执行栈、BRINGUP 运行/后备区和设备 DMA/环形缓冲均另计。新合计是设计算术，不替代最终链接 map。</p>
+<p>mem 模块自身仍为 2990 / 5932 B，arch 三条独立栈仍为 4096 B，任务执行栈、BRINGUP 运行/后备区和设备 DMA/环形缓冲均另计。LOG=0 时扣除表中 2064/2076 B，回到 hwi 扩展后的 3734/6692/3750/6708 B 基线。新合计是设计算术，不替代最终链接 map。</p>
 <div class="warn"><b>32 源与 1023 源的差异在 flash，不在 hwi RAM。</b>若某产品无法承受直索引 flash 表，可另行评审分段表；不得在不改变热路径复杂度论证的情况下直接换成线性链表。</div>
 </section>
 
@@ -385,7 +385,7 @@ uint32_t uart0_rx_cb_unregister(uart0_t *u, uart0_rx_cb_t cb, void *arg);</div>
 <div class="sig">uint32_t osz_tick_ms(void);   /* O(1)，task/ISR 均可调用，不加锁 */
 static void sz_tick_one(const sz_arch_trap_frame_t *frame); /* 仅 hwi 内部 */</div>
 <p><code>OSZ_TICK_HZ</code> 设计初值 1000，构建要求 <code>1000 % OSZ_TICK_HZ == 0</code> 且 <code>OSZ_TIMER_HZ % OSZ_TICK_HZ == 0</code>。<code>OSZ_TIMER_HZ</code> 是 board 提供的 CLINT/mtime 实际计数频率，不得用 CPU 主频代替；本版 compare 周期为 <code>OSZ_TIMER_HZ / OSZ_TICK_HZ</code>，不支持的小数分频配置直接拒绝，不能静默漂移。<code>OSZ_TICK_PERIOD_MS = 1000 / OSZ_TICK_HZ</code>，每次 tick 直接执行 <code>g_tick_ms += PERIOD</code>，不再用会提前溢出的 <code>tick_cnt * PERIOD</code>。</p>
-<div class="note"><b>回绕语义：</b>g_tick_ms 是模 2<sup>32</sup> 的毫秒时钟，约 49.7 天回绕，与 100/1000 Hz 无关。年龄使用无符号差，且只有差值小于 2<sup>31</sup> 时可作先后判断；task 延时仍按 tick 差处理，不能把 ms 值直接当绝对日历时间。</div>
+<div class="note"><b>回绕语义：</b>g_tick_ms 是模 2<sup>32</sup> 的毫秒时钟，约 49.7 天回绕，与 100/1000 Hz 无关。年龄使用无符号差，且只有差值小于 2<sup>31</sup> 时可作先后判断；task 延时仍按 tick 差处理，不能把 ms 值直接当绝对日历时间。mem 的 alloc_ts 与 log v1.0.0 的 ts 都必须读取本接口；hwi tick handler 本身不自动写日志，避免每拍制造环形覆盖和额外关中断成本。</div>
 </section>
 
 <section id="a7">
@@ -607,7 +607,7 @@ OSZ_NEED_PLIC = BOARD_HAS_PLIC &amp;&amp; OSZ_EXTERNAL_DEVICE_COUNT &gt; 0;</cod
 </tbody></table></div>
 <h3>11.4 构建、性能与交付（D01～D08）</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
-<tr><td>D01</td><td>typical RAM/flash map</td><td>hwi 16/32 B，路由 528 B flash；driver 每实例 cb pair 8 B 另计；总账 3734/6692/3750/6708 B</td></tr>
+<tr><td>D01</td><td>typical RAM/flash map</td><td>hwi 16/32 B，路由 528 B flash；driver 每实例 cb pair 8 B 另计；含 log 总账 5798/8768/5814/8784 B，LOG=0 回到 3734/6692/3750/6708 B</td></tr>
 <tr><td>D02</td><td>无 PLIC 构建</td><td>路由和 threshold 12 B 消失；意外外部中断 fatal</td></tr>
 <tr><td>D03</td><td>无 tick 构建</td><td>g_tick_ms/timer/tick pipeline 消失，无消费者残留</td></tr>
 <tr><td>D04</td><td>单策略/运行时策略</td><td>hwi 路径和 16/32 B 相同，仅既有 sched 控制块不同</td></tr>
@@ -624,7 +624,7 @@ OSZ_NEED_PLIC = BOARD_HAS_PLIC &amp;&amp; OSZ_EXTERNAL_DEVICE_COUNT &gt; 0;</cod
 </ul>
 <div class="warn"><b>当前未执行：</b>RV32 实现、主机模型、QEMU、目标板寄存器图样、设备电平/边沿注入、嵌套压力、动态回调故障注入、注销生命周期、tick 长稳、<code>-fstack-usage</code> 和 WCET。本文只定义目标契约与验收方法。</div>
 <hr class="sep">
-<p class="foot">OSZ hwi 中断管理模块详细设计 v1.1.0-draft · 2026-12-02<br>上游：架构 v0.14.0、全局母本 v1.7.0；协作：arch v1.1.1、task v1.2.1、sched v1.3.1、mem v2.6.1。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
+<p class="foot">OSZ hwi 中断管理模块详细设计 v1.1.1-draft · 2026-12-02<br>上游：架构 v0.15.0、全局母本 v1.8.0；协作：arch v1.1.2、task v1.2.2、sched v1.3.2、mem v2.7.0、log v1.0.0。hwi 仍是唯一毫秒时间源，tick handler 不自动写日志；含 typical log 的全局 RAM 总账见 §4.2。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
 </section>
 </div>
 </body>

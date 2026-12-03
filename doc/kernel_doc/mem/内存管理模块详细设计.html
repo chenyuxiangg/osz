@@ -93,10 +93,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.6.1-draft</span>
+      <span>版本：v2.7.0-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.14.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.7.0 §4 / §5</span>
+      <span>对应架构：v0.15.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.8.0 §4 / §5</span>
       <span>日期：2026-12-02</span>
     </div>
   </div>
@@ -156,8 +156,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <table>
 <thead><tr><th style="width:22%">文档</th><th style="width:26%">回答什么</th><th style="width:22%">改它的触发条件</th><th>本模块怎么用它</th></tr></thead>
 <tbody>
-<tr><td>架构 v0.14.0</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
-<tr><td>全局约定 v1.7.0</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
+<tr><td>架构 v0.15.0</td><td>唯一上游：四区、对象模型、固定档位与 ADR</td><td>架构决策变更</td><td><b>先服从它</b>；缺项先补架构</td></tr>
+<tr><td>全局约定 v1.8.0</td><td>下游契约索引：槽表、句柄、错误码、池编号</td><td>随架构同步</td><td>用于查跨模块索引，不作为第二套上游</td></tr>
 <tr><td>本文</td><td>本模块每个函数、每个字段、每条顺序</td><td>实现变更</td><td>—</td></tr>
 </tbody>
 </table>
@@ -168,7 +168,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.3 目标模型：从架构约束展开</h3>
-<p>本文不从现有实现反推设计。架构 v0.14.0 已确定四区模型、固定池号、对象槽表、量产档位边界、BRINGUP 换栈 ADR-M 与 arch 双帧 ADR-P，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
+<p>本文不从现有实现反推设计。架构 v0.15.0 已确定四区模型、固定池号、对象槽表、量产档位边界、BRINGUP 换栈 ADR-M 与 arch 双帧 ADR-P，本模块只把这些决策展开成数据结构、分配顺序、失败语义和验收用例。</p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">架构输入</th><th style="width:30%">本模块展开</th><th>不可回退的结果</th></tr></thead><tbody>
 <tr><td>C2 确定性 / C3 可证明</td><td>池 + 位图，分配与释放按固定步骤执行</td><td>对象路径不依赖变长堆搜索</td></tr>
@@ -562,7 +562,7 @@ BUILD_BUG_ON(BRINGUP_TASK_MAX &gt; 255);</code></pre>
 <tr><td><code>osz_cfg.h</code></td><td>构建生成</td><td><b>强</b></td><td><code>OSZ_POOL_NR</code>、各区容量、<code>OSZ_DEBUG</code>、BRINGUP 三项容量配置</td></tr>
 <tr><td><code>dlink.h</code></td><td>kernel/struct</td><td>弱（仅 heap 可选）</td><td>仅当堆保留链表实现时需要；新模型不用</td></tr>
 <tr><td><code>sched.h</code></td><td>kernel/base/schedule</td><td><b>强</b>（仅一个函数）</td><td><code>sz_cur_id()</code>，填 <code>caller</code></td></tr>
-<tr><td><code>tick.h</code></td><td>kernel/drivers/hwi</td><td><b>强</b>（仅一个函数）</td><td><code>osz_tick_ms()</code>，填 <code>alloc_ts</code>；由 hwi v1.1.0 提供唯一毫秒时间源</td></tr>
+<tr><td><code>tick.h</code></td><td>kernel/drivers/hwi</td><td><b>强</b>（仅一个函数）</td><td><code>osz_tick_ms()</code>，填 <code>alloc_ts</code>；由 hwi v1.1.1 提供唯一毫秒时间源</td></tr>
 <tr><td><code>panic.h</code></td><td>kernel/comm</td><td>弱</td><td>断言失败与堆损坏时的停机上报告</td></tr>
 </tbody>
 </table>
@@ -880,7 +880,7 @@ static inline int sz_heap_ptr_ok(void *p)
 </div>
 
 <div class="warn">
-<b>精确合计与架构 v0.14.0 §12 对齐。</b>本表只统计量产固定池及对象/静态控制块，内存模块自身仍为 2990 / 5932 B；加上任务控制块 320 B、arch context 256 B、arch rt 8 B、任务 <code>min_sp</code> 64 B、DFX 墓志铭环 80 B 与 hwi 固定状态 16 / 32 B，单策略基线为 <b>3734 / 6692 B</b>；启用运行时策略框架另加 sched 控制块 16 B，即 <b>3750 / 6708 B</b>。hwi typical 33 项路由表 528 B 位于 flash，不计 RAM；启用动态回调的 driver 实例另持 cb/cb_arg 8 B，归具体驱动预算，不进 hwi 16 / 32 B 或本表合计。arch 调度/中断/异常栈另计 1K+2K+1K=4096 B，任务执行栈仍按四区预算另计。typical 槽数仍为 107（48+13+30+16），对象区 94 槽与栈区 13 槽的守卫不重复记账。BRINGUP 的 TCB、context、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
+<b>精确合计与架构 v0.15.0 §12 对齐。</b>本表只统计量产固定池及对象/静态控制块，内存模块自身仍为 2990 / 5932 B；加上任务控制块 320 B、arch context 256 B、arch rt 8 B、任务 <code>min_sp</code> 64 B、DFX 墓志铭环 80 B 与 hwi 固定状态 16 / 32 B，无 log 的单策略基线为 <b>3734 / 6692 B</b>，启用运行时策略框架为 3750 / 6708 B。typical LOG=y 再增加记录环 2048 B 和控制块 16 / 28 B，即 log 合计 <b>2064 / 2076 B</b>；因此启用日志后的单策略总账为 <b>5798 / 8768 B</b>，运行时策略为 <b>5814 / 8784 B</b>。LOG=0 时完整扣除 log 两项。hwi typical 33 项路由表 528 B 位于 flash，不计 RAM；启用动态回调的 driver 实例另持 cb/cb_arg 8 B，归具体驱动预算。reader 工作区归 log 调用方，不进 mem 或 log 固定控制块。arch 调度/中断/异常栈另计 1K+2K+1K=4096 B，任务执行栈仍按四区预算另计。typical 槽数仍为 107（48+13+30+16），对象区 94 槽与栈区 13 槽的守卫不重复记账。BRINGUP 的 TCB、context、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
 </div>
 
 <h3>4.7 链接脚本要提供的段</h3>
@@ -2203,8 +2203,8 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块详细设计 · v2.6.1-draft · 2026-12-02<br>
-全局约定见 <code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.7.0 §4 / §5；<br>架构决策见 <code>doc/kernel_doc/architecture/OSZ内核架构重构设计方案.html</code> v0.14.0 ADR-M/N/O/P/Q；arch v1.1.1 拥有 64/144 B 帧型与原始 SP 访问器，hwi v1.1.0 提供唯一毫秒时间源，mem 不再裸算 ctx-&gt;sp；NEW 首帧成功才消费 entry/arg 并发布 ACTIVE；arch 三条独立栈另计 4 KiB，墓志铭统一 80 B；BRINGUP 仅用于标定，量产固定四档语义不变</p>
+<p class="foot">OSZ 内存管理模块详细设计 · v2.7.0-draft · 2026-12-02<br>
+全局约定见母本 v1.8.0 §4 / §5；架构决策见 v0.15.0 ADR-M/N/O/P/Q/R。mem 自身 2990/5932 B 不变；log v1.0.0 的 128×16 B 环与控制块另计 2064/2076 B，全局合计见 §4.6。arch v1.1.2 拥有帧型与原始 SP 访问器，hwi v1.1.1 提供 mem/log 共用毫秒时间源，sz_cur_id 仍在关中断前采集；arch 三条独立栈另计 4 KiB，BRINGUP 仅用于标定，量产固定四档语义不变</p>
 </section>
 
 </div>

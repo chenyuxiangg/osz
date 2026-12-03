@@ -91,7 +91,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ arch 上下文与 Trap 模块 · 详细设计</h1>
 <p class="sub">RV32 寄存器现场、首次调度、独立栈、ISR 抢占、异常留痕与 BRINGUP 首帧</p>
 <div class="meta">
-<span>版本：v1.1.1-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.14.0</span><span>全局约定：v1.7.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-02</span>
+<span>版本：v1.1.2-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.15.0</span><span>全局约定：v1.8.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-02</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -235,7 +235,7 @@ static osz_rt_context_t g_rt;</code></pre>
 <tr><td><code>g_exc_stack</code></td><td>1024 B</td><td>.bss.arch_stack</td><td>致命异常完整帧副本与最小 fatal C 处理</td></tr>
 <tr><td>DFX 墓志铭环</td><td>5×16 = 80 B</td><td>.noinit</td><td>DFX 持有；arch 只提交 magic/mcause/mepc/mtval</td></tr>
 </tbody></table></div>
-<p>三条独立栈合计 <b>4096 B</b>，由链接脚本固定保留。既有 3710/6652 B 总账未计 <code>g_rt</code> 8 B，本版修正为单策略 <b>3718/6660 B</b>、运行时策略 <b>3734/6676 B</b>；这些数字仍是“对象与静态控制块基线”，不包含任务执行栈和上述 4 KiB arch 独立栈。</p>
+<p>三条独立栈合计 <b>4096 B</b>，由链接脚本固定保留。arch 自身的 <code>g_rt</code> 8 B 与 context 256 B 不变。包含 hwi、DFX、task/mem 的无 log 单策略基线为 3734/6692 B；启用 typical log v1.0.0 后为 <b>5798/8768 B</b>，运行时策略再加 16 B 为 <b>5814/8784 B</b>。这些数字仍是“对象与静态控制块基线”，不包含任务执行栈和上述 4 KiB arch 独立栈。</p>
 <h3>4.2 三条栈的增长方向与保留区</h3>
 <div class="svgbox"><svg viewBox="0 0 960 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="arch独立栈布局"><g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
 <text x="160" y="28" text-anchor="middle" font-size="14" font-weight="700">调度栈 1 KiB</text><text x="480" y="28" text-anchor="middle" font-size="14" font-weight="700">中断栈 2 KiB</text><text x="800" y="28" text-anchor="middle" font-size="14" font-weight="700">异常栈 1 KiB</text>
@@ -344,6 +344,7 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 <p>普通 ISR 中的 lock/unlock 看到的 MIE 通常为 0，不能借此开启嵌套。只有 arch 在 <code>mtvec=nested</code>、当前 nest&lt;上限、栈预算检查完成后，才可在 handler 前设置 MIE。hwi 的 tick 或 NO_NEST 设备可在实际处理前调用 <code>sz_arch_irq_mie_disable()</code>，本层余程保持 MIE=0；这不改变 arch 的嵌套计数，也不允许 hwi 直接写 mstatus。handler 返回先清 MIE，再 EOI 和退出。</p>
 <h3>6.3 当前身份</h3>
 <p>mem 的 <code>sz_cur_id()</code> 继续作为调用者统一来源：nest&gt;0 且 hwi 有效时返回 HWI 身份；任务期结合 current 返回 TASK 身份，idle 的 tid=0 是合法任务；启动 current=NULL 使用保留的系统 caller。arch 只提供一致的 rt 快照，不让业务直接读三个分散字段。</p>
+<div class="note"><b>log 复用本层锁，不新增 arch 状态。</b>log push/raw read 都使用 <code>OSZ_INT_LOCK/UNLOCK</code>；owner 按 mem 同一约定在锁前通过 <code>sz_cur_id()</code> 取得，tick 在锁内读取。单批 raw read 最多 8 条，格式化和输出不得持有 MIE 锁。arch 不提供日志专用锁，也不允许日志进入任务切换或 Trap 帧。</div>
 <div class="redline"><b>禁止 ISR 正文调用 <code>sz_arch_task_switch</code>。</b>它只能由 sched 在已选 next 后调用；ISR 唤醒只置 pending，真正切换点是最外层退出或普通任务显式调度点。</div>
 </section>
 
@@ -585,7 +586,7 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 </ul>
 <div class="warn"><b>当前未执行：</b>RV32 汇编实现、主机模型、QEMU、目标板寄存器图样、嵌套压力、异常注入、栈水线、<code>-fstack-usage</code> 和 WCET。本文只定义验收方法，不把上一轮其他模块的文档/打印检查继承为 arch 的运行验证。</div>
 <hr class="sep">
-<p class="foot">OSZ arch 上下文与 Trap 模块详细设计 v1.1.1-draft · 2026-12-02<br>上游：架构 v0.14.0、全局母本 v1.7.0；协作：task v1.2.1、sched v1.3.1、mem v2.6.1、hwi v1.1.0。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
+<p class="foot">OSZ arch 上下文与 Trap 模块详细设计 v1.1.2-draft · 2026-12-02<br>上游：架构 v0.15.0、全局母本 v1.8.0；协作：task v1.2.2、sched v1.3.2、mem v2.7.0、hwi v1.1.1、log v1.0.0。log 复用 arch 中断锁与 sz_cur_id 边界，不新增 g_rt/context 字段；本文不读取旧实现反推目标设计。</p>
 </section>
 </div>
 </body>

@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSZ 记录式日志模块 · 详细设计</title>
+<style>
+:root{
+  --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
+  --line:#e2e6ec; --accent:#145c9e; --accent-soft:#e8f0f9;
+  --red:#c0392b; --red-soft:#fdeeec; --green:#1d7a54; --green-soft:#e9f5ef;
+  --amber:#a05a00; --amber-soft:#fdf3e4;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px 72px}
+header.hero{background:linear-gradient(135deg,#123c63 0%,#145c9e 55%,#1c7a9c 100%);
+  color:#fff;padding:44px 0 38px;margin-bottom:26px}
+header.hero .wrap{padding-bottom:0}
+.hero h1{font-size:1.9rem;margin:0 0 10px;letter-spacing:.5px;font-weight:650}
+.hero .sub{font-size:1.02rem;opacity:.9;margin:0 0 18px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:.82rem;opacity:.92}
+.meta span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);
+  padding:3px 10px;border-radius:999px}
+.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:26px}
+.toc h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);letter-spacing:.08em;font-weight:600}
+.toc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 18px}
+.toc a{color:var(--accent);text-decoration:none;font-size:.9rem;padding:2px 0;display:block}
+.toc a:hover{text-decoration:underline}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;
+  padding:26px 28px;margin-bottom:22px}
+section h2{font-size:1.18rem;margin:0 0 6px;padding-left:12px;border-left:4px solid var(--accent);line-height:1.5}
+section h2 .no{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:6px}
+section h3{font-size:1.02rem;margin:24px 0 8px;color:#243044}
+section h4{font-size:.95rem;margin:18px 0 6px;color:#2d3a4d}
+section p{margin:10px 0}
+.lead{color:var(--muted);font-size:.94rem;margin:-2px 0 14px;padding-left:12px}
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:#eef2f7;font-weight:600;color:#26313f;white-space:nowrap}
+td code{font-size:.85em}
+code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f3f6;
+  border:1px solid #e4e8ee;border-radius:5px;padding:1px 5px;font-size:.86em;color:#24313f}
+pre{background:#f6f8fa;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:14px 0}
+pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.68}
+.note{background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline{background:var(--red-soft);border-left:4px solid var(--red);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.redline b{color:var(--red)}
+.ok{background:var(--green-soft);border-left:4px solid var(--green);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.warn{background:var(--amber-soft);border-left:4px solid var(--amber);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0;font-size:.93rem}
+.badge{display:inline-block;font-size:.74rem;padding:2px 8px;border-radius:999px;border:1px solid;margin-left:8px;vertical-align:middle;font-weight:600}
+.b-done{color:var(--green);border-color:#b9dfcb;background:#effaf3}
+.b-open{color:var(--amber);border-color:#e8d3ac;background:#fdf8ee}
+.b-risk{color:var(--red);border-color:#f1c6c1;background:#fdf1ef}
+.svgbox{border:1px solid var(--line);border-radius:12px;background:#fbfcfd;padding:12px;margin:18px 0}
+.svgbox figcaption{font-size:.82rem;color:var(--muted);text-align:center;margin-top:6px}
+svg{display:block;width:100%;height:auto}
+ul,ol{margin:10px 0 10px 20px}
+li{margin:5px 0}
+.sig{background:#f6f8fa;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6;white-space:pre-wrap;overflow-x:auto}
+.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:10px}
+hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
+@media (max-width:820px){.toc .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{
+  body{background:#fff}
+  .note,.redline,.ok,.warn,.svgbox,.toc{break-inside:avoid}
+  pre{break-inside:auto;orphans:3;widows:3}
+  tr,td,th{break-inside:avoid}
+  h2,h3,h4{break-after:avoid}
+  section{break-inside:auto;border:none;padding:0;margin-bottom:0}
+  hr.sep{margin:10px 0;break-after:avoid}
+  .foot{break-inside:avoid;page-break-inside:avoid;font-size:.72rem;line-height:1.35}
+  header.hero{padding:20px 0 16px;margin-bottom:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  a{color:inherit;text-decoration:none}
+  table{font-size:.8rem}
+  pre code{font-size:.78rem}
+}
+@media (max-width:640px){
+  body{font-size:15px}.wrap{padding:0 14px 48px}
+  header.hero{padding:30px 0 26px}.hero h1{font-size:1.45rem}
+  section{padding:20px 16px;border-radius:12px}section h2{font-size:1.06rem}
+  table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}
+  pre{padding:11px 12px}
+}
+@media print{.wrap{padding-bottom:0}section:last-child{margin-bottom:0;padding-bottom:0}}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<h1>OSZ 记录式日志模块 · 详细设计</h1>
+<p class="sub">16 B 事件环：ISR 可写、满时覆盖、分块读取、锁外延迟格式化</p>
+<div class="meta">
+<span>版本：v1.0.0-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.15.0</span><span>全局约定：v1.8.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-02</span>
+</div></div></header>
+<div class="wrap">
+<div class="toc"><h3>目录</h3><div class="grid">
+<a href="#m1">01 设计概述</a><a href="#m2">02 数据结构</a><a href="#m3">03 依赖设计</a><a href="#m4">04 资源与配置设计</a><a href="#m5">05 内部接口设计</a><a href="#m6">06 对外接口设计</a><a href="#m7">07 算法与流程设计</a><a href="#m8">08 实时性设计</a><a href="#m9">09 小型化设计</a><a href="#m10">10 错误处理与安全性设计</a><a href="#m11">11 可测试性设计</a>
+</div></div>
+
+<!-- ================= 01 ================= -->
+<section id="m1">
+<h2><span class="no">01</span>设计概述</h2>
+<p class="lead">本模块把内核日志收敛为一个动作：在 task、ISR 或启动路径写入 16 B 原始事件，把文本格式化和输出留到有上下文的任务侧。它保存短期证据，不承担持久审计。</p>
+
+<h3>1.1 模块边界</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:16%">通路</th><th style="width:30%">本模块负责</th><th style="width:28%">明确不负责</th><th>边界理由</th></tr></thead>
+<tbody>
+<tr><td>事件写入</td><td>事件合法性、级别过滤、时间/owner 采集、环形覆盖</td><td>printf、动态字符串、文件与串口输出</td><td>写路径可在 ISR 和关中断路径调用，必须 O(1)</td></tr>
+<tr><td>原始读取</td><td>非破坏性快照、分块复制、覆盖间隙检测</td><td>消费即删除、为 reader 保留独立副本</td><td>多个诊断 reader 可看同一窗口，RAM 不翻倍</td></tr>
+<tr><td>延迟格式化</td><td>debug 构建提供静态格式表查询</td><td>在内核写路径解析格式串或展开变参</td><td>只有 shell/DFX 任务允许承担文本成本</td></tr>
+<tr><td>裁剪兜底</td><td>无 log 时弱写入兜底，读取返回 NOT_SUPPORTED</td><td>伪造空环形区或永远成功的 read</td><td>消费者无需配置分支，同时不得把无日志误报为零事件</td></tr>
+<tr><td>持久化</td><td>本期没有</td><td>flash 落盘、暖复位保留、跨 reset 序列</td><td>.bss 环易失；持久化需独立磨损、完整性与启动恢复设计</td></tr>
+</tbody></table></div>
+
+<div class="redline"><b>日志不是第二套错误码系统。</b><code>event_id</code> 描述“发生了什么”，<code>owner</code> 描述“谁正在执行”，两个 <code>arg</code> 保存对象、错误码或阶段等原始证据。对象生命周期仍以槽表为准，首发/最近错误仍以错误槽为准，日志不替代它们。</div>
+
+<h3>1.2 设计约束</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:10%">编号</th><th style="width:32%">硬约束</th><th style="width:30%">实现结论</th><th>反例</th></tr></thead>
+<tbody>
+<tr><td>C1</td><td>热路径不格式化、不分配、不阻塞</td><td>定长写 + 静态表 + 关中断锁</td><td>在 ISR 调 printf 或 heap</td></tr>
+<tr><td>C2</td><td>记录固定 16 B，字段服从架构 §7</td><td><code>ts/event_id/owner/arg[2]</code></td><td>把旧草案 level/seq 塞回记录</td></tr>
+<tr><td>C3</td><td>满时覆盖最老，空/满无歧义</td><td>显式 <code>count</code>，不用指针相遇猜满空</td><td>head==tail 同时表示空和满</td></tr>
+<tr><td>C4</td><td>reader 不得与 writer 看到混合元数据</td><td>同一中断锁内复制，锁外格式化</td><td>逐字段无锁读，再凭 seq 猜一致性</td></tr>
+<tr><td>C5</td><td>读取关中断时间有固定上界</td><td>每批最多 8 条，即 128 B</td><td>一次关中断复制整个 2 KB 环</td></tr>
+<tr><td>C6</td><td>单 hart、易失 RAM、无 SMP 承诺</td><td>并发证明只覆盖 RV32 单 hart</td><td>多核无锁直接复用该证明</td></tr>
+</tbody></table></div>
+
+<h3>1.3 对母本旧草案的定向修订</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:24%">旧口径</th><th style="width:32%">问题</th><th>本版唯一口径</th></tr></thead>
+<tbody>
+<tr><td><code>code(level 高 4 位子系统)</code></td><td>子系统实际是 8 bit，HWI=16 已不能由 4 bit 表示</td><td>改为架构已定 <code>event_id</code>，错误码原值可放 arg</td></tr>
+<tr><td>记录内 8 bit seq</td><td>连丢 256 条会漏报间隙，并挤占事件/owner 字段</td><td>32 bit 控制序号外置，读取元数据给出首批序号和间隙</td></tr>
+<tr><td>“16 B 结构体赋值天然原子”</td><td>C 语言与 RV32 都不保证四个字的结构体拷贝是一个硬件原子动作</td><td>生产者与读者都进入同一关中断临界区，提交点对受支持观察者唯一</td></tr>
+<tr><td><code>osz_log(level,code,a,b)</code></td><td>level 与 code 重复承载事件身份，且不能直接索引格式表</td><td>改为 <code>osz_log(event_id,a,b)</code>；级别由静态事件表提供</td></tr>
+</tbody></table></div>
+<p>这是目标契约修订，不宣称与旧源码二进制兼容。迁移时所有生产点必须换成具名事件常量，不能靠同名变参宏掩盖签名变化。</p>
+</section>
+
+<!-- ================= 02 ================= -->
+<section id="m2">
+<h2><span class="no">02</span>数据结构</h2>
+<p class="lead">记录只含可序列化的定宽值。格式文本、级别、控制状态和 reader 游标都与记录分离，避免为了诊断把每条记录做大。</p>
+
+<h3>2.1 16 B 原始记录</h3>
+<pre><code>typedef uint16_t osz_log_event_t;
+
+typedef struct osz_log_rec {
+    uint32_t ts;        /* hwi::osz_tick_ms()，模 2^32 毫秒 */
+    uint16_t event_id;  /* 稠密、追加式事件编号 */
+    uint16_t owner;     /* sz_cur_id()：domain(4) | id(12) */
+    uint32_t arg[2];    /* 仅原始数值/句柄/错误码，不含指针 */
+} sz_log_rec_t;         /* RV32 = 16 B【实】 */
+
+BUILD_BUG_ON(sizeof(sz_log_rec_t) != 16);
+BUILD_BUG_ON(__alignof__(sz_log_rec_t) != 4);</code></pre>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:16%">字段</th><th style="width:10%">偏移</th><th style="width:24%">唯一来源</th><th style="width:24%">消费者</th><th>限制</th></tr></thead>
+<tbody>
+<tr><td><code>ts</code></td><td>0</td><td>hwi <code>osz_tick_ms()</code></td><td>排序展示、相对时间差</td><td>不是 UTC；回绕年龄按无符号差</td></tr>
+<tr><td><code>event_id</code></td><td>4</td><td>生产者具名常量</td><td>级别过滤、格式表索引</td><td>稠密 0..COUNT-1；只能追加，不复用</td></tr>
+<tr><td><code>owner</code></td><td>6</td><td>comm <code>sz_cur_id()</code></td><td>归属 task/ISR/system</td><td>不是被操作对象的 owner</td></tr>
+<tr><td><code>arg[2]</code></td><td>8/12</td><td>生产者</td><td>事件格式化器</td><td>不得保存任务栈地址、字符串或运行期指针</td></tr>
+</tbody></table></div>
+<div class="note"><b>local 中断 sentinel 也可编码。</b>PLIC 外部源通常为 1..1023，可直接进 12 bit id；MTIMER=0xFFFF、MSOFT=0xFFFE 经既有 <code>OSZ_ID</code> 宏映射为 ISR 域内 0xFFF/0xFFE。claim 前或 spurious 的 <code>hwi=0</code> 窗口写 <code>OSZ_ID_NONE</code>，不得伪造 ISR 0。</div>
+
+<h3>2.2 事件、级别与格式表</h3>
+<pre><code>enum {
+    LOG_EV_BOOT_READY = 0,
+    LOG_EV_MEM_POOL_EXHAUST,
+    LOG_EV_MEM_FREE_INVALID,
+    LOG_EV_TASK_CREATE,
+    LOG_EV_TASK_DELETE,
+    LOG_EV_SCHED_POLICY_COMMIT,
+    LOG_EV_HWI_CLAIM_INVALID,
+    LOG_EV_HWI_HANDLER_ERROR,
+    LOG_EV_TRAP_FATAL,
+    /* 后续事件只在末尾追加 */
+    OSZ_LOG_EVENT_COUNT
+};
+
+#define OSZ_LOG_FATAL  0u
+#define OSZ_LOG_ERROR  1u
+#define OSZ_LOG_WARN   2u
+#define OSZ_LOG_INFO   3u
+#define OSZ_LOG_TRACE  4u
+
+/* 由单一 log_events.def 生成；release 只保留级别表 */
+extern const uint8_t g_log_level[OSZ_LOG_EVENT_COUNT];
+#if OSZ_CFG_LOG_FORMAT
+typedef struct {
+    const char *fmt;    /* 静态 flash 字面量；最多两个 u32 参数 */
+    uint8_t level;
+    uint8_t reserved[3];
+} sz_log_desc_t;       /* RV32 = 8 B */
+extern const sz_log_desc_t g_log_desc[OSZ_LOG_EVENT_COUNT];
+#endif</code></pre>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:24%">表</th><th style="width:20%">构建</th><th style="width:22%">typical flash</th><th>一致性要求</th></tr></thead>
+<tbody>
+<tr><td><code>g_log_level[]</code></td><td>LOG=y</td><td>N × 1 B</td><td>N=事件数；读表 O(1)，编译期级别不运行时修改</td></tr>
+<tr><td><code>g_log_desc[]</code></td><td>LOG_FORMAT=y</td><td>N × 8 B</td><td>fmt 与 level 同源生成，不另维护一份事件顺序</td></tr>
+<tr><td>事件枚举头</td><td>所有日志生产构建</td><td>0 RAM</td><td>release/debug 编号一致；插入中间会改变历史记录解释，禁止</td></tr>
+</tbody></table></div>
+<p>格式串只允许静态说明文字和两个定宽整数占位，例如 <code>"pool=%u size=%u"</code>。禁止 <code>%s</code>、<code>%n</code>、用户可控格式串和指针解引用。release 不链接文本表时，raw dump 仍可按 event_id 输出。</p>
+
+<h3>2.3 环形区与控制状态</h3>
+<pre><code>#define OSZ_LOG_DEPTH_TYPICAL  128u
+#define OSZ_LOG_READ_CHUNK       8u
+
+typedef struct {
+    uint32_t seq;         /* 下一条接受记录的序号，模 2^32 */
+    uint32_t overwritten; /* 覆盖事件数，饱和，不回绕 */
+    uint16_t next;        /* 下一写入槽：0..DEPTH-1 */
+    uint16_t count;       /* 当前有效记录数：0..DEPTH */
+    uint8_t state;        /* EMPTY / READY */
+    uint8_t reserved[3];
+#if OSZ_CFG_LOG_STATS
+    uint32_t filtered;    /* 被级别过滤 */
+    uint32_t rejected;    /* 未初始化或非法 event_id */
+    uint32_t read_stale;  /* 游标过旧/超前/跨半周 */
+#endif
+} sz_log_ctrl_t;         /* release 16 B；debug+stats 28 B */
+
+static sz_log_rec_t  g_log[OSZ_LOG_DEPTH];
+static sz_log_ctrl_t g_log_ctrl;</code></pre>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:20%">状态</th><th style="width:24%">不变量</th><th style="width:24%">提交/恢复</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>空</td><td><code>count=0, next=0</code></td><td>上电 .bss + init</td><td>seq 为 0；读取返回 0 条而非覆盖旧数据</td></tr>
+<tr><td>部分</td><td><code>0&lt;count&lt;DEPTH</code></td><td>每次 push 后 count+1</td><td>最老序号 = seq-count（模 2^32）</td></tr>
+<tr><td>满</td><td><code>count=DEPTH</code></td><td>覆盖时 count 不变</td><td>next 前进、overwritten 饱和递增</td></tr>
+<tr><td>未初始化</td><td><code>state!=READY</code></td><td>不进入环形区</td><td>debug 记 rejected；不得假装写入成功</td></tr>
+</tbody></table></div>
+<div class="warn"><b>seq 不进入每条记录。</b>reader 在锁内同时取得 seq/count/next，因此每条记录的序号可由批次 <code>first_seq+i</code> 精确推导。32 bit 序号回绕不破坏环位置；活动游标与 writer 的距离一旦达到 2<sup>31</sup>，接口明确返回 STALE 并要求重开，不猜跨半周先后。</div>
+
+<h3>2.4 reader 游标与批次元数据</h3>
+<pre><code>typedef struct {
+    uint32_t next_seq;   /* 下一次希望读取的记录序号 */
+} sz_log_cursor_t;
+
+typedef struct {
+    uint32_t first_seq;  /* out[0] 对应序号 */
+    uint32_t next_seq;   /* 下一未读序号 */
+    uint32_t skipped;    /* 本批开始前已被覆盖而跳过的条数 */
+    uint16_t count;      /* 本批记录数，0..8 */
+    uint16_t available;  /* 本批后仍可立即读取的条数，饱和到 65535 */
+} sz_log_batch_t;</code></pre>
+<p>游标归调用方栈或静态诊断会话，不进入全局环。环是非破坏性系统记录源，游标只是派生位置；reader 退出或重开均不改变记录。</p>
+
+<h3>2.5 静态 RAM 账目</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:28%">项目</th><th style="width:24%">计算</th><th style="width:13%">release</th><th style="width:13%">debug+stats</th><th>归属</th></tr></thead>
+<tbody>
+<tr><td>记录环 <code>g_log[]</code></td><td>128 × 16 B</td><td>2048</td><td>2048</td><td>log .bss，NOLOAD 不进入镜像</td></tr>
+<tr><td>控制块 <code>g_log_ctrl</code></td><td>16 / 28 B</td><td>16</td><td>28</td><td>log 唯一写者；reader 只读快照</td></tr>
+<tr><td><b>log 模块合计</b></td><td>—</td><td><b>2064</b></td><td><b>2076</b></td><td>LOG=0 时全部为 0</td></tr>
+<tr><td>reader 缓冲/游标</td><td>8 × 16 B + 游标/批次</td><td>调用方另计</td><td>调用方另计</td><td>任务栈或 DFX 静态工作区，不进 log 固定账</td></tr>
+<tr><td>无 log 弱兜底计数</td><td>DFX=y 时 4 B</td><td>0 / 条件 4</td><td>0 / 条件 4</td><td>归 DFX，不与 log 开启构建重复</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ================= 03 ================= -->
+<section id="m3">
+<h2><span class="no">03</span>依赖设计</h2>
+<p class="lead">log 只依赖时间和当前身份两个只读视图，以及 arch 的中断锁；不反向依赖 task、sched、mem 或具体驱动。</p>
+
+<h3>3.1 输入与输出契约</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:20%">协作方</th><th style="width:28%">提供/消费</th><th style="width:20%">调用上下文</th><th>边界</th></tr></thead>
+<tbody>
+<tr><td>arch</td><td><code>OSZ_INT_LOCK/UNLOCK</code></td><td>全部 push/read</td><td>保存并恢复 MIE；含编译屏障，不是调度锁或 mutex</td></tr>
+<tr><td>comm / arch rt</td><td><code>sz_cur_id()</code></td><td>锁前采集 owner</td><td>task/ISR/system 身份唯一来源；遵循 mem 的同序约束，启动 current=NULL 为 SYSTEM 0</td></tr>
+<tr><td>hwi</td><td><code>osz_tick_ms()</code></td><td>锁内采集 ts</td><td>唯一毫秒源；tick 关闭时 LOG 必须同裁或构建失败</td></tr>
+<tr><td>comm 错误槽</td><td>非法事件/配置的结构化错误</td><td>失败路径</td><td>不得再写一条 LOG_ERROR 递归报告自己的错误</td></tr>
+<tr><td>DFX / shell</td><td>原始读取、格式表、统计</td><td>task / panic reader</td><td>文本输出在锁外；shell 不能修改环或全局级别</td></tr>
+<tr><td>task/sched/mem/driver</td><td>只调用事件写入</td><td>task 或 ISR（按事件许可）</td><td>log 不知道 TCB、池描述符、策略或设备寄存器</td></tr>
+</tbody></table></div>
+
+<h3>3.2 调用上下文矩阵</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:16%">上下文</th><th style="width:18%">push</th><th style="width:18%">raw read</th><th style="width:18%">format</th><th>owner 与限制</th></tr></thead>
+<tbody>
+<tr><td>BOOT</td><td>init 后允许</td><td>允许</td><td>仅启动 shell 不存在，通常禁止</td><td>SYSTEM 0；NEED_TICK 未就绪则构建/启动失败</td></tr>
+<tr><td>task</td><td>允许</td><td>允许，最多 8 条/批</td><td>允许</td><td>TASK tid，含 idle=0</td></tr>
+<tr><td>ISR</td><td>允许</td><td>禁止常规 API</td><td>禁止</td><td>ISR hwi；关中断嵌套由 arch 保存恢复</td></tr>
+<tr><td>嵌套 ISR</td><td>允许</td><td>禁止</td><td>禁止</td><td>当前 hwi；MIE 已关时 lock 不改变嵌套语义</td></tr>
+<tr><td>panic/double fault</td><td>仅 raw push 可选</td><td>DFX 专用 raw snapshot</td><td>禁止，保留原始记录</td><td>不能依赖任务栈、堆、shell 或调度继续可用</td></tr>
+<tr><td>SMP 任意 hart</td><td>不支持</td><td>不支持</td><td>—</td><td>需另做 per-hart 环或真互斥与合并顺序 ADR</td></tr>
+</tbody></table></div>
+
+<figure class="svgbox"><svg viewBox="0 0 920 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="日志依赖与延迟格式化数据流">
+<defs><marker id="la1" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#145c9e"/></marker></defs>
+<rect x="28" y="28" width="170" height="64" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="113" y="54" text-anchor="middle" font-size="13">task / ISR / BOOT</text><text x="113" y="76" text-anchor="middle" font-size="11">event_id + a + b</text>
+<rect x="276" y="28" width="172" height="64" rx="9" fill="#e9f5ef" stroke="#1d7a54"/><text x="362" y="54" text-anchor="middle" font-size="13">log push</text><text x="362" y="76" text-anchor="middle" font-size="11">tick + cur_id + 16 B</text>
+<rect x="534" y="28" width="154" height="64" rx="9" fill="#fdf3e4" stroke="#a05a00"/><text x="611" y="54" text-anchor="middle" font-size="13">static ring</text><text x="611" y="76" text-anchor="middle" font-size="11">128 × 16 B</text>
+<rect x="742" y="28" width="150" height="64" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="817" y="54" text-anchor="middle" font-size="13">raw reader</text><text x="817" y="76" text-anchor="middle" font-size="11">≤8 records / lock</text>
+<rect x="742" y="194" width="150" height="70" rx="9" fill="#f6f8fa" stroke="#5c6675"/><text x="817" y="222" text-anchor="middle" font-size="13">DFX / shell task</text><text x="817" y="246" text-anchor="middle" font-size="11">unlock → format → out</text>
+<path d="M198 60 H276 M448 60 H534 M688 60 H742 M817 92 V194" fill="none" stroke="#145c9e" stroke-width="2" marker-end="url(#la1)"/>
+<rect x="276" y="184" width="172" height="68" rx="9" fill="#fdeeec" stroke="#c0392b"/><text x="362" y="211" text-anchor="middle" font-size="13" fill="#c0392b">禁止跨层反向调用</text><text x="362" y="235" text-anchor="middle" font-size="11">no printf / malloc / sched</text>
+<path d="M362 184 V92" fill="none" stroke="#c0392b" stroke-width="2" stroke-dasharray="6 4"/>
+</svg><figcaption>图 3-1　锁内只搬运定长原始事件；格式化发生在锁外任务上下文</figcaption></figure>
+</section>
+
+<!-- ================= 04 ================= -->
+<section id="m4">
+<h2><span class="no">04</span>资源与配置设计</h2>
+<p class="lead">环深和级别都是构建配置，不提供运行时扩容、运行时改级别或动态事件注册。这样写入路径不需要分配器，也不需要可变权限状态。</p>
+
+<h3>4.1 配置矩阵</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:24%">配置</th><th style="width:20%">合法值</th><th style="width:18%">typical</th><th>非法/缺项处理</th></tr></thead>
+<tbody>
+<tr><td><code>OSZ_CFG_LOG</code></td><td>y / n</td><td>y</td><td>n 时环、控制块和 read 实现全部裁剪</td></tr>
+<tr><td><code>OSZ_LOG_DEPTH</code></td><td>8..256 且 2 的幂</td><td>128</td><td>0、非 2 幂、&gt;256 编译失败</td></tr>
+<tr><td><code>OSZ_LOG_LEVEL_CUR</code></td><td>0..4</td><td>WARN / TRACE(debug)</td><td>超范围编译失败；不运行时修改</td></tr>
+<tr><td><code>OSZ_CFG_LOG_FORMAT</code></td><td>y / n</td><td>n / y(debug)</td><td>依赖 LOG=y；只影响格式表和文本 dump</td></tr>
+<tr><td><code>OSZ_CFG_LOG_STATS</code></td><td>y / n</td><td>n / y(debug)</td><td>依赖 LOG=y；关闭不影响 overwrite 基础计数</td></tr>
+<tr><td><code>OSZ_LOG_READ_CHUNK</code></td><td>固定 8</td><td>8</td><td>本期非 Kconfig，避免任意拉长关中断窗口</td></tr>
+</tbody></table></div>
+
+<h3>4.2 初始化与重建</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:20%">动作</th><th style="width:22%">前置条件</th><th style="width:26%">可见结果</th><th>失败/重复语义</th></tr></thead>
+<tbody>
+<tr><td><code>sz_log_init()</code></td><td>静态配置有效，hwi 时间能力可用</td><td>EMPTY→READY</td><td>配置错误返回 LOG_CFG_ERR，不写环</td></tr>
+<tr><td>重复 init</td><td>state=READY</td><td>保留现有环与序号</td><td>返回 OSZ_OK，幂等；不得清空证据</td></tr>
+<tr><td>运行期 deinit/reset</td><td>本期不提供</td><td>—</td><td>需要 clear 时另立 reader 代际与并发设计</td></tr>
+<tr><td>复位重启</td><td>普通 .bss 初始化</td><td>回到 EMPTY</td><td>不承诺暖复位保留；旧游标不得跨启动复用</td></tr>
+</tbody></table></div>
+
+<h3>4.3 容量选择</h3>
+<p>深度只决定“保留多少最近事件”，不保证任何根因一定幸存。典型 128 条用 2 KB 换短期现场；minimal 可裁为 0，或以 8 条/144 B 级小环保留最基本事件。不得为了“不丢”引入无界队列。</p>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:18%">构建</th><th style="width:16%">深度</th><th style="width:20%">log RAM</th><th style="width:22%">保留窗口</th><th>适用</th></tr></thead>
+<tbody>
+<tr><td>minimal</td><td>0</td><td>0 B</td><td>无原始事件</td><td>最小量产；DFX 可保留 omitted 计数</td></tr>
+<tr><td>small</td><td>8</td><td>144 B release</td><td>最近 8 条</td><td>启动/致命事件短窗口</td></tr>
+<tr><td>typical</td><td>128</td><td>2064 / 2076 B</td><td>最近 128 条</td><td>开发、典型量产诊断</td></tr>
+<tr><td>stress</td><td>256</td><td>4112 / 4124 B</td><td>最近 256 条</td><td>故障注入；不是无限可靠性承诺</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ================= 05 ================= -->
+<section id="m5">
+<h2><span class="no">05</span>内部接口设计</h2>
+<p class="lead">内部接口围绕一个写者和两个读取步骤展开。任何新增入口都必须说明上下文、锁归属和是否推进 seq。</p>
+
+<h3>5.1 接口清单</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:34%">接口</th><th style="width:18%">调用者</th><th style="width:18%">锁归属</th><th>结果/失败</th></tr></thead>
+<tbody>
+<tr><td><code>uint32_t sz_log_init(void)</code></td><td>kernel boot</td><td>调用时系统未并发</td><td>OK / LOG_CFG_ERR</td></tr>
+<tr><td><code>void sz_log_push(event,a,b)</code></td><td>各生产模块</td><td>函数内 lock/unlock</td><td>void；失败写统计/错误槽</td></tr>
+<tr><td><code>uint16_t sz_log_oldest_locked()</code></td><td>log 内部</td><td>调用者已持锁</td><td>返回物理槽，不暴露给外部</td></tr>
+<tr><td><code>sz_log_copy_locked(cursor,...)</code></td><td>log 内部</td><td>调用者已持锁</td><td>最多复制 8 条，不格式化</td></tr>
+<tr><td><code>const char *sz_log_fmt(event)</code></td><td>DFX/shell</td><td>无锁，静态 flash</td><td>未知/裁剪返回 NULL</td></tr>
+<tr><td><code>void sz_log_omitted(event,a,b)</code></td><td>LOG=0 弱兜底</td><td>仅饱和计数，短临界区</td><td>DFX=y 计数；否则空操作</td></tr>
+</tbody></table></div>
+
+<h3>5.2 push 唯一实现</h3>
+<pre><code>void sz_log_push(uint16_t event_id, uint32_t a, uint32_t b)
+{
+    osz_irq_flags_t flags;
+    if (event_id >= OSZ_LOG_EVENT_COUNT) {
+        sz_log_reject(OSZ_E(OSZ_SS_LOG, LOG_EVENT_ID_ERR), event_id);
+        return;                         /* 不写环，不递归 log */
+    }
+    if (g_log_level[event_id] > OSZ_LOG_LEVEL_CUR) {
+        OSZ_INT_LOCK(flags);
+        SAT_INC_IF_STATS(g_log_ctrl.filtered);
+        OSZ_INT_UNLOCK(flags);
+        return;
+    }
+
+    uint16_t owner = sz_cur_id();       /* 遵循 mem/arch：锁前取一致身份 */
+    OSZ_INT_LOCK(flags);
+    if (g_log_ctrl.state != SZ_LOG_READY) {
+        SAT_INC_IF_STATS(g_log_ctrl.rejected);
+        OSZ_INT_UNLOCK(flags);
+        return;
+    }
+    sz_log_rec_t *r = &g_log[g_log_ctrl.next];
+    r->ts = osz_tick_ms();
+    r->event_id = event_id;
+    r->owner = owner;
+    r->arg[0] = a;
+    r->arg[1] = b;
+
+    if (g_log_ctrl.count < OSZ_LOG_DEPTH)
+        g_log_ctrl.count++;
+    else
+        SAT_INC(g_log_ctrl.overwritten);
+    g_log_ctrl.next = (g_log_ctrl.next + 1u) & (OSZ_LOG_DEPTH - 1u);
+    SZ_COMPILER_BARRIER();
+    g_log_ctrl.seq++;                   /* 对齐 32 bit 唯一提交点 */
+    OSZ_INT_UNLOCK(flags);
+}</code></pre>
+<div class="note"><b>原子性的准确边界：</b>owner 在锁前按 mem 的同一规则采集；即使随后被 ISR 抢占，局部 owner 仍属于原生产上下文。ts 在锁内采集，因此同批接受顺序不会被锁外时间读取倒序。受支持观察者是遵守同一中断锁的 task/ISR raw reader。记录、next/count 先准备，最后以对齐 32 bit seq 自增发布；在锁释放前任何读者都看不到新集合，释放后看到完整新集合。硬件调试器绕过锁、写记录途中发生同步故障后继续运行、以及 SMP observer 均不在本证明范围；写入静态有效内存发生同步故障按系统 fatal 处理并复位，不恢复到半提交状态继续服务。</div>
+<h3>5.3 LOG=0 的弱兜底</h3>
+<pre><code>#if !OSZ_CFG_LOG
+__attribute__((weak)) void sz_log_push(uint16_t event_id, uint32_t a, uint32_t b)
+{
+    (void)event_id; (void)a; (void)b;
+#if OSZ_CFG_DFX
+    osz_irq_flags_t flags;
+    OSZ_INT_LOCK(flags);
+    SAT_INC(g_dfx_log_omitted);       /* DFX 所有，仅 4 B，条件账 */
+    OSZ_INT_UNLOCK(flags);
+#endif
+}
+__attribute__((weak)) uint32_t osz_log_read_open(sz_log_cursor_t *c, uint32_t mode)
+{ (void)c; (void)mode; return OSZ_E(OSZ_SS_LOG, LOG_NOT_SUPPORTED); }
+/* read_next/stats 同样返回 NOT_SUPPORTED；不伪造空环成功。 */
+#endif</code></pre>
+<p>弱符号属于 comm 裁剪适配层，不是隐藏保留的 log 强实现。minimal 的符号门禁允许这个弱垫片存在，但必须断言 <code>g_log/g_log_ctrl</code>、强 push、格式表和真实 read 实现均消失。DFX=0 时 omitted 计数也不存在，调用仅空返回。</p>
+</section>
+
+<!-- ================= 06 ================= -->
+<section id="m6">
+<h2><span class="no">06</span>对外接口设计</h2>
+<p class="lead">写入 API 面向所有内核生产模块；读取 API 面向任务侧 DFX/shell。读取永远非破坏，且每批带序号与覆盖间隙信息。</p>
+
+<h3>6.1 API 表</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:39%">签名</th><th style="width:17%">上下文</th><th style="width:18%">返回</th><th>语义</th></tr></thead>
+<tbody>
+<tr><td><code>void osz_log(uint16_t event_id, uint32_t a, uint32_t b)</code></td><td>BOOT/task/ISR</td><td>void</td><td>等价 sz_log_push；不产生格式化文本</td></tr>
+<tr><td><code>uint32_t osz_log_read_open(sz_log_cursor_t *c, uint32_t mode)</code></td><td>task</td><td>error</td><td>OLDEST 从当前最老、NEWEST 从当前最新后开启</td></tr>
+<tr><td><code>uint32_t osz_log_read_next(c,out,max,meta)</code></td><td>task</td><td>error</td><td>按时间顺序复制 1..8 条；max&gt;8 截为 8</td></tr>
+<tr><td><code>uint32_t osz_log_read(sz_log_rec_t *out, uint32_t max)</code></td><td>task</td><td>条数</td><td>便捷快照：最近 min(max,8) 条；错误/空均返回 0</td></tr>
+<tr><td><code>uint32_t osz_log_stats(sz_log_stats_t *out)</code></td><td>task</td><td>error</td><td>锁内取一致统计，不暴露可变控制块指针</td></tr>
+<tr><td><code>const char *osz_log_format(uint16_t event_id)</code></td><td>task</td><td>const fmt/NULL</td><td>只读 flash；LOG_FORMAT=n 返回 NULL</td></tr>
+</tbody></table></div>
+<div class="warn"><b>便捷接口的 0 只表示“本次未导出”，不足以区分空环和参数错误。</b>shell/DFX 的完整实现必须使用 <code>read_open/read_next</code> 的结构化返回值与 <code>batch.skipped</code>；保留 <code>osz_log_read</code> 是为了母本既有简单调用点，不把它用于可靠传输。</div>
+
+<h3>6.2 分块读取示例</h3>
+<pre><code>sz_log_cursor_t cur;
+sz_log_rec_t rec[OSZ_LOG_READ_CHUNK];
+sz_log_batch_t b;
+uint32_t err = osz_log_read_open(&cur, OSZ_LOG_OLDEST);
+while (!err) {
+    err = osz_log_read_next(&cur, rec, 8, &b);
+    if (err) break;
+    if (!b.count) break;               /* 已追到当前 writer */
+    if (b.skipped)
+        shell_printf("... %u records overwritten ...\n", b.skipped);
+    for (uint16_t i = 0; i < b.count; ++i)
+        shell_format_record(b.first_seq + i, &rec[i]); /* 锁外 */
+}</code></pre>
+<p><code>read_next</code> 只复制到 caller buffer，返回前已解锁。格式化期间 writer 可继续覆盖后续记录；下一批通过游标检测并显式报告 skipped，不能重排、伪造或重复已交付记录。</p>
+
+<h3>6.3 迁移门禁</h3>
+<ul>
+<li>旧 <code>osz_log(level,code,a,b)</code> 必须逐点替换为 <code>osz_log(LOG_EV_*,a,b)</code>，原 level 迁入事件定义，原 code 迁入 event 或 arg。</li>
+<li>新增事件只追加到 <code>log_events.def</code> 末尾；release/debug、QEMU/目标板必须使用同一生成头。</li>
+<li>raw 工具遇到未知 event_id 时打印十六进制原始记录，不能越界查表；格式表版本与固件不一致属于工具输入错误。</li>
+<li>LOG=0 时 <code>read_open/stats</code> 返回 <code>OSZ_E(LOG,NOT_SUPPORTED)</code>，不是返回空环成功。</li>
+</ul>
+</section>
+
+<!-- ================= 07 ================= -->
+<section id="m7">
+<h2><span class="no">07</span>算法与流程设计</h2>
+<p class="lead">本章固定覆盖、提交、读取与间隙恢复的顺序。实现可调整 C 表达式，但不能改变可观察提交点。</p>
+
+<h3>7.1 写入与覆盖</h3>
+<figure class="svgbox"><svg viewBox="0 0 920 410" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="日志写入提交流程">
+<defs><marker id="la2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#145c9e"/></marker></defs>
+<rect x="38" y="24" width="160" height="54" rx="8" fill="#e8f0f9" stroke="#145c9e"/><text x="118" y="56" text-anchor="middle" font-size="13">event_id 合法？</text>
+<rect x="264" y="24" width="160" height="54" rx="8" fill="#e8f0f9" stroke="#145c9e"/><text x="344" y="56" text-anchor="middle" font-size="13">level 通过？</text>
+<rect x="490" y="24" width="160" height="54" rx="8" fill="#e8f0f9" stroke="#145c9e"/><text x="570" y="47" text-anchor="middle" font-size="13">OSZ_INT_LOCK</text><text x="570" y="66" text-anchor="middle" font-size="11">保存 MIE + compiler barrier</text>
+<rect x="716" y="24" width="160" height="54" rx="8" fill="#e9f5ef" stroke="#1d7a54"/><text x="796" y="56" text-anchor="middle" font-size="13">state == READY？</text>
+<rect x="490" y="136" width="160" height="70" rx="8" fill="#f6f8fa" stroke="#5c6675"/><text x="570" y="162" text-anchor="middle" font-size="13">填 next 槽 16 B</text><text x="570" y="184" text-anchor="middle" font-size="11">tick / event / owner / args</text>
+<rect x="490" y="252" width="160" height="72" rx="8" fill="#fdf3e4" stroke="#a05a00"/><text x="570" y="277" text-anchor="middle" font-size="13">更新覆盖与 next</text><text x="570" y="299" text-anchor="middle" font-size="11">最后 seq++ 提交</text>
+<rect x="716" y="252" width="160" height="72" rx="8" fill="#e9f5ef" stroke="#1d7a54"/><text x="796" y="278" text-anchor="middle" font-size="13">OSZ_INT_UNLOCK</text><text x="796" y="301" text-anchor="middle" font-size="11">完整旧/新集合分界</text>
+<path d="M198 51 H264 M424 51 H490 M650 51 H716 M796 78 V111 H570 V136 M570 206 V252 M650 288 H716" fill="none" stroke="#145c9e" stroke-width="2" marker-end="url(#la2)"/>
+<rect x="38" y="136" width="250" height="64" rx="8" fill="#fdeeec" stroke="#c0392b"/><text x="163" y="162" text-anchor="middle" font-size="12">非法：错误槽 + rejected，不写环</text><text x="163" y="184" text-anchor="middle" font-size="11">过滤：filtered，不推进 seq</text>
+<path d="M118 78 V136 M344 78 V168 H288" fill="none" stroke="#c0392b" stroke-width="2" marker-end="url(#la2)"/>
+</svg><figcaption>图 7-1　只有接受写入才推进 seq；过滤和拒绝都不会制造记录空洞</figcaption></figure>
+<p>物理槽下标由 <code>next</code> 推进，逻辑序号由 <code>seq</code> 推进；二者都只对接受事件变化。覆盖最老记录不需要移动其余记录，因此写入始终 O(1)。</p>
+
+<h3>7.2 快照与间隙恢复</h3>
+<pre><code>uint32_t osz_log_read_next(c, out, max, meta)
+{
+    if (!c || !out || !meta || max == 0) return LOG_READ_ARG_ERR;
+    if (max > 8) max = 8;
+    OSZ_INT_LOCK(flags);
+    uint32_t end = g_log_ctrl.seq;
+    uint32_t distance = end - c->next_seq;       /* 模 2^32 */
+    if (distance >= 0x80000000u) {               /* 超前或跨半周 */
+        SAT_INC_IF_STATS(g_log_ctrl.read_stale);
+        OSZ_INT_UNLOCK(flags);
+        return LOG_CURSOR_STALE;
+    }
+    meta->skipped = 0;
+    if (distance > g_log_ctrl.count) {
+        meta->skipped = distance - g_log_ctrl.count;
+        c->next_seq = end - g_log_ctrl.count;    /* 跳到现存最老 */
+    }
+    uint32_t avail = end - c->next_seq;
+    uint16_t n = MIN((uint32_t)max, avail);
+    for (uint16_t i = 0; i < n; ++i) {
+        uint32_t s = c->next_seq + i;
+        uint32_t phys = (g_log_ctrl.next + OSZ_LOG_DEPTH
+                         - g_log_ctrl.count + (s - (end - g_log_ctrl.count)))
+                        & (OSZ_LOG_DEPTH - 1u);
+        out[i] = g_log[phys];
+    }
+    meta->first_seq = c->next_seq;
+    c->next_seq += n;
+    meta->next_seq = c->next_seq;
+    meta->count = n;
+    meta->available = MIN(end - c->next_seq, 65535u);
+    OSZ_INT_UNLOCK(flags);
+    return OSZ_OK;
+}</code></pre>
+<div class="redline"><b>禁止“无锁复制后重试直到成功”。</b>持续写入可让 reader 饥饿，重试次数若无硬上界就不满足实时约束。本设计选择在锁内复制最多 128 B；锁外若发生覆盖，下一次显式跳过并报告，不用不可证的重试循环。</div>
+
+<h3>7.3 延迟格式化</h3>
+<ol>
+<li>raw read 在锁内复制记录与批次头，随后立即恢复 MIE。</li>
+<li>shell 根据 event_id 查静态格式表；未知事件输出 <code>event=0x.... raw=...</code>。</li>
+<li>使用任务侧固定输出缓冲格式化两个 u32 参数；不访问记录中的任何地址。</li>
+<li>串口/USB/网络发送由 shell 或 DFX 传输层负责，可阻塞、可重试，但不能持有 log 中断锁。</li>
+</ol>
+</section>
+
+<!-- ================= 08 ================= -->
+<section id="m8">
+<h2><span class="no">08</span>实时性设计</h2>
+<p class="lead">实时性不是“平均很快”，而是每个入口都有可数的内存访问、明确上下文和无重试上界。</p>
+
+<h3>8.1 复杂度与临界区</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:22%">路径</th><th style="width:14%">复杂度</th><th style="width:30%">锁内动作上界</th><th>锁外动作</th></tr></thead>
+<tbody>
+<tr><td>接受 push</td><td>O(1)</td><td>1 条 16 B 写、固定控制更新、tick</td><td>事件参数与 owner 求值；无格式化</td></tr>
+<tr><td>过滤 push</td><td>O(1)</td><td>debug 仅 1 个饱和计数</td><td>一次 flash level 查表</td></tr>
+<tr><td>read open</td><td>O(1)</td><td>读 seq/count，填游标</td><td>无</td></tr>
+<tr><td>read next</td><td>O(n)，n≤8</td><td>最多 8×16=128 B 拷贝 + 元数据</td><td>格式化、输出、查文本表</td></tr>
+<tr><td>stats</td><td>O(1)</td><td>固定控制块复制到快照</td><td>展示排序不在本模块</td></tr>
+<tr><td>LOG=0 弱兜底</td><td>O(1)</td><td>DFX=y 时最多一个饱和计数</td><td>无环、无表、无输出</td></tr>
+</tbody></table></div>
+<p>push 的初版实现预算为不超过 80 条 RV32 C/锁路径指令量级，read 每批另加固定 8 条复制循环；该数值只是审查目标，不是 WCET 实测。验收必须用反汇编与目标板最长路径测量回填，不能把“O(1)”当作时延证明。</p>
+
+<h3>8.2 实时红线</h3>
+<ul>
+<li>不使用 mutex、调度锁或优先级继承；ISR 不能等待任务释放锁。</li>
+<li>不遍历事件表做线性查找，不扫描 ring 找最老；下标直接计算。</li>
+<li>read 批长固定 8，shell 的“最近 128 条”由最多 16 个批次完成，每批重新开锁。</li>
+<li>高优先级事件没有抢槽特权；若产品要求 FATAL 永不覆盖，应另设独立 fatal 记录，不破坏本环 O(1) 语义。</li>
+<li>单 hart 之外需要 per-hart 环、合并序号和读取一致性新证明，本期明确不做。</li>
+</ul>
+</section>
+
+<!-- ================= 09 ================= -->
+<section id="m9">
+<h2><span class="no">09</span>小型化设计</h2>
+<p class="lead">小型化优先裁字符串和格式代码，再裁环；不能为省 RAM 把并发正确性或满空语义裁掉。</p>
+
+<h3>9.1 全局静态总账</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:28%">构建</th><th style="width:20%">既有基线</th><th style="width:18%">log 新增</th><th style="width:18%">新合计</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>单策略 release</td><td>3734 B</td><td>2064 B</td><td><b>5798 B</b></td><td>约 5.7 KB</td></tr>
+<tr><td>单策略 debug</td><td>6692 B</td><td>2076 B</td><td><b>8768 B</b></td><td>约 8.6 KB</td></tr>
+<tr><td>运行时策略 release</td><td>3750 B</td><td>2064 B</td><td><b>5814 B</b></td><td>sched 另 16 B 已含</td></tr>
+<tr><td>运行时策略 debug</td><td>6708 B</td><td>2076 B</td><td><b>8784 B</b></td><td>约 8.6 KB</td></tr>
+<tr><td>LOG=0 任意构建</td><td>对应既有基线</td><td>0 B</td><td>不变</td><td>DFX 弱兜底 omitted 4 B 条件另计</td></tr>
+</tbody></table></div>
+<p>任务执行栈、arch 1K+2K+1K 独立栈、BRINGUP 后备区、driver 实例缓冲和 reader 工作区仍按各自账目另计。本表是对象与静态控制块口径，不把它们混入 log RAM。</p>
+
+<h3>9.2 代码与 flash</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:26%">项目</th><th style="width:22%">保留条件</th><th style="width:22%">裁剪效果</th><th>验证</th></tr></thead>
+<tbody>
+<tr><td>raw push + read</td><td>LOG=y</td><td>LOG=n 时强实现与 g_log/g_log_ctrl 消失</td><td><code>nm/size</code> 按符号核对</td></tr>
+<tr><td>格式字符串与 desc</td><td>LOG_FORMAT=y</td><td>release 可只保留 level 表与 raw dump</td><td>镜像无格式字面量</td></tr>
+<tr><td>扩展统计</td><td>LOG_STATS=y</td><td>release 少 12 B 与计数分支</td><td>控制块 sizeof=16</td></tr>
+<tr><td>弱写入兜底</td><td>LOG=n</td><td>生产点无需 #if；DFX=n 可仅空返回</td><td>无 g_log，调用可链接</td></tr>
+</tbody></table></div>
+
+<h3>9.3 明确否决</h3>
+<ul>
+<li>为保留全部事件使用 malloc 链：无界分配、ISR 不可用。</li>
+<li>每条记录保存格式串指针或完整错误字符串：4 B/条额外成本且引入版本/生命周期问题。</li>
+<li>reader 专属镜像环：常驻 RAM 翻倍，仍不能解决慢 reader。</li>
+<li>以运行时级别配置节省 flash：增加控制状态与权限问题；级别本就编译期。</li>
+</ul>
+</section>
+
+<!-- ================= 10 ================= -->
+<section id="m10">
+<h2><span class="no">10</span>错误处理与安全性设计</h2>
+<p class="lead">日志本身失败时不能再靠日志报告。所有失败都有静态计数、错误槽或结构化返回值，且不升级成动态内存和递归调用。</p>
+
+<h3>10.1 错误与恢复</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:23%">故障</th><th style="width:18%">LOG 子码</th><th style="width:26%">即时行为</th><th>恢复/观察</th></tr></thead>
+<tbody>
+<tr><td>深度非 2 幂/超 256</td><td>1 CFG_DEPTH</td><td>编译失败优先；运行 init 返回错误</td><td>修 Kconfig，不写环</td></tr>
+<tr><td>event_id 越界</td><td>2 EVENT_ID</td><td>拒绝记录，写错误槽</td><td>debug rejected 增；修生产点/生成头</td></tr>
+<tr><td>init 前写入</td><td>3 NOT_READY</td><td>丢弃并 rejected</td><td>检查启动顺序；不延迟排队</td></tr>
+<tr><td>read 参数为空/max=0</td><td>4 READ_ARG</td><td>返回结构化错误</td><td>调用方修正；不改变游标</td></tr>
+<tr><td>游标超前/跨半周</td><td>5 CURSOR_STALE</td><td>返回 STALE，read_stale 增</td><td>重新 open；不猜顺序</td></tr>
+<tr><td>模块被裁剪</td><td>6 NOT_SUPPORTED</td><td>read/stats 返回不支持</td><td>写弱兜底计数；不得显示“0 条正常”</td></tr>
+<tr><td>环覆盖</td><td>非 API 错误</td><td>接受新记录、覆盖最老</td><td>overwritten 与 batch.skipped 可见</td></tr>
+<tr><td>tick/seq 回绕</td><td>非 API 错误</td><td>按模运算继续</td><td>时间差与游标均受半周规则限制</td></tr>
+</tbody></table></div>
+
+<h3>10.2 安全边界</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:25%">风险</th><th style="width:34%">预防</th><th>验收反例</th></tr></thead>
+<tbody>
+<tr><td>格式串攻击/野指针</td><td>格式表只读静态，arg 仅数值，禁 %s/%n</td><td>arg 填非法地址也只能按整数显示</td></tr>
+<tr><td>记录泄露敏感数据</td><td>事件审查禁止密钥、凭据、用户文本和地址</td><td>事件定义审查 + raw dump 内容检查</td></tr>
+<tr><td>日志递归风暴</td><td>log 自身错误只写错误槽/计数</td><td>非法 event 注入不产生新日志事件</td></tr>
+<tr><td>诊断拖垮实时任务</td><td>每批 8 条，格式化与传输锁外</td><td>writer 压力时单批指令上界不变</td></tr>
+<tr><td>伪造可靠性</td><td>显式 overwrite/skipped/STALE</td><td>连写 DEPTH+1 后必须至少报告 1 条覆盖</td></tr>
+</tbody></table></div>
+<div class="warn"><b>日志可能含任务 ID、错误码和对象句柄，对外导出属于诊断接口。</b>量产若保留 shell 导出，访问控制归 shell/产品安全域；log 本身不声称完成认证或脱敏。任何敏感事件都应在事件定义阶段禁止，而不是输出后再遮盖。</div>
+</section>
+
+<!-- ================= 11 ================= -->
+<section id="m11">
+<h2><span class="no">11</span>可测试性设计</h2>
+<p class="lead">验收分结构、写入、读取和裁剪四组，共 54 条。下表是实现/验证要求，当前未执行，不代表 RV32、QEMU 或目标板已经通过。</p>
+
+<h3>11.1 结构与配置（A01～A12）</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:10%">ID</th><th style="width:34%">用例</th><th>判据</th></tr></thead>
+<tbody>
+<tr><td>A01</td><td>RV32 sizeof/offsetof</td><td>record=16；ts/event/owner/arg 偏移 0/4/6/8</td></tr>
+<tr><td>A02</td><td>控制块尺寸</td><td>release=16，debug+stats=28</td></tr>
+<tr><td>A03</td><td>深度合法性</td><td>8/128/256 可构建；0/3/512 编译失败</td></tr>
+<tr><td>A04</td><td>初始空状态</td><td>seq=next=count=overwrite=0，state=READY</td></tr>
+<tr><td>A05</td><td>重复 init</td><td>已有记录和 seq 保留，不清空</td></tr>
+<tr><td>A06</td><td>事件枚举稳定</td><td>release/debug 同一生成头，COUNT 一致</td></tr>
+<tr><td>A07</td><td>事件追加</td><td>旧编号与格式映射逐字节不变</td></tr>
+<tr><td>A08</td><td>格式参数约束</td><td>静态扫描无 %s/%n，最多两个整数参数</td></tr>
+<tr><td>A09</td><td>记录环 map</td><td>typical g_log=2048 B，位于 .bss/NOLOAD</td></tr>
+<tr><td>A10</td><td>典型 RAM 总账</td><td>log=2064/2076；全局 5798/8768/5814/8784 B</td></tr>
+<tr><td>A11</td><td>owner 编码</td><td>task、ISR、system、ID_NONE 与 local sentinel 映射正确</td></tr>
+<tr><td>A12</td><td>时间同源</td><td>mem alloc_ts 与 log ts 均只调用 hwi osz_tick_ms</td></tr>
+</tbody></table></div>
+
+<h3>11.2 写入与并发（B01～B18）</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:10%">ID</th><th style="width:34%">用例</th><th>判据</th></tr></thead>
+<tbody>
+<tr><td>B01</td><td>首条写入</td><td>16 B 字段一致，seq=1,next=1,count=1</td></tr>
+<tr><td>B02</td><td>未满连续写</td><td>物理顺序与逻辑序号一致，无覆盖</td></tr>
+<tr><td>B03</td><td>恰好写满</td><td>count=DEPTH，overwritten=0</td></tr>
+<tr><td>B04</td><td>第 DEPTH+1 条</td><td>最老被覆盖，count 不变，overwritten=1</td></tr>
+<tr><td>B05</td><td>连续 10×DEPTH 写</td><td>只保留最近 DEPTH 条，顺序完整</td></tr>
+<tr><td>B06</td><td>级别过滤</td><td>不写槽、不推进 seq/next/count</td></tr>
+<tr><td>B07</td><td>非法 event</td><td>不写环、不递归日志，错误槽与 rejected 可见</td></tr>
+<tr><td>B08</td><td>init 前写入</td><td>不写环，READY 后首条序号正确</td></tr>
+<tr><td>B09</td><td>task 中 ISR 抢占</td><td>锁内不可抢占；锁外 ISR 先/后写均形成完整记录</td></tr>
+<tr><td>B10</td><td>嵌套 ISR 写</td><td>MIE 保存恢复平衡，记录不混合</td></tr>
+<tr><td>B11</td><td>锁平衡</td><td>接受/过滤/拒绝/错误全部路径 unlock 匹配</td></tr>
+<tr><td>B12</td><td>提交点观察</td><td>遵守锁的 observer 只见完整旧或新集合</td></tr>
+<tr><td>B13</td><td>覆盖计数饱和</td><td>置 overwritten=UINT32_MAX 再写不回 0</td></tr>
+<tr><td>B14</td><td>统计饱和</td><td>filtered/rejected/read_stale 均饱和</td></tr>
+<tr><td>B15</td><td>seq 回绕</td><td>从 UINT32_MAX-2 连续写，物理环与最近窗口正确</td></tr>
+<tr><td>B16</td><td>tick 回绕</td><td>记录保留原 ts；无符号相对差正确</td></tr>
+<tr><td>B17</td><td>写路径资源桩</td><td>无 malloc/free/printf/mutex/sched/文件调用</td></tr>
+<tr><td>B18</td><td>故障窗口</td><td>提交前故障只损未发布槽；设计按 fatal 复位，不继续半状态</td></tr>
+</tbody></table></div>
+
+<h3>11.3 读取与格式化（C01～C16）</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:10%">ID</th><th style="width:34%">用例</th><th>判据</th></tr></thead>
+<tbody>
+<tr><td>C01</td><td>空环 open/read</td><td>OK + 0 条，不改变控制状态</td></tr>
+<tr><td>C02</td><td>OLDEST 全量分批</td><td>DEPTH 条按 first_seq+i 递增，无重复/遗漏</td></tr>
+<tr><td>C03</td><td>NEWEST 后追加</td><td>旧记录不重复，只读新增记录</td></tr>
+<tr><td>C04</td><td>max=1/8/128</td><td>分别复制 1/8/8 条，单次上界不突破</td></tr>
+<tr><td>C05</td><td>reader 间覆盖</td><td>下一批 skipped 精确，跳到现存最老</td></tr>
+<tr><td>C06</td><td>多个 reader</td><td>游标独立，均非破坏读取</td></tr>
+<tr><td>C07</td><td>reader 重开</td><td>从当前 oldest/newest 开始，不清环</td></tr>
+<tr><td>C08</td><td>空参数</td><td>返回 READ_ARG，cursor/ring 均不变</td></tr>
+<tr><td>C09</td><td>游标超前</td><td>返回 STALE，不越界读</td></tr>
+<tr><td>C10</td><td>游标跨半周</td><td>距离≥2^31 返回 STALE，要求重开</td></tr>
+<tr><td>C11</td><td>seq 回绕时读取</td><td>半周内 first/next/available 模运算正确</td></tr>
+<tr><td>C12</td><td>锁外格式化</td><td>格式桩断言调用时 MIE 锁已释放</td></tr>
+<tr><td>C13</td><td>未知事件 raw dump</td><td>十六进制输出，不查越界表</td></tr>
+<tr><td>C14</td><td>恶意 arg</td><td>非法地址按整数显示，不解引用</td></tr>
+<tr><td>C15</td><td>便捷 osz_log_read</td><td>返回最近最多 8 条且时间顺序正确</td></tr>
+<tr><td>C16</td><td>快照统计</td><td>seq/count/overwrite 与同一锁内环状态一致</td></tr>
+</tbody></table></div>
+
+<h3>11.4 裁剪与门禁（D01～D08）</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:10%">ID</th><th style="width:34%">用例</th><th>判据</th></tr></thead>
+<tbody>
+<tr><td>D01</td><td>LOG=0 + DFX=0</td><td>g_log/ctrl/read/format 强符号消失，生产点可链接</td></tr>
+<tr><td>D02</td><td>LOG=0 + DFX=1</td><td>弱兜底 omitted 饱和计数，read 返回 NOT_SUPPORTED</td></tr>
+<tr><td>D03</td><td>LOG=1 + FORMAT=0</td><td>raw read 正常，格式文本与 desc 不进镜像</td></tr>
+<tr><td>D04</td><td>LOG=1 + STATS=0</td><td>ctrl=16 B，基础 overwrite 仍工作</td></tr>
+<tr><td>D05</td><td>NEED_TICK=0 + LOG=1</td><td>配置依赖失败，禁止伪造 ts=0 继续</td></tr>
+<tr><td>D06</td><td>静态调用扫描</td><td>内核热路径无 printf 变参链，格式仅 shell/DFX</td></tr>
+<tr><td>D07</td><td>指令/WCET 测量</td><td>反汇编与目标板回填 push/read 上界；未测保持 UNKNOWN</td></tr>
+<tr><td>D08</td><td>长稳压力</td><td>随机 task/ISR 写读 24h 计划：锁平衡、计数守恒、无越界；当前未执行</td></tr>
+</tbody></table></div>
+
+<h3>11.5 判定标准与未闭环项</h3>
+<div class="tbl-wrap"><table>
+<thead><tr><th style="width:24%">维度</th><th style="width:34%">通过条件</th><th>当前状态</th></tr></thead>
+<tbody>
+<tr><td>结构/模型</td><td>A 组编译断言与主机模型全部通过</td><td>文档结构与 Python 算术模型已通过；A 组目标 C 断言未执行</td></tr>
+<tr><td>并发/回绕</td><td>B/C 组故障注入与序号模型对拍通过</td><td>Python 序号模型已通过；RV32 故障注入与真实抢占仍 UNKNOWN</td></tr>
+<tr><td>资源</td><td>map 与 §2.5/§9.1 逐项一致</td><td>典型账目已精算，待目标构建复核</td></tr>
+<tr><td>实时</td><td>push 与 8 条 read 的最长关中断时间有实测报告</td><td>UNKNOWN；80 条指令仅为审查初值</td></tr>
+<tr><td>持久化/SMP</td><td>本期明确不支持</td><td>不得作为现有能力宣传</td></tr>
+</tbody></table></div>
+<div class="redline"><b>没有阻塞详细设计编码的开放决策。</b>但目标板 WCET、长时间覆盖压力、真实 ISR 抢占与 map 复核都必须保持待验证；只有这些实测完成后，才能移除 draft 或声称实时/长稳通过。</div>
+
+<hr class="sep">
+<p class="foot">OSZ 记录式日志模块详细设计 · v1.0.0-draft · 2026-12-02<br>
+上游：架构 v0.15.0 §7 / ADR-R、全局母本 v1.8.0 §10 / §13.4；协作：arch v1.1.2、hwi v1.1.1、mem v2.7.0、task v1.2.2、sched v1.3.2。16 B 记录为 ts/event_id/owner/arg[2]；typical log RAM 2064/2076 B，全局静态总账 5798/8768/5814/8784 B。本文不读取旧实现反推目标设计，所有运行验收在执行前均保持 UNKNOWN。</p>
+</section>
+
+</div>
+</body>
+</html>
