@@ -98,10 +98,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.15.0 定稿 · 待复审</span>
-      <span>版本：v0.15.0</span>
-      <span>日期：2026-12-02</span>
-      <span>基线：main @ af9956a</span>
+      <span>状态：v0.16.0 定稿 · 待复审</span>
+      <span>版本：v0.16.0</span>
+      <span>日期：2026-12-03</span>
+      <span>基线：main @ 11ba770</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
     </div>
   </div>
@@ -547,7 +547,7 @@ typedef struct {
 <!-- ================= 07 ================= -->
 <section id="s7">
 <h2><span class="no">07</span>日志模型：记录式 + 延迟格式化<span class="badge b-done">已定</span></h2>
-<p class="lead">精简不是“少打几句”，是“热路径根本不做格式化”。ADR-R 进一步固定读写一致性和分块读取，不能把 16 B 结构体赋值误称为天然原子。</p>
+<p class="lead">精简不是“少打几句”，是“热路径根本不做格式化”。ADR-R 固定读写一致性和分块读取；ADR-S 进一步固定 FATAL 封存、暖复位认证与任务侧双槽快照，不能把读取成功误当作持久化成功。</p>
 
 <div class="tbl-wrap">
 <table>
@@ -558,6 +558,8 @@ typedef struct {
 <tr><td>上下文</td><td>需人工打印 tid 才知道谁打的</td><td>记录自带 <code>owner = domain|id</code> 与时间戳</td></tr>
 <tr><td>并发</td><td>逐字段读写或把结构体拷贝当硬件原子</td><td>生产者和 raw reader 使用同一关中断锁；记录准备后最后推进 32 bit seq 提交</td></tr>
 <tr><td>读取</td><td>一次长时间关中断导出整个环，或无锁重试</td><td>每批最多 8 条/128 B，锁外格式化；覆盖间隙由 batch.skipped 显式报告</td></tr>
+<tr><td>故障留证</td><td>继续高频写覆盖根因，或奢望 DFX 稍后一定运行</td><td>首条 FATAL/panic 在同锁内冻结；RETAIN=y 时按有效记录做有界 CRC，valid 最后提交，冻结后普通写入拒绝</td></tr>
+<tr><td>复位与持久化</td><td>冷启动信任旧 RAM，或 panic/ISR 直接擦写 flash</td><td>暖复位需 reset reason+RAM 保持+布局+CRC；DFX task 双槽写冻结快照，read 不自动 release，冷启动独立读 archive</td></tr>
 <tr><td>裁剪</td><td>dfx/shell 强依赖 printf 模块</td><td>记录写入有弱兜底；无 log 时读取返回 NOT_SUPPORTED，DFX 可保留 omitted 计数</td></tr>
 </tbody>
 </table>
@@ -575,7 +577,8 @@ uint32_t seq, overwritten;
 uint16_t next, count;</code></pre>
 
 <p>规范写入接口为 <code>osz_log(event_id,a,b)</code>，level 由事件静态表给出；旧母本的 <code>osz_log(level,code,a,b)</code> 不再作为目标签名。读取采用 <code>read_open/read_next</code> 游标，记录非破坏性保留，慢 reader 只能跳过已覆盖区间并看到明确间隙，不能要求 writer 停止或为其复制第二份环。</p>
-<p>详细结构、初始化、弱兜底、错误子码与 54 条验收由 <code>log/日志管理模块详细设计.html</code> v1.0.0 展开。typical 128 条记录环 2048 B，控制块 release/debug 为 16/28 B，log 合计 2064/2076 B；LOG=0 时为 0。</p>
+<p>详细结构、初始化、冻结/恢复、持久化、弱兜底、错误子码与 76 条验收由 <code>log/日志管理模块详细设计.html</code> v1.1.0 展开。typical 128 条记录环 2048 B，控制块 release/debug 为 16/28 B；RETAIN=y 再加 48 B 快照头，log 合计 2112/2124 B，PERSIST=y 再加 20 B 控制块。RETAIN=n 保持旧 2064/2076 B，LOG=0 时全部为 0。</p>
+<p>FATAL 写入的 seq++ 与 retained valid 是两个不同观察域的提交点：前者面向同锁运行期 reader，后者面向复位恢复。暖恢复只覆盖已完成密封的 FROZEN 快照，不承诺任意 READY 环或密封途中复位。flash 只保存 FROZEN/RECOVERED 快照，双槽原始容量按 48+DEPTH×16 每槽计算，实际分区依 board 擦除几何。</p>
 
 <div class="warn">
 <b>与栈预算的联动：</b>B005 的根因是 printf 需要约 1 KB 栈。日志改为记录式后，内核路径不再需要长栈，任务栈档位的最小档才可能降到 1 K。这两件事必须一起做，否则栈档位化省不下来。该结论是栈预算设计依据，不替代最小档实测。
@@ -1341,24 +1344,26 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>任务 context 实体</td><td><code>OSZ_TASK_MAX</code> × 16 B</td><td>256 B</td><td>256 B</td><td>arch 静态数组，含 idle；task 仅保存非拥有指针，两种构建都需要</td></tr>
 <tr><td>arch 当前身份</td><td><code>tid + hwi + nest</code></td><td>8 B</td><td>8 B</td><td><code>osz_rt_context_t</code>；本版补记既有字段，避免总账漏项</td></tr>
 <tr><td>hwi 固定状态</td><td>threshold 栈/depth 12 B + tick_ms 4 B；debug 另加 4 个计数</td><td>16 B</td><td>32 B</td><td>路由表 16×(PLIC_MAX+1) B 与 board ops 位于 flash；设备缓冲及每启用实例 8 B 的 driver cb/cb_arg 另计，不随中断源增加 hwi RAM</td></tr>
-<tr><td>log 记录环</td><td><code>OSZ_LOG_DEPTH</code> × 16 B；typical 128×16 B</td><td>2048 B</td><td>2048 B</td><td>log 模块所有；LOG=0 时为 0，reader 工作区归调用方</td></tr>
+<tr><td>log 记录环</td><td><code>OSZ_LOG_DEPTH</code> × 16 B；typical 128×16 B</td><td>2048 B</td><td>2048 B</td><td>RETAIN=y 时位于独立 .osz_log_retain(NOLOAD)，否则 .bss；LOG=0 为 0</td></tr>
 <tr><td>log 控制块</td><td>seq/overwrite/next/count/state；debug 另加 filtered/rejected/read_stale</td><td>16 B</td><td>28 B</td><td>log 唯一写者；release/debug+stats 分别为 16/28 B</td></tr>
+<tr><td>log retained 快照头</td><td>RETAIN=y：48 B</td><td>+48 B</td><td>+48 B</td><td>认证有效冻结记录与核心元数据；与环同段，不被启动清零</td></tr>
+<tr><td>log 持久化控制</td><td>PERSIST=y：generation/统计/状态/会话 CRC</td><td>+20 B</td><td>+20 B</td><td>普通 .bss；双槽介质按分区另计，不属于 RAM</td></tr>
 <tr><td><code>min_sp</code> 字段</td><td><code>OSZ_TASK_MAX</code> × 4 B</td><td>64 B</td><td>64 B</td><td>仅量产由任务模块所有；typical 上限 16（含 idle）；BRINGUP 水位并入 mem 换栈记录，不重复分配</td></tr>
 <tr><td>墓志铭环</td><td>5 × 16 B</td><td>80 B</td><td>80 B</td><td>DFX 模块所有，非内存模块；release 可裁到 0</td></tr>
-<tr><td colspan="2"><b>合计</b></td><td><b>≈5.7 KB</b></td><td><b>≈8.6 KB</b></td><td>内存模块 2990 / 5932 B；任务控制块+context+水位 640 B；arch rt 8 B；hwi 16 / 32 B；log 2064 / 2076 B；DFX 80 B。不含任务执行栈与 arch 独立栈；LOG=0 时回到 3.7 / 6.7 KB 基线</td></tr>
+<tr><td colspan="2"><b>合计</b></td><td><b>≈5.7 KB</b></td><td><b>≈8.6 KB</b></td><td>RETAIN=y/PERSIST=n：内存模块 2990 / 5932 B；任务控制块+context+水位 640 B；arch rt 8 B；hwi 16 / 32 B；log 2112 / 2124 B；DFX 80 B。精确合计 5846/8816 B，运行时策略 5862/8832 B；PERSIST 再各加 20 B。不含任务执行栈与 arch 独立栈</td></tr>
 <tr><td>flash（代码 + 表 + 字符串）</td><td>校验 / 池表 / 解码表 / hwi 路由；debug 另加 site 字面量</td><td>1.5~3 KB + hwi 路由</td><td>3~5 KB + hwi 路由</td><td>typical hwi 路由表 33×16=528 B；debug 的 site 串按 50 个分配点估 1.5~2 KB；<code>-ffile-prefix-map</code> 可再压</td></tr>
 </tbody>
 </table>
 </div>
 
-<p><b>这笔账要诚实算：底座与日志分开看。</b>当前 bestfit 每个块 8 B 块头，107 个对象约 856 B；含 hwi、尚未启用 log 的底座为 3734 B（≈3.7 KB），净增约 2.8 KB。typical 启用 log 后单策略 release 为 <b>5798 B（≈5.7 KB）</b>，相较旧 856 B 净增 4942 B（约 4.8 KiB），其中 2064 B 是明确的日志环与控制块预算，不能藏进“杂项”。</p>
-<p><b>debug 那约 8.6 KB 不该进产品预算。</b>它是开发期成本：多为 <code>site</code>（+428 B）、应用 slab 槽表（+1656 B）、隔离区（+858 B）与日志扩展统计（+12 B）。<b>体积门禁、发布评审、BOM 估算一律看 release 列（启用 typical log 约 5.7 KB；裁剪 log 约 3.7 KB）</b>；debug 列只用来回答“开发板够不够”。</p>
-<p>底座约 2.8 KB 的净增买四件事：①块头被踩不失联；②泄漏不用日志；③<code>caller</code> 可查；④上下文实体有稳定地址。typical log 再付 2064 B 买最近 128 条 ISR 可写、可检测覆盖的原始事件窗口。按 512 KB RAM 算总静态对象/控制块约 <b>1.1%</b>；是否保留该窗口由产品裁剪决定，但不能把日志宣称为免费。</p>
+<p><b>这笔账要诚实算：底座与日志分开看。</b>当前 bestfit 每个块 8 B 块头，107 个对象约 856 B；含 hwi、尚未启用 log 的底座为 3734 B（≈3.7 KB），净增约 2.8 KB。typical LOG=y、RETAIN=y、PERSIST=n 后单策略 release 为 <b>5846 B（≈5.7 KB）</b>，相较旧 856 B 净增 4990 B，其中 2112 B 是日志环、控制块与 retained 快照头，不能藏进“杂项”。</p>
+<p><b>debug 那约 8.6 KB 不该进产品预算。</b>它是开发期成本：多为 <code>site</code>（+428 B）、应用 slab 槽表（+1656 B）、隔离区（+858 B）与日志扩展统计（+12 B）。<b>体积门禁、发布评审、BOM 估算一律看 release 列（典型暖恢复构建 5846 B；RETAIN=n 为 5798 B；裁剪 log 为 3734 B）</b>；debug 列只用来回答“开发板够不够”。PERSIST=y 的 20 B 控制块与独立 flash 分区另列。</p>
+<p>底座约 2.8 KB 的净增买四件事：①块头被踩不失联；②泄漏不用日志；③<code>caller</code> 可查；④上下文实体有稳定地址。typical 暖恢复 log 再付 2112 B 买最近 128 条 ISR 可写、覆盖可检测、FATAL 可冻结并经暖复位认证的事件窗口。按 512 KB RAM 算总静态对象/控制块约 <b>1.1%</b>；持久化不是免费可靠性，必须另付介质分区并承受擦写寿命约束。</p>
 
 <div class="note">
 <b>从 2.6 / 5.9 修正到 3.1 / 5.9，每一笔差额都指得出处。</b>①<b>池描述符 72 → 256 B</b>：原按“9 内核池 × 8 B + 4 slab × 8 B”估算，漏了每池的槽表基址指针，正确口径是 16 池 × 16 B。②<b>位图 0 → 416 B</b>：架构阶段按线性扫描估 0，详细设计改为位图换 O(1) 取槽。③<b>隔离区 64 → 858 B</b>：原只按一个池的 8 条 × 8 B 估，漏了“13 个池各一份”。④三笔反向修正：栈守卫 224 → 52 B（原按 14 槽 × 16 B 估，实际每槽 4 B）、debug 槽守卫 840 → 420 B（原以为双侧 canary，实际槽尾单侧）、应用 slab 槽表 2048 → 1656 B（槽数按 6 KB 与四档尺寸联立解出 138）。⑤补记两笔早期漏项：泄漏报表工作区 192 B、堆边界哨兵 16 B。这五类就是全部差异来源，不再逐笔加总——旧表连项都没有对齐，硬加出来的数只会让下一个人更难核。内存模块自身的逐项精算见《内存管理模块详细设计》§4.6；无 log 底座与其差额 160 B 为 hwi、任务水位与 DFX 三行，v0.15.0 再单列 log 环和控制块，不把新增账目混入历史差额。
 </div>
-<div class="note"><b>v0.13.0～v0.14.0 无 log 基线：</b>内存模块 2990 / 5932 B、对象与静态控制块 <b>3734 / 6692 B</b>；启用运行时策略框架另加 16 B，分别为 <b>3750 / 6708 B</b>。v0.14.0 的 driver 动态 cb/cb_arg 8 B/启用实例归驱动预算，未改变这组底座数字。<br><b>v0.15.0 启用 typical log：</b>新增记录环 2048 B 与控制块 16 / 28 B，因此单策略为 <b>5798 / 8768 B</b>，运行时策略为 <b>5814 / 8784 B</b>。LOG=0 时完整裁剪这 2064 / 2076 B，回到上组基线；reader 工作区与无 log 时 DFX omitted 4 B 条件账不计入 typical 强实现。</div>
+<div class="note"><b>v0.13.0～v0.14.0 无 log 基线：</b>内存模块 2990 / 5932 B、对象与静态控制块 <b>3734 / 6692 B</b>；启用运行时策略框架另加 16 B，分别为 <b>3750 / 6708 B</b>。v0.14.0 的 driver 动态 cb/cb_arg 8 B/启用实例归驱动预算，未改变这组底座数字。<br><b>v0.15.0 / RETAIN=n：</b>记录环 2048 B 与控制块 16 / 28 B，单策略 <b>5798 / 8768 B</b>，运行时策略 <b>5814 / 8784 B</b>。<br><b>v0.16.0 / RETAIN=y：</b>再加 48 B 快照头，单策略 <b>5846 / 8816 B</b>，运行时策略 <b>5862 / 8832 B</b>；PERSIST=y 再各加 20 B，分别为 <b>5866 / 8836 / 5882 / 8852 B</b>。typical 双槽原始下限 4192 B，实际 flash 分区须按 board 几何取整。LOG=0 时完整裁掉 log、RETAIN 与 PERSIST，reader/archive 工作区归调用方。</div>
 
 <div class="redline">
 <b>真正的开销是“档位错配”，不是这些字节。</b>零外部碎片的代价是“8K 槽装不下 2K 任务”：一个空着的 8K 槽，不能拆给两个 2K 任务用。typical 预设下若每档各空 1 槽，闲置 ≈ 1K+2K+4K+8K = 15 KB，按 32 KB 标称算占 47%（按复算的 41.4 KB 算是 36%——两个口径结论一样：闲置比元数据贵一个量级）。<br/>
@@ -1383,7 +1388,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>P1</td><td>对象底座</td><td>三段结构、槽表与 gen、显式对象状态机</td><td>对象 ID 与配置无关；DEAD 对象访问被拒绝并记账</td></tr>
 <tr><td>P2</td><td>上下文拆分</td><td>TCB 瘦身；调度器只碰调度字段；arch 独占 ctx</td><td>调度器源文件不再出现 <code>mepc/mstatus</code>；上下文切换耗时回归 ≤ +5%</td></tr>
 <tr><td>P3</td><td>异常归因</td><td>trap 分类、fault record、栈水位、墓志铭</td><td>注入 4 类异常（非法指令/取指/访存/ecall）均能归属到任务与对象</td></tr>
-<tr><td>P4</td><td>日志记录化</td><td>16 B 记录环、格式表、dump 命令</td><td>内核无 printf 调用；最小任务栈需求降到 1 K 可验证</td></tr>
+<tr><td>P4</td><td>日志记录化与故障留证</td><td>16 B 记录环、格式表、dump、FATAL 冻结、retained CRC、DFX 双槽快照</td><td>内核无 printf；冻结后不可覆盖；暖/冷复位与逐窗口掉电模型通过；真实 WCET/介质保持 UNKNOWN</td></tr>
 <tr><td>P5</td><td>内存四区化</td><td>四区链接布局、区内分子池、四档栈池、中断/异常栈独立、<code>used/hwm/min_sp</code> 统计</td><td>heap 可用量静态可算；<code>memmap</code> 各池 hwm 齐全；单池耗尽不影响其他池；启动栈归还后 8K 档位可用 +1</td></tr>
 <tr><td>P6</td><td>裁剪与门禁</td><td><code>module_feature.h</code>、弱符号兜底、能力探测</td><td>minimal 构建符号消失、冒烟不崩、体积进 CI</td></tr>
 </tbody>
@@ -1397,7 +1402,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 
 <!-- ================= 14 ================= -->
 <section id="s14">
-<h2><span class="no">14</span>决策清单（ADR 十八条）</h2>
+<h2><span class="no">14</span>决策清单（ADR 十九条）</h2>
 <p class="lead">以下是本次讨论锁定的内容，后续每个模块设计文档引用本节即可。</p>
 
 <div class="tbl-wrap">
@@ -1422,6 +1427,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>P</td><td>arch 统一 64 B SWITCH / 144 B TRAP 两帧型；ctx 低 4 位标帧型，mem 经访问器取原址；最外层 ISR 抢占先把完整帧复制回 prev 任务栈，再切独立调度栈；调度/中断/异常栈分别 1K/2K/1K，嵌套初值 2 级；outer/nested/double-fault 三入口</td><td>把 prev 唯一 Trap 现场留在公共 ISR 栈；所有切换统一 144 B；扩大 TCB/context 保存帧型；嵌套入口重复 csrrw 换栈；异常继续借用任务栈</td><td>保留普通切换低成本，同时让被抢占任务可跨 ISR 恢复；不增加 TCB；避免嵌套换栈回任务栈和 double-fault 二次破坏</td><td>逐寄存器图样、A/B 不同帧型交叉恢复、嵌套 hwi 恢复、spurious+pending、异常/二次 Trap 注入、BRINGUP 两帧型换栈、.su/WCET</td></tr>
 <tr><td>Q</td><td>hwi 采用 const 直索引静态路由与 board ops；外部源 1..PLIC_MAX，MTIMER=0xFFFF、MSOFT=0xFFFE；claim/handler/EOI 守恒，board 保存恢复 threshold；tick 每次 ISR 只推进一拍，g_tick_ms 按周期累加，task 到期先于 sched tick；route.handler/arg 永久指向静态设备实例，应用动态 cb/cb_arg 仅属 driver，控制任务独占设备会话且源 masked + 关中断时按 arg→cb 注册、cb=NULL→arg 注销，unmask 独立且失败不回滚 pair；hwi 固定 RAM 16/32 B，路由表在 flash，driver pair 8 B/实例另计</td><td>通用 hwi 运行时路由注销/替换；未 mask 源时更新 driver 回调；回调链表；SMP 无 quiescence 直接复用单 hart 证明；线性 ISR 查找；通用层写死 PLIC/CLINT 地址；EOI 先于设备清源；while 追赶或 now+P 跳拍；逐中断源错误槽</td><td>让 hwi 路由保持 O(1) 和永久静态，同时允许设备应用受控换回调；避免电平中断风暴、混合 cb/arg、未隔离延迟引用和无界 tick，保持 arch/task/sched 既有所有权</td><td>ID/路由边界、claim/complete 与 threshold 守恒、嵌套优先级、tick 回绕/多拍积压、回调 pair/重复注册/误注销/unmask 失败/arg 生命周期、失败源隔离、map 账目、QEMU/目标板 WCET</td></tr>
 <tr><td>R</td><td>log 采用架构 §7 的 16 B <code>ts/event_id/owner/arg[2]</code> 记录；event_id 稠密追加、级别由静态表提供；典型 128 条环满时覆盖最老，32 bit seq 与显式 next/count 位于控制块。生产者与 raw reader 共用关中断锁，记录准备后最后 seq++ 提交；reader 每批最多 8 条，锁外格式化，慢 reader 通过 batch.skipped 跳过覆盖间隙。typical log RAM 2064/2076 B，LOG=0 为 0，写弱兜底、读 NOT_SUPPORTED</td><td>记录内 8 bit seq + 4 bit 子系统压缩；把 16 B 结构体赋值当硬件原子；一次关中断导出整环；无锁复制后无限重试；reader 专属镜像；热路径 printf；无 log 时伪报空环成功</td><td>保留固定 RAM 与 O(1) 写入，同时闭合 task/ISR 读写一致性、空满判定、慢 reader 实时性和裁剪可观测性；完整 8 bit 错误子系统可原样放 arg，不做不成立位压缩</td><td>RV32 sizeof/offset、写满/覆盖/饱和、seq/tick 回绕、task/ISR 锁平衡、8 条分批与 skipped、多 reader、恶意 arg、未知事件、LOG/FORMAT/STATS 矩阵、map 总账、反汇编与目标板 WCET</td></tr>
+<tr><td>S</td><td>首条 FATAL/panic 在同一中断锁内将环冻结；RETAIN=y 使用 48 B 头、顺序 CRC 和最后 valid 提交，暖复位还须 board reset reason 与 RAM 保持声明，恢复后 RECOVERED 只读，导出/归档成功后仅 BOOT 显式 release。DFX task 以双槽保存冻结快照，每批最多 8 条，擦写/回读在锁外，新槽 valid 最后提交；archive 与活动环分离，代际按模 2<sup>32</sup> 半周比较。RETAIN 典型 log 2112/2124 B，PERSIST 再 +20 B；typical 双槽原始下限 4192 B，实际几何由 board 决定</td><td>故障后继续覆盖；依赖 DFX 在掉电前必运行；冷启动信任旧 .noinit；read 后自动清现场；panic/ISR 擦 flash；普通事件逐条落盘；新槽提交前擦旧槽；把 CRC 当防篡改</td><td>明确区分运行期 seq 与复位 valid 两个提交点，优先保住故障证据，同时限制异常路径、介质磨损和 RAM 成本；不能承诺故障前已覆盖根因或密封途中复位仍可恢复</td><td>FATAL 原子冻结/重复幂等、密封中复位、暖冷启动、CRC/布局/schema、恢复 release、双槽逐窗口掉电、旧槽保留、未知提交重试、generation 回绕/半周、archive pin、磨损预算、NOLOAD/map、seal WCET 与目标介质测试</td></tr>
 </tbody>
 </table>
 </div>
@@ -1445,6 +1451,8 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>BRINGUP 换栈误入产品</td><td>构建配置复用或异步代码持有栈地址</td><td>独立配置与符号门禁；量产符号必须为 0；BRINGUP 禁止跨切换栈引用</td></tr>
 <tr><td>策略切换形成半新半旧状态</td><td>初始化失败仍改活动指针，或迁移时复制 RUNNING current 到 READY</td><td>临时状态构建、关中断提交、失败零副作用；同构策略不重建队列；随机切换不变量检查</td></tr>
 <tr><td>插件名义引入无界回调</td><td>策略在 tick/pick 内扫描任务、分配内存、记录格式化日志或反向调度</td><td>静态白名单注册、只读视图、O(1) 回调契约和审查门禁；异构策略另立 ADR，不开通用扩展口</td></tr>
+<tr><td>日志恢复被误当绝对可靠</td><td>密封途中复位、冷启动、RAM/flash 损坏、掉电或复位原因不明</td><td>只认证最后提交的冻结快照；双槽保留上一份有效归档；失败保持只读并明确报错，不伪造成功</td></tr>
+<tr><td>FATAL CRC 扩大关中断窗口</td><td>RETAIN=y 在故障路径遍历最多 256 条记录</td><td>仅异常路径执行，普通 push 仍为 O(1)；独立反汇编/WCET 与二次故障注入，实测前 UNKNOWN</td></tr>
 </tbody>
 </table>
 </div>
@@ -1458,7 +1466,8 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <li><span class="badge b-open">待定</span>多 hart 预留：<code>osz_context_t</code> 与中断栈是否天然按 hart 一份。</li>
 <li><span class="badge b-open">待定</span>非可信应用域的 PMP 分区，排在本期之后。</li>
 <li><span class="badge b-done">已定</span><b>对象句柄位宽</b>已定为 <code>pool(4)|slot(8)|gen(20)</code>（§5.2、ADR-J）。<b>剩余待办</b>：池编号表成文并按 ABI 管理（16 个编号，只追加不重排，发布后不可改）。</li>
-<li><span class="badge b-open">待定</span>中断嵌套深度上限初值取 2 级（§9.4 与 arch v1.1.1 已定共用一条 2 KB 栈、达到上限不再重开 MIE；最终级数仍需按最长 ISR 链、<code>.su</code> 与栈水线实测）。</li>
+<li><span class="badge b-open">待定</span>中断嵌套深度上限初值取 2 级（§9.4 与 arch v1.1.3 已定共用一条 2 KB 栈、达到上限不再重开 MIE；最终级数仍需按最长 ISR 链、<code>.su</code> 与栈水线实测）。</li>
+<li><span class="badge b-open">待定</span>log retained RAM 的复位保持范围、reset reason 编码，以及持久槽介质类型、擦除/编程几何和每启动磨损预算；未由 board 明确提供前相关能力保持配置门禁，不能写死典型 flash 分区。</li>
 </ul>
 
 <h3>15.3 验证矩阵</h3>
@@ -1476,7 +1485,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.15.0 · 2026-12-02 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10 新增 ADR-M；v0.11.0 新增 ADR-O：不可替换调度核心 + 运行时可替换策略；v0.12.0 新增 ADR-P：双帧型、ISR 现场转移与三条独立栈；v0.13.0 新增 ADR-Q：hwi 静态路由、board 适配与有界 tick；v0.14.0 扩展 ADR-Q：路由永久静态，driver 在源隔离下动态注册应用回调；v0.15.0 新增 ADR-R：16 B ts/event_id/owner/arg[2] 记录、锁内 seq 提交、8 条分批快照与锁外格式化，详细契约见 log/日志管理模块详细设计.html。后续模块文档引用 §14，不得以旧实现反推目标设计</p>
+<p class="foot">OSZ 内核架构重构设计方案 v0.16.0 · 2026-12-03 · v0.9 定稿 obj 8 B / TCB 40 B、字段唯一所有权与 L1 容器契约；v0.10 新增 ADR-M；v0.11.0 新增 ADR-O；v0.12.0 新增 ADR-P；v0.13.0 新增 ADR-Q；v0.14.0 扩展 ADR-Q；v0.15.0 新增 ADR-R；v0.16.0 新增 ADR-S：首条 FATAL/panic 同锁冻结，48 B retained 快照与暖复位 CRC 认证，DFX 任务双槽持久化，archive 与活动环分离。typical RETAIN=y/PERSIST=n 全局 5846/8816/5862/8832 B，PERSIST 再各加 20 B；详细契约见 log/日志管理模块详细设计.html。后续模块文档引用 §14，不得以旧实现反推目标设计</p>
 
 </div>
 </body>

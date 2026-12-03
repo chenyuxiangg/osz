@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OSZ 内核详细设计说明 · 对应架构 v0.15.0</title>
+<title>OSZ 内核详细设计说明 · 对应架构 v0.16.0</title>
 <style>
 :root{
   --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
@@ -92,10 +92,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核详细设计说明</h1>
     <p class="sub">从架构决策落到可编码的字段、函数、算法与顺序</p>
     <div class="meta">
-      <span>版本：v1.8.0-draft</span>
-      <span>对应架构：v0.15.0</span>
-      <span>日期：2026-12-02</span>
-      <span>基线：main @ af9956a</span>
+      <span>版本：v1.9.0-draft</span>
+      <span>对应架构：v0.16.0</span>
+      <span>日期：2026-12-03</span>
+      <span>基线：main @ 11ba770</span>
       <span>范围：kernel 全部子系统</span>
     </div>
   </div>
@@ -130,7 +130,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h3>1.1 两份文档的分工</h3>
 <div class="tbl-wrap">
 <table>
-<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.15.0）</th><th>本文（v1.8.0-draft）</th></tr></thead>
+<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.16.0）</th><th>本文（v1.9.0-draft）</th></tr></thead>
 <tbody>
 <tr><td>决策与理由</td><td>ADR A~Q，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
 <tr><td>数据结构</td><td>字段清单、语义、为什么必须在这</td><td><b>完整定义</b>：类型、顺序、大小、对齐、所在段</td></tr>
@@ -142,7 +142,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.2 本文与模块文档的边界</h3>
-<p>模块目标设计已按职责下沉：<code>mem/内存管理模块详细设计.html</code> 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> 管任务与队列，<code>sched/调度管理模块详细设计.html</code> v1.3.2 管不可替换核心与策略，<code>arch/架构上下文与Trap模块详细设计.html</code> v1.1.2 管双帧型、独立栈与 Trap，<code>hwi/中断管理模块详细设计.html</code> v1.1.1 管静态路由、板级 claim/EOI 与 tick，<code>log/日志管理模块详细设计.html</code> v1.0.0 管 16 B 事件环、分块读取与延迟格式化。它们都必须服从架构 v0.15.0 / ADR-O/P/Q/R；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
+<p>模块目标设计已按职责下沉：<code>mem/内存管理模块详细设计.html</code> 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> 管任务与队列，<code>sched/调度管理模块详细设计.html</code> v1.3.3 管不可替换核心与策略，<code>arch/架构上下文与Trap模块详细设计.html</code> v1.1.3 管双帧型、独立栈与 Trap，<code>hwi/中断管理模块详细设计.html</code> v1.1.2 管静态路由、板级 claim/EOI 与 tick，<code>log/日志管理模块详细设计.html</code> v1.1.0 管 16 B 事件环、FATAL 冻结、暖复位恢复与双槽归档。它们都必须服从架构 v0.16.0 / ADR-O/P/Q/R/S；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
 
 <div class="warn"><b>跨模块规则只在本文定义一次，模块内规则下沉到各模块文档。</b>槽表、句柄、错误码、池编号和切换钩子属于前者；后备块格式、紧凑化与换栈统计属于后者。禁止同一字段或算法在两处各写一套。</div>
 
@@ -366,8 +366,8 @@ osz_hdl_t osz_sem_create(uint16_t cnt, int *err);</code></pre>
 <p class="lead">对象是内核里唯一“有身份”的东西。这一章定四件事：对象长什么样、句柄怎么编、池和槽怎么摆、创建与销毁各走几步。</p>
 
 <h3>4.1 对象本体</h3>
-<p>本章服从架构 v0.15.0 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
-<pre><code>/* kernel/comm/include/object.h —— 架构 v0.15.0 目标定义 */
+<p>本章服从架构 v0.16.0 §5.1 与 ADR-K：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。</p>
+<pre><code>/* kernel/comm/include/object.h —— 架构 v0.16.0 目标定义 */
 typedef struct osz_obj {
     uint8_t             type;       /* OSZ_OT_* 枚举，见 §4.3 */
     uint8_t             state;      /* 与槽表 gen_st[31:24] 同源，可交叉校验 */
@@ -840,7 +840,7 @@ int sz_stack_alloc(uint8_t pool_id, uint8_t *slot_out)
 <div class="note"><b>量产不扩栈也是安全边界。</b>运行中的栈可能保存指向自身的局部变量地址，改变执行基址无法修复这些指针。BRINGUP_STACK_SWAP 的例外只允许“同一运行基址 ↔ 后备区”复制，不把执行中的栈搬到不同地址，详见下节。</div>
 
 <h3>5.6.1 BRINGUP_STACK_SWAP：标定模式契约</h3>
-<p>架构 v0.15.0 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
+<p>架构 v0.16.0 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">跨模块契约</th><th>硬约束</th></tr></thead><tbody>
 <tr><td>容量配置</td><td><code>OSZ_BRINGUP_RUN_STACK_BYTES</code> 默认 8192；<code>OSZ_BRINGUP_BACKING_BYTES</code> 默认 32768；<code>BRINGUP_TASK_MAX</code> 按板卡显式配置。三者依赖 BRINGUP 模式，量产不可见</td></tr>
@@ -1060,16 +1060,18 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 <tr><td>arch 当前身份</td><td>tid + hwi + nest</td><td>8</td><td>8</td><td><code>osz_rt_context_t</code>；本版补记既有字段</td></tr>
 <tr><td>hwi 固定状态</td><td>threshold 栈/depth + tick_ms；debug 加统计</td><td>16</td><td>32</td><td>hwi 所有；路由表与 board ops 位于 flash，设备缓冲及每启用实例 8 B 的 driver cb/cb_arg 另计</td></tr>
 <tr><td><code>min_sp</code> 记录</td><td>16 × 4 B</td><td>64</td><td>64</td><td>仅量产由任务模块所有；BRINGUP 由 mem 换栈记录承载</td></tr>
-<tr><td>log 记录环</td><td>128 × 16 B</td><td>2048</td><td>2048</td><td>log 所有；LOG=0 时完整裁剪</td></tr>
-<tr><td>log 控制块</td><td>seq/overwrite/next/count/state + debug stats</td><td>16</td><td>28</td><td>log 所有；reader 工作区归调用方</td></tr>
+<tr><td>log 记录环</td><td>128 × 16 B</td><td>2048</td><td>2048</td><td>RETAIN=y 位于 .osz_log_retain；LOG=0 完整裁剪</td></tr>
+<tr><td>log 控制块</td><td>seq/overwrite/next/count/state + debug stats</td><td>16</td><td>28</td><td>log 所有；reader/archive 工作区归调用方</td></tr>
+<tr><td>log retained 快照头</td><td>RETAIN=y：48 B</td><td>48</td><td>48</td><td>与环同属独立 NOLOAD；RETAIN=n 为 0</td></tr>
+<tr><td>log 持久化控制</td><td>PERSIST=y：20 B</td><td>0 / +20</td><td>0 / +20</td><td>典型恢复构建为 n；双槽介质另计，不占 RAM</td></tr>
 <tr><td>墓志铭（死因留痕）</td><td>5 × 16 B</td><td>80</td><td>80</td><td>DFX 模块所有，release 可裁到 0</td></tr>
-<tr><td><b>合计</b></td><td>—</td><td><b>5798（~5.7 KB）</b></td><td><b>8768（~8.6 KB）</b></td><td>无 log 基线 3734 / 6692 + log 2064 / 2076；不含任务执行栈和 arch 独立栈。LOG=0 时回到基线，运行时策略框架仍另加 16 B</td></tr>
+<tr><td><b>合计</b></td><td>—</td><td><b>5846（~5.7 KB）</b></td><td><b>8816（~8.6 KB）</b></td><td>无 log 基线 3734/6692 + RETAIN log 2112/2124；PERSIST=y 再各加 20 B。不含任务执行栈和 arch 独立栈，运行时策略框架另加 16 B</td></tr>
 </tbody>
 </table>
 </div>
 
 <div class="warn">
-<b>表内 2990 / 5932 B 属内存模块，无 log 的其余 744 B 属 task、arch、hwi 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、arch rt 8 B、量产任务水位 64 B、hwi 16 B、DFX 墓志铭 80 B；debug 的 hwi 为 32 B。v1.8.0 再列 log 记录环 2048 B 与控制块 16/28 B，因此 typical 启用日志后的合计为 <b>5798 / 8768 B</b>；运行时策略框架另加 16 B 为 <b>5814 / 8784 B</b>。LOG=0 时完整扣除 2064/2076 B，与架构 v0.15.0 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。arch 调度/中断/异常栈另计 1K+2K+1K=4 KiB，BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，均不混入本表对象口径。
+<b>表内 2990 / 5932 B 属内存模块，无 log 的其余 744 B 属 task、arch、hwi 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、arch rt 8 B、量产任务水位 64 B、hwi 16 B、DFX 墓志铭 80 B；debug 的 hwi 为 32 B。v1.9.0 的 typical 恢复构建采用 LOG=y、RETAIN=y、PERSIST=n：log 为记录环 2048 B + 控制块 16/28 B + retained 头 48 B，即 <b>2112/2124 B</b>；单策略全局 <b>5846/8816 B</b>，运行时策略 <b>5862/8832 B</b>。PERSIST=y 再各加 20 B，分别为 <b>5866/8836/5882/8852 B</b>。RETAIN=n 回到 v1.8.0 的 5798/8768/5814/8784 B；LOG=0 回到无 log 基线。以上与架构 v0.16.0 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。arch 调度/中断/异常栈另计 1K+2K+1K=4 KiB，BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，均不混入本表对象口径。
 </div>
 <!-- ================= 06 ================= -->
 <section id="d6">
@@ -1401,7 +1403,7 @@ static osz_task_t *sz_ready_pick_highest(void)
 <tr><td>tick 顺序</td><td>task 先完成到期唤醒；sched 再调活动策略 O(1) tick 钩子；RR 只置请求，最外层 ISR 退出才评估</td><td>tick 内尾插 current、执行任务入口、策略 set 或 BRINGUP 紧凑化</td></tr>
 <tr><td>量产裁剪</td><td>只编译一个固定策略时，注册表、间接调用、策略代际与运行时 set 全部消失，策略 RAM 为 0 B</td><td>无消费者仍保留注册/切换桩；以框架为由放宽 O(1) 回调约束</td></tr>
 </tbody></table></div>
-<p>具体结构尺寸、ops 签名、三种策略语义、回滚与验收由 <code>sched/调度管理模块详细设计.html</code> v1.3.2 展开；本节只固定跨模块边界。运行时策略与 BRINGUP_STACK_SWAP 正交：前者改变决策，后者只在公共切换骨架已离开旧任务栈后改变镜像位置，二者不得互相调用。arch v1.1.2 的双帧型与 ISR 现场转移对三种策略完全一致。</p>
+<p>具体结构尺寸、ops 签名、三种策略语义、回滚与验收由 <code>sched/调度管理模块详细设计.html</code> v1.3.3 展开；本节只固定跨模块边界。运行时策略与 BRINGUP_STACK_SWAP 正交：前者改变决策，后者只在公共切换骨架已离开旧任务栈后改变镜像位置，二者不得互相调用。arch v1.1.3 的双帧型与 ISR 现场转移对三种策略完全一致。</p>
 
 
 <h3>8.4 当前身份：从混装位域改成两个独立字段</h3>
@@ -1472,7 +1474,7 @@ static osz_task_t *sz_ready_pick_highest(void)
   +128  mstatus   +132  mcause       +136  mtval     +140  saved_hwi
        31 个 GPR + 4 个 CSR + 进入本层前的 hwi = 36 字 = 144 B</code></pre>
 
-<pre><code>/* 结构伪码；完整偏移/汇编阶段由 arch v1.1.2 定义 */
+<pre><code>/* 结构伪码；完整偏移/汇编阶段由 arch v1.1.3 定义 */
 outer_entry:                       /* 任务运行或最外层 Trap */
     csrrw sp, mscratch, sp         /* sp=IRQ 栈顶；mscratch=原任务 sp */
     addi  sp, sp, -144
@@ -1551,7 +1553,7 @@ outer_irq_exit:
 </div>
 
 <h3>9.4 hwi：静态路由、驱动动态回调与有界 tick</h3>
-<p>arch 只负责完整帧、嵌套身份和退出调度；<code>hwi/中断管理模块详细设计.html</code> v1.1.1 负责把 mcause 映射为统一中断源并闭合设备处理。外部 PLIC 源为 1..OSZ_HWI_PLIC_MAX，MTIMER=0xFFFF、MSOFT=0xFFFE，0 仅表示 spurious。设备 handler 使用 const 直索引路由，运行时不改表，不接收 Trap frame；应用动态回调只存放在 route.arg 指向的静态驱动实例内。</p>
+<p>arch 只负责完整帧、嵌套身份和退出调度；<code>hwi/中断管理模块详细设计.html</code> v1.1.2 负责把 mcause 映射为统一中断源并闭合设备处理。外部 PLIC 源为 1..OSZ_HWI_PLIC_MAX，MTIMER=0xFFFF、MSOFT=0xFFFE，0 仅表示 spurious。设备 handler 使用 const 直索引路由，运行时不改表，不接收 Trap frame；应用动态回调只存放在 route.arg 指向的静态驱动实例内。</p>
 <div class="tbl-wrap"><table><thead><tr><th style="width:22%">阶段</th><th style="width:38%">hwi/board 责任</th><th>不可越界</th></tr></thead><tbody>
 <tr><td>claim</td><td>分类 mcause；外部 claim 同时保存并提高 threshold，只允许更高优先级嵌套</td><td>未知 mcause/越界 claim 必须 fatal，不能伪装 spurious 后反复 mret</td></tr>
 <tr><td>handler</td><td>静态 handler(hwi,arg) 清设备源，可读取 driver cb/cb_arg 并作一次固定间接调用；tick 先累加毫秒，再 task delay_tick，再 sched on_tick</td><td>不直接 schedule、不修改 frame/nest/hwi；空 cb 仍须清源；NO_NEST/tick 经 arch 接口清 MIE 后本层不重开</td></tr>
@@ -1562,8 +1564,8 @@ outer_irq_exit:
 </section>
 <!-- ================= 10 ================= -->
 <section id="d10">
-<h2><span class="no">10</span>日志：16 B 记录环 + 分块快照</h2>
-<p class="lead">本章只保留跨模块契约索引。完整事件表、控制块、读取游标、错误子码和 54 条验收由 <code>log/日志管理模块详细设计.html</code> v1.0.0 展开；目标设计不从旧 printf 或旧日志实现反推。</p>
+<h2><span class="no">10</span>日志：冻结现场 + 恢复与双槽归档</h2>
+<p class="lead">本章只保留跨模块契约索引。完整事件表、控制块、读取游标、retained/持久槽头、错误子码和 76 条验收由 <code>log/日志管理模块详细设计.html</code> v1.1.0 展开；目标设计不从旧 printf 或旧日志实现反推。</p>
 
 <h3>10.1 为什么热路径不能 printf</h3>
 <div class="tbl-wrap"><table>
@@ -1598,12 +1600,16 @@ outer_irq_exit:
 <li>raw reader 每批最多复制 8 条/128 B，锁外查表、格式化和传输；不得一次关中断导出整个环，也不得无锁复制后无限重试。</li>
 <li>读取非破坏。慢 reader 的游标落后时，下一批用 <code>batch.skipped</code> 报告被覆盖条数并跳到现存最老；距离达到 2<sup>31</sup> 返回 STALE 并重开。</li>
 <li>LOG=0 时环和控制块均为 0 B；生产侧弱兜底可给 DFX 记 omitted，读取/统计返回 NOT_SUPPORTED，不能伪报空环成功。</li>
-<li>单 hart 之外、暖复位保留和 flash 持久化均不在本期能力内。</li>
+<li>首条 FATAL/panic 在同一中断锁内完成记录提交、冻结与可选 retained CRC 封存；冻结后普通写入拒绝，重复 freeze 幂等，不能继续覆盖故障现场。</li>
+<li>暖复位只在 board reset reason、RAM 保持、48 B 布局和 CRC 全部有效时进入 RECOVERED；冷启动不信任旧 RAM，密封途中复位不承诺恢复。</li>
+<li>RECOVERED 保持只读，read 不自动释放。导出或归档成功后仅 BOOT 用 expected_seq 显式 release；失败继续保留现场。</li>
+<li>PERSIST 仅由 DFX task 保存 FROZEN/RECOVERED 快照，双槽 valid 最后提交，存储 I/O 全部在锁外；archive 可冷启动读取但不并入新活动环。</li>
+<li>单 hart 之外仍不在本期能力内；普通事件逐条写 flash 和 panic/ISR 擦写介质明确禁止。</li>
 </ul>
 
-<h3>10.4 typical RAM 与输出</h3>
-<p>128×16 B 记录环为 2048 B，控制块 release/debug+stats 为 16/28 B，log 模块合计 <b>2064/2076 B</b>。reader 的 128 B 缓冲和游标归调用方任务栈或 DFX 工作区。全局对象与静态控制块新合计见 §5.12，不能再沿用无 log 的 3734/6692 B 作为启用日志后的总数。</p>
-<p>shell <code>os_log</code> 必须通过 <code>read_open/read_next</code> 循环分批读取，遇到 skipped 明确打印覆盖间隙。未知 event_id 只输出十六进制原始记录，不越界查格式表；格式串只允许静态文本和两个整数参数，禁止 %s/%n 和用户可控指针。</p>
+<h3>10.4 typical RAM、介质与输出</h3>
+<p>typical RETAIN=y/PERSIST=n 时，128×16 B 记录环 2048 B + 控制块 16/28 B + retained 快照头 48 B，log 合计 <b>2112/2124 B</b>；PERSIST=y 再加 20 B 控制块。RETAIN=n 保持旧 2064/2076 B。reader/archive 的 128 B 缓冲和游标归调用方任务栈或 DFX 工作区。全局对象与静态控制块见 §5.12。</p>
+<p>typical 持久槽原始上限为 48+2048=2096 B，双槽下限 4192 B；实际 flash 分区必须按 board erase/program 几何取整，不能写成跨板固定值。shell <code>os_log</code> 通过 <code>read_open/read_next</code> 读当前或恢复环；<code>os_log --archive</code> 通过 archive API 读最新已提交槽，两者都分批输出并标明来源。未知 event_id 或 schema 不匹配只输出十六进制原始记录，不越界查新格式表。</p>
 </section>
 
 <!-- ================= 11 ================= -->
@@ -1816,6 +1822,11 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 <tr><td><code>void osz_log(uint16_t event_id, uint32_t a, uint32_t b)</code></td><td>★</td><td>BOOT/task/ISR 可写；级别由静态事件表提供，不再传 level/code</td></tr>
 <tr><td><code>uint32_t osz_log_read_open(sz_log_cursor_t *c, uint32_t mode)</code></td><td>★</td><td>OLDEST/NEWEST 开启非破坏游标</td></tr>
 <tr><td><code>uint32_t osz_log_read_next(c,out,max,meta)</code></td><td>★</td><td>每批最多 8 条；meta 给 first/next/skipped，锁外格式化</td></tr>
+<tr><td><code>uint32_t osz_log_persist(expected_seq)</code></td><td>★</td><td>仅 DFX task 归档 FROZEN/RECOVERED；双槽最后提交 valid，失败不 release</td></tr>
+<tr><td><code>uint32_t osz_log_archive_open(c)</code></td><td>★</td><td>选择并 pin 最新有效持久槽；冷启动独立读取，不并入活动环</td></tr>
+<tr><td><code>uint32_t osz_log_archive_read_next(c,out,max,meta)</code></td><td>★</td><td>归档按 oldest→newest 每批最多 8 条，skipped=0</td></tr>
+<tr><td><code>void osz_log_archive_close(c)</code></td><td>★</td><td>解除槽位 pin，不擦除归档</td></tr>
+<tr><td><code>uint32_t osz_log_recovery_release(expected_seq)</code></td><td>★</td><td>仅 BOOT；导出或归档成功后释放 RECOVERED，read 本身不自动释放</td></tr>
 <tr><td><code>uint32_t osz_log_read(sz_log_rec_t *out, uint32_t max)</code></td><td>★</td><td>便捷读取最近最多 8 条；完整诊断应使用 open/next 区分空环与错误</td></tr>
 <tr><td><code>const sz_epitaph_t *osz_epitaph_get(uint8_t i)</code></td><td>★</td><td>上电后读死机记录</td></tr>
 </tbody>
@@ -1832,7 +1843,9 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 <tr><td><code>os_mem --slot &lt;pool&gt; &lt;slot&gt;</code></td><td>单槽全字段（含 site）</td><td>debug 槽表</td></tr>
 <tr><td><code>os_stk</code></td><td>每任务水线与余量百分比</td><td><code>osz_task_stack_free</code></td></tr>
 <tr><td><code>os_err</code></td><td>18 个错误槽的最后一次</td><td><code>osz_err_get</code></td></tr>
-<tr><td><code>os_log</code></td><td>环形日志最近 N 条；分批输出并标明 skipped</td><td><code>osz_log_read_open/read_next</code>，锁外格式化</td></tr>
+<tr><td><code>os_log</code></td><td>当前/恢复环最近 N 条；分批输出并标明 source/skipped</td><td><code>osz_log_read_open/read_next</code>，锁外格式化</td></tr>
+<tr><td><code>os_log --archive</code></td><td>最新已提交冻结快照，显示 generation/schema</td><td>archive open/read_next/close；与活动环分离</td></tr>
+<tr><td><code>os_log --persist</code></td><td>双槽提交结果、代际或结构化错误</td><td>DFX task <code>osz_log_persist(expected_seq)</code></td></tr>
 <tr><td><code>os_epitaph</code></td><td>5 条死机摘要</td><td><code>osz_epitaph_get</code></td></tr>
 </tbody>
 </table>
@@ -1914,7 +1927,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内核详细设计说明 · v1.8.0-draft · 对应架构 v0.15.0 · 2026-12-02<br>新增 ADR-R 与 log v1.0.0 跨模块索引：16 B 记录固定为 ts/event_id/owner/arg[2]，生产与 raw read 共用关中断锁，每批最多 8 条、锁外格式化、batch.skipped 报告覆盖；typical log RAM 2064/2076 B，全局静态合计 5798/8768/5814/8784 B。保留 hwi v1.1.1 静态路由 + 受控 driver 动态回调契约；所有目标板、QEMU、回绕压力与 WCET 结果未执行前仍为 UNKNOWN</p>
+<p class="foot">OSZ 内核详细设计说明 · v1.9.0-draft · 对应架构 v0.16.0 · 2026-12-03<br>新增 ADR-S 与 log v1.1.0 跨模块索引：首条 FATAL/panic 同锁冻结，48 B retained 头与暖复位 CRC 认证，RECOVERED 仅 BOOT 显式 release；DFX 任务双槽持久化、archive pin 和冷启动独立读取。typical RETAIN=y/PERSIST=n 的 log RAM 2112/2124 B，全局 5846/8816/5862/8832 B；PERSIST 再各加 20 B，双槽原始下限 4192 B，实际几何由 board 决定。保留 hwi 静态路由与受控 driver 动态回调；所有目标板、QEMU、真实复位/掉电、回绕压力与 WCET 结果未执行前仍为 UNKNOWN</p>
 </section>
 
 </div>
