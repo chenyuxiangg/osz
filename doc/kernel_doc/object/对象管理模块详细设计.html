@@ -33,7 +33,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f
 <header class="hero"><div class="wrap">
 <h1>OSZ 对象管理模块 · 详细设计</h1>
 <p class="sub">固定池槽 + 20 bit 代际：两段创建发布、先摘链后失效、可验证回收</p>
-<div class="meta"><span>版本：v1.0.0-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.17.0</span><span>全局约定：v1.10.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ 5aa3557</span></div>
+<div class="meta"><span>版本：v1.0.1-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.18.0</span><span>全局约定：v1.11.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ 3384f18</span></div>
 </div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -53,7 +53,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f
 </tbody></table></div>
 <div class="redline"><b>对象模块不是“万能 delete”。</b>通用 <code>osz_obj_destroy</code> 只允许无外部关系的 OBJ 叶子对象；TASK/SEM/EVT/MTX/SWT 必须经各自删除入口先解除关系。绕过子类直接 retire，会把已失效对象留在调度或等待队列里。</div>
 <h3>1.2 上游与本轮裁决</h3>
-<p>唯一上游是架构 v0.17.0 §5/§8/ADR-D/E/J/K/N/T；母本 v1.10.0 仅作跨模块索引。旧源码和母本早期伪码不能反向决定目标设计。本版把下列容易产生半新半旧状态的细节收敛为单一口径。</p>
+<p>唯一上游是架构 v0.18.0 §5/§8/ADR-D/E/J/K/N/T；母本 v1.11.0 仅作跨模块索引。旧源码和母本早期伪码不能反向决定目标设计。本版把下列容易产生半新半旧状态的细节收敛为单一口径。</p>
 <div class="tbl-wrap"><table><thead><tr><th style="width:24%">旧草案风险</th><th style="width:34%">本版裁决</th><th>可证伪反例</th></tr></thead><tbody>
 <tr><td>首槽首代 gen=0，pool0/slot0 句柄等于 NULL</td><td>所有槽初始化 gen=1；gen=0 永不签发；回绕跳过 0</td><td>池 0 槽 0 首次创建必须返回 0x00000001，而不是 0</td></tr>
 <tr><td>取槽即 ALLOC，载荷尚未初始化就可见</td><td>INIT 保留槽，完整初始化后由一次 gen_st 写发布 ALIVE</td><td>解析器和诊断遍历在 INIT 窗口均不得返回载荷</td></tr>
@@ -277,11 +277,14 @@ uint32_t sz_obj_abort(osz_hdl_t token, uint8_t expected_type);</div>
 <h3>5.2 解析、降级与最终退休</h3>
 <div class="sig">uint32_t sz_obj_resolve_locked(osz_hdl_t h, uint8_t expected_type,
                                 sz_pool_t **pool, sz_slot_t **slot, void **mem);
+uint32_t sz_obj_resolve_ipc_locked(osz_hdl_t h, sz_pool_t **pool,
+                                   sz_slot_t **slot, void **mem);
 uint32_t sz_obj_degrade(osz_hdl_t h, uint8_t expected_type);
 uint32_t sz_obj_retire_locked(osz_hdl_t h, uint8_t expected_type,
                                const char *site);</div>
 <div class="tbl-wrap"><table><thead><tr><th style="width:20%">接口</th><th style="width:31%">语义</th><th style="width:24%">不做什么</th><th>关键不变量</th></tr></thead><tbody>
 <tr><td>resolve_locked</td><td>只接受 ALIVE；校验范围、状态、gen、type 和对象头镜像</td><td>不自动加引用，不延长锁，不授权操作子类字段</td><td>成功返回的 mem 只在当前锁内有效</td></tr>
+<tr><td>resolve_ipc_locked</td><td>同一检查序列，只接受 pool5/6/7 的 SEM/EVT/MTX ALIVE 对象；供 task 通用等待适配器定位公共前缀</td><td>不读写 wait.head/waiters/granted，不解释 count/event/ownership，不调用子类</td><td>pool/type 与公共 IPC 能力必须匹配；其他类型返回 TYPE；裸指针仍只限当前锁</td></tr>
 <tr><td>degrade</td><td>ALIVE→DEGRADED；普通解析从此拒绝，诊断可读取</td><td>不自动摘链、不销毁、不自动恢复</td><td>对象头先写，槽表状态后写；仍计 used。TASK/IPC 调用前须由子类停止服务或摘除运行关系，不能只改标签</td></tr>
 <tr><td>retire_locked</td><td>对象头 DEAD、gen=next(gen)、used--；debug 入 QUAR，release 直接 DEAD</td><td>不摘 ready/wait/delay/pend，不 free heap，不擦整个任务栈</td><td>调用前必须由子类完成全量摘链；仅执行一次</td></tr>
 </tbody></table></div>
@@ -533,7 +536,7 @@ quar_expire_locked(pid):
 <h3>8.2 临界区边界</h3>
 <ul>
 <li>位图取槽最多检查 8 个 32 bit 字；实际 typical 池最多 48 槽，但算法上界按 255 槽配置仍固定。</li>
-<li>普通对象控制区填毒的最大值由静态池类型决定；TASK 只处理 40 B TCB，绝不在关中断内清 1K/2K/4K/8K 栈。</li>
+<li>普通对象控制区填毒的最大值由静态池类型决定；TASK 只处理 44 B TCB，绝不在关中断内清 1K/2K/4K/8K 栈。</li>
 <li>destroy 的关中断区间包含子类摘链，其实际上界必须叠加该子类的节点数；object 不替 IPC/TASK 签发总 WCET。</li>
 <li>walker 逐条加锁，不把 107/245 槽扫描做成一次长关中断；pool_stat 的单池一致统计只读固定字段。</li>
 <li>真实指令数、最坏中断延迟、cache/总线影响及 RV32 反汇编均未测量，保持 UNKNOWN。</li>
@@ -544,7 +547,7 @@ quar_expire_locked(pid):
 <tr><td>resolve_locked</td><td>允许</td><td>只读固定元数据</td><td>ISR 内使用完裸指针，不保存到后续任务</td></tr>
 <tr><td>无等待者 OBJ retire</td><td>允许</td><td>逻辑失效 O(1)</td><td>不能执行 flash/printf 或业务回调</td></tr>
 <tr><td>TASK 删除与自删除</td><td>不允许</td><td>涉及调度队列、切换和旧栈生命周期</td><td>仅 task/sched post-switch 编排</td></tr>
-<tr><td>有等待者 IPC / 在途 SWT 删除</td><td>由后续模块决定，默认不允许</td><td>唤醒/回调策略可能超出固定简单路径</td><td>不得借 object 核心 ISR-safe 推断整个子类安全</td></tr>
+<tr><td>有等待者 IPC / 在途 SWT 删除</td><td>SEM 不允许；其他子类待定</td><td>SEM 以 waiters!=0 返回 BUSY；GRANTED 未消费也计入 waiters</td><td>sem_delete 仅任务上下文、owner/system 且 waiters==0 才 retire；不得借 object 核心 ISR-safe 推断整个子类安全</td></tr>
 </tbody></table></div>
 </section>
 
@@ -709,7 +712,7 @@ quar_expire_locked(pid):
 </ol>
 </section>
 
-<p class="foot">OSZ 对象管理模块详细设计 v1.0.0-draft · 2026-12-03 · 上游架构 v0.17.0 / ADR-D/E/J/K/N/T · 母本 v1.10.0。对象头 8 B、池描述符 16 B、槽表 release/debug 12/16 B；首代 gen=1、回绕跳 0；INIT→ALIVE 单点发布，子类先摘链后 retire，debug 每池 D=8 隔离、release 立即回收。typical 全局 5846/8816/5862/8832 B 不变。本文不含对象持久化；旧引用须在复位启动时作废，但同值新句柄无法与跨复位旧副本区分。RV32 目标 sizeof/map、真实 ISR 并发、故障注入、QEMU、长稳与 WCET 未执行前均为 UNKNOWN；主机模型不替代这些证据。</p>
+<p class="foot">OSZ 对象管理模块详细设计 v1.0.1-draft · 2026-12-03 · 上游架构 v0.18.0 / ADR-D/E/J/K/N/T/U · 母本 v1.11.0 / mem v2.10.0。对象头 8 B、池描述符 16 B、槽表 release/debug 12/16 B；首代 gen=1、回绕跳 0，INIT→ALIVE 单点发布，子类先摘链后 retire，debug 每池 D=8 隔离、release 立即回收。v1.0.1 新增 IPC 专用 ALIVE 身份解析，不解释等待队列；sem v1.0.0 的 waiters!=0 或 GRANTED 未消费时删除返回 SEM/BUSY，waiters==0 才允许类型专用 retire。task v1.3.0 TCB44 毒化范围同步，量产总账 5846/8816/5862/8832 B 不变。RV32 sizeof/map、真实 ISR、故障注入、QEMU、长稳与 WCET 未执行前均为 UNKNOWN；主机模型不替代这些证据。</p>
 </div>
 </body>
 </html>
