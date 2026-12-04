@@ -93,10 +93,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.11.0-draft</span>
+      <span>版本：v2.12.0-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.23.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.16.0 §4 / §5</span>
+      <span>对应架构：v0.24.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.17.0 §4 / §5</span>
       <span>日期：2026-12-04</span>
       <span>基线：main @ 231d041</span>
     </div>
@@ -390,7 +390,7 @@ static sz_bitmap_t g_bm[OSZ_POOL_NR];            /* 13×32 = 416 B */
 <pre><code>#define OSZ_QUAR_DEPTH   8    /* debug 有效；release 编译为 0 */
 
 typedef struct {
-    uint32_t ts;   /* 释放时刻 ms；只给 os_mem --quar 展示 */
+    uint32_t ts;   /* 释放时刻 ms；只给 debug 隔离区报告展示 */
     uint32_t gs;   /* [31:12] gen 低 20 位 | [11:8] 保留 | [7:0] slot */
 } sz_quar_t;       /* 8 B（v2.2 由 16 B 压到 8 B） */
 
@@ -889,7 +889,8 @@ static inline int sz_heap_ptr_ok(void *p)
 </table>
 </div>
 
-<div class="warn"><b>精确合计与架构 v0.23.0 §12 对齐。</b>mem 自身2990/5932 B；task、arch、hwi、DFX 等原其他项合计744/760 B；新增 SWT 控制块24/40 B。无 log单策略3758/6732 B，运行时3774/6748 B；RETAIN log为2112/2124 B，因此总账5870/8856/5886/8872 B，PERSIST再各加20 B，RETAIN=n为5822/8808/5838/8824 B。对象区2112 B与任务执行栈、应用slab同属四区，不重复加入静态元数据。OSZ_SWT=n相对旧预留基线减去pool8守卫64 B、槽表192/256 B及SWT控制24/40 B，得到5566/8456/5582/8472 B；相对本版SWT=y则减少304/400 B。BRINGUP、arch独立栈、flash及实际map仍按各自口径或UNKNOWN处理。</div>
+<div class="note"><b>Shell v1.0.0 对账：</b>自有 RX64+TX256+line128+argv32+控制块28，release 共508 B；debug 统计再加32 B，共540 B。另预留既有 task_2k 1 槽及2 KiB栈、EVT 1对象，均不新增四区物理容量。Shell=y 时 typical 四档为6378/9396/6394/9412 B，PERSIST=y 各加20 B，RETAIN=n 为6330/9348/6346/9364 B。</div>
+<div class="warn"><b>精确合计与架构 v0.24.0 §12 对齐。</b>mem 自身2990/5932 B；task、arch、hwi、DFX 等原其他项合计744/760 B；SWT 控制块24/40 B；Shell 自有控制与缓冲508/540 B。Shell=y 时无 log单策略4266/7272 B，运行时4282/7288 B；RETAIN log为2112/2124 B，因此总账6378/9396/6394/9412 B，PERSIST再各加20 B，RETAIN=n为6330/9348/6346/9364 B。对象区2112 B与任务执行栈、应用slab同属四区，不重复加入静态元数据。BRINGUP、arch独立栈、flash及实际map仍按各自口径或UNKNOWN处理。</div>
 
 <h3>4.7 链接脚本要提供的段</h3>
 <p>四区必须能由链接器分别定址，否则“整体搬到最快那片”做不到。脚本侧要导出四个边界符号，本模块在 <code>osz_mem_init</code> 里读：</p>
@@ -944,7 +945,7 @@ static inline int sz_heap_ptr_ok(void *p)
 <tr><td><code>compact_cnt / compact_bytes_peak</code></td><td>每次紧凑化累计</td><td>说明测试是否覆盖移动与元数据更新</td></tr>
 <tr><td><code>needed / free / largest_hole</code></td><td>后备耗尽异常快照</td><td>给出下一次 BRINGUP 扩容依据</td></tr>
 </tbody></table></div>
-<pre><code>&gt; os_mem --stack-swap
+<pre><code>&gt; BRINGUP stack-swap report
 CONFIG run_stack=8192 backing=32768 task_max=16   /* 示例：task_max 为板卡配置 */
 TASK  last_len  peak_saved  fill_hwm  min_sp      swaps  suggested_tier
 3     640       1216        1480      0x20001B50  42     2K
@@ -1367,26 +1368,24 @@ uint32_t osz_task_stack_reset(osz_hdl_t h);</div>
 </table>
 </div>
 
-<pre><code>/* 现场输出：os_mem --leak */
+<pre><code>/* 现场输出：mem leak */
 OWNER         CNT  BYTES  AGE(s)  SITE
 task:3          4    480    1821  app/proto.c:212
 task:7          2    240     930  app/log.c:88
 isr:14          1    120   19840  drv/uart.c:301
 DEAD(task:5)    3    360      42  app/xfer.c:57</code></pre>
 
-<h3>6.7 shell 命令 os_mem</h3>
+<h3>6.7 Shell v1.0.0 的 mem 只读命令</h3>
 <div class="tbl-wrap">
 <table>
 <thead><tr><th style="width:26%">子命令</th><th style="width:26%">输出</th><th>数据来源</th></tr></thead>
 <tbody>
-<tr><td><code>os_mem</code></td><td>四区总量、已用、高水位</td><td><code>g_pools[]</code> + 堆统计</td></tr>
-<tr><td><code>os_mem --pool</code></td><td>13 个池逐行 used/hwm/exhaust</td><td>同上</td></tr>
-<tr><td><code>os_mem --leak</code></td><td>泄漏三排序</td><td><code>osz_mem_leak_scan()</code></td></tr>
-<tr><td><code>os_mem --slot 5</code></td><td>指定池逐槽明细（owner/caller/age/site）</td><td>槽表直读，debug 专用</td></tr>
-<tr><td><code>os_mem --quar</code></td><td>隔离区当前记录</td><td><code>g_quar[]</code>，debug 专用</td></tr>
+<tr><td><code>mem</code></td><td>四区总量、已用、高水位与堆碎片</td><td><code>osz_mem_pool_stat/heap_stat</code> 只读副本</td></tr>
+<tr><td><code>mem leak</code></td><td>debug 聚合泄漏表，最多16行</td><td><code>osz_mem_leak_scan()</code> 与聚合只读导出</td></tr>
 </tbody>
 </table>
 </div>
+<div class="note"><b>首版 Shell 不导出任意槽、隔离区或 BRINGUP 控制命令。</b>slot/quar/stack-swap 仍可作为 mem 内部调试 API 和独立测试出口，不属于 Shell v1.0.0 的命令面；不得借 mem 文档恢复旧 <code>os_mem</code> ABI。</div>
 
 <h3>6.8 错误码</h3>
 <p>本模块占用错误码子系统 <code>OSZ_SS_MEM = 8</code>，错误码在低 16 位。完整打包规则见全局约定 §7.1，这里只列本模块用到的：</p>
@@ -1407,7 +1406,7 @@ DEAD(task:5)    3    360      42  app/xfer.c:57</code></pre>
 </div>
 
 <h3>6.9 BRINGUP 标定报告接口</h3>
-<p><code>os_mem --stack-swap</code> 输出 §4.8 的逐任务与汇总报告；<code>os_mem --stack-swap-reset</code> 只在系统静止或外部调度已停止时清统计并重新填毒，运行中禁止重置。接口直接读取静态记录，不分配堆内存；量产构建命令返回 <code>NOSYS</code>，不得输出一份全 0 的伪报告。</p>
+<p>§4.8 的逐任务与汇总 BRINGUP 报告由 mem 内部只读导出接口提供，统计重置接口只在系统静止或外部调度已停止时清统计并重新填毒，运行中禁止重置。接口直接读取静态记录，不分配堆内存；量产构建返回 <code>NOSYS</code>，不得输出全 0 伪报告。Shell v1.0.0 不暴露这些报告或重置入口。</p>
 </section>
 
 <!-- ================= 07 ================= -->
@@ -1704,7 +1703,7 @@ sz_leak_sort(g_leak, n);
 <thead><tr><th style="width:26%">操作</th><th style="width:18%">代价</th><th style="width:26%">允许的调用时机</th><th>违反后的现象</th></tr></thead>
 <tbody>
 <tr><td>栈水线扫描</td><td>O(栈/4)，2K 栈约 512 次</td><td>仅 <code>stk</code> 命令、任务销毁</td><td>每次切换多几百 ns，高优先级任务抖动</td></tr>
-<tr><td>泄漏扫描</td><td>数百 μs</td><td>仅 <code>os_mem --leak</code>、看门狗超时</td><td>SPI 帧间隔被打断</td></tr>
+<tr><td>泄漏扫描</td><td>数百 μs</td><td>仅 <code>mem leak</code>、看门狗超时</td><td>SPI 帧间隔被打断</td></tr>
 <tr><td>堆合并</td><td>O(1) 但两次随机访存</td><td>仅任务上下文、非 ISR</td><td>ISR 里调用会破坏块头</td></tr>
 <tr><td>槽表全遍历</td><td>107 次 load</td><td>仅 DFX / shell</td><td>—</td></tr>
 </tbody>
@@ -1768,7 +1767,7 @@ sz_leak_sort(g_leak, n);
 <tr><td><code>OSZ_CFG_IPC_SEM/EVT/MTX</code></td><td>按需</td><td>y</td><td>y</td><td>320/320/320</td><td>对应池 <code>slot_cnt=0</code></td></tr>
 <tr><td><code>OSZ_CFG_SWT</code></td><td>按需</td><td>y</td><td>y</td><td>448</td><td>无软定时器池</td></tr>
 <tr><td><code>OSZ_CFG_MEM_DEBUG</code></td><td>n</td><td>仅 debug</td><td>仅 debug</td><td>858 + 槽表 ×4/槽</td><td>无 <code>site</code>、无隔离区、无堆校验</td></tr>
-<tr><td><code>OSZ_CFG_LEAK_SCAN</code></td><td>n</td><td>y</td><td>y</td><td>192</td><td>无泄漏报表（<code>os_mem --leak</code> 不可用）</td></tr>
+<tr><td><code>OSZ_CFG_LEAK_SCAN</code></td><td>n</td><td>y</td><td>y</td><td>192</td><td>无泄漏报表（<code>mem leak</code> 不可用）</td></tr>
 <tr><td><code>OSZ_CFG_STACK_WATERMARK</code></td><td>n</td><td>y</td><td>y</td><td>0（只省代码）</td><td>无剩余栈查询</td></tr>
 <tr><td><code>OSZ_CFG_BRINGUP_STACK_SWAP</code></td><td>n</td><td>n（独立构建 y）</td><td>n</td><td>8208 + 后备区 + 32×N + 换栈代码</td><td>关闭即固定四档；无换栈报告</td></tr>
 </tbody>
@@ -2106,7 +2105,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块 · 详细设计 v2.11.0-draft · 对应架构 v0.23.0 / 母本 v1.16.0 · 2026-12-04。新增 swt v1.0.0 对账：pool8 为 32 B 载荷、36 B/槽、16 槽 576 B，控制块 24/40 B；对象区 2112 B，固定对象+任务栈+应用 slab 为 41648 B，typical 四档 5870/8856/5886/8872 B。daemon 预留既有 task_2k 1 槽、wake 预留既有 EVT 1 对象，不增加总池/栈 RAM，但应用配额各减 1。mem 仍不解释 reserved、不解析定时器状态、不提供动态 worker。目标 C、RV32 map、QEMU、WCET、故障注入与长稳 UNKNOWN。</p>
+<p class="foot">OSZ 内存管理模块 · 详细设计 v2.12.0-draft · 对应架构 v0.24.0 / 母本 v1.17.0 · 2026-12-04。保留 swt v1.0.0 对账并新增 Shell v1.0.0：自有 RX/TX/line/argv/控制块 release/debug=508/540 B，任务槽、2 KiB栈和EVT均复用既有四区预算。对象区2112 B、固定对象+任务栈+应用slab 41648 B不变；Shell=y typical 四档6378/9396/6394/9412 B。mem 只提供只读统计/泄漏导出，不感知 UART、命令或TX背压。目标 C、RV32 map、QEMU、WCET、故障注入与长稳 UNKNOWN。</p>
 </section>
 
 </div>

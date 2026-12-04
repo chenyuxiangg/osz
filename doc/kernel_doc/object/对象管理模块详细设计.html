@@ -33,7 +33,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f
 <header class="hero"><div class="wrap">
 <h1>OSZ 对象管理模块 · 详细设计</h1>
 <p class="sub">固定池槽 + 20 bit 代际：两段创建发布、先摘链后失效、可验证回收</p>
-<div class="meta"><span>版本：v1.0.6-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.23.0</span><span>全局约定：v1.16.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span></div>
+<div class="meta"><span>版本：v1.0.7-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.24.0</span><span>全局约定：v1.17.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span></div>
 </div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -292,6 +292,7 @@ uint32_t sz_obj_retire_locked(osz_hdl_t h, uint8_t expected_type,
 <h3>5.3 回收与遍历</h3>
 <div class="sig">uint32_t sz_obj_quar_expire_locked(uint8_t pool_id);
 uint32_t sz_obj_walk_one(uint16_t *cursor, sz_obj_info_t *out);
+uint32_t osz_obj_walk_one(uint16_t *cursor, sz_obj_info_t *out); /* L3 诊断公共包装 */
 uint32_t sz_obj_pool_stat(uint8_t pool_id, sz_obj_pool_stat_t *out);</div>
 <pre><code>typedef struct {
     osz_hdl_t hdl;
@@ -721,7 +722,8 @@ quar_expire_locked(pid):
 </ol>
 </section>
 
-<p class="foot">OSZ 对象管理模块 · 详细设计 v1.0.6-draft · 对应架构 v0.23.0 / 母本 v1.16.0 · 2026-12-04。新增 SWT=type6/pool8：32 B 载荷，obj.reserved 为 SWT 私有 reload24/active/periodic/cb_state/dirty 位域，object 不解释。SWT delete 前由模块摘 delta、取消 PENDING；RUNNING delete=BUSY，包括自删除，保证 callback 返回后仍按 handle+gen 收口。OSZ_SWT=n 时 pool8 不注册。通用 resolve/create/publish/retire、TYPE/STATE/STALE、owner 与单 hart 同锁原子语义不变。</p>
+<div class="note"><b>Shell v1.0.0 公共 walker：</b>新增 <code>osz_obj_walk_one</code> 作为 <code>sz_obj_walk_one</code> 的 L3 诊断包装，不改状态机。Shell 每次只取一个带 hdl/gen 的任务身份，锁外调用 <code>osz_task_stack_free</code>；STALE/DELETED 显示并跳过，任何格式化或 TX 等待都不持对象锁。walker 单项一致，不承诺整表同一全局瞬间。</div>
+<p class="foot">OSZ 对象管理模块 · 详细设计 v1.0.7-draft · 对应架构 v0.24.0 / 母本 v1.17.0 · 2026-12-04。保留 SWT=type6/pool8 契约；新增 Shell 使用的 <code>osz_obj_walk_one</code> 公共诊断包装，与内部 <code>sz_obj_walk_one</code> 同游标和句柄+gen语义，不新增对象类型、槽或 RAM。Shell 的 stk 跨项弱一致，删除/换代返回 STALE/DELETED 时不解引用旧对象；对象锁不得跨 UART 等待。目标 C、RV32、QEMU、并发压力与长稳 UNKNOWN。</p>
 </div>
 </body>
 </html>

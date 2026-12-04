@@ -1,0 +1,398 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OSZ Shell模块详细设计 v1.0.0</title><style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2027;--muted:#5c6675;--line:#e2e6ec;--accent:#145c9e;--accent-soft:#e8f0f9;--red:#c0392b;--red-soft:#fdeeec;--green:#1d7a54;--green-soft:#e9f5ef;--amber:#a05a00;--amber-soft:#fdf3e4}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}.wrap{max-width:1080px;margin:0 auto;padding:0 22px 72px}header.hero{background:linear-gradient(135deg,#123c63 0%,#145c9e 55%,#1c7a9c 100%);color:#fff;padding:44px 0 38px;margin-bottom:26px}header.hero .wrap{padding-bottom:0}.hero h1{font-size:1.9rem;margin:0 0 10px;letter-spacing:.5px;font-weight:650}.hero .sub{font-size:1.02rem;opacity:.9;margin:0 0 18px}.meta{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:.82rem;opacity:.92}.meta span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);padding:3px 10px;border-radius:999px}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}.kpi{border:1px solid var(--line);border-radius:10px;background:#fbfcfe;padding:12px;text-align:center}.kpi b{display:block;font-size:1.35rem;color:var(--accent)}.kpi span{font-size:.78rem;color:var(--muted)}.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:26px}.toc h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);letter-spacing:.08em}.toc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 18px}.toc a{color:var(--accent);text-decoration:none;font-size:.9rem;padding:2px 0;display:block}.toc a:hover{text-decoration:underline}section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 28px;margin-bottom:22px}section h2{font-size:1.18rem;margin:0 0 6px;padding-left:12px;border-left:4px solid var(--accent);line-height:1.5}section h2 .no{color:var(--accent);margin-right:6px}section h3{font-size:1.02rem;margin:24px 0 8px;color:#243044}section p{margin:10px 0}.lead{color:var(--muted);font-size:.94rem;margin:-2px 0 14px;padding-left:12px}.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px}th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}th{background:#eef2f7;font-weight:600;color:#26313f;white-space:nowrap}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f3f6;border:1px solid #e4e8ee;border-radius:5px;padding:1px 5px;font-size:.86em;color:#24313f}pre{background:#f6f8fa;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:14px 0}pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.68}.note{background:var(--accent-soft);border-left:4px solid var(--accent);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.redline{background:var(--red-soft);border-left:4px solid var(--red);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.redline b{color:var(--red)}.ok{background:var(--green-soft);border-left:4px solid var(--green);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.warn{background:var(--amber-soft);border-left:4px solid var(--amber);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.svgbox{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#fbfcfd;padding:12px;margin:18px 0}.svgbox figcaption{font-size:.82rem;color:var(--muted);text-align:center;margin-top:6px}svg{display:block;width:100%;height:auto}ul,ol{margin:10px 0 10px 20px}li{margin:5px 0}.sig{background:#f6f8fa;border:1px solid var(--line);border-left:3px solid var(--accent);padding:10px 14px;margin:12px 0;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.84rem;white-space:pre-wrap;overflow-x:auto}.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:10px}@media(max-width:820px){.toc .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){body{font-size:15px}.wrap{padding:0 14px 48px}header.hero{padding:30px 0 26px}.hero h1{font-size:1.45rem}section{padding:20px 16px;border-radius:12px}section h2{font-size:1.06rem}table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}.svgbox svg{width:760px;max-width:none}pre{padding:11px 12px}.kpis{grid-template-columns:1fr 1fr}}@media print{body{background:#fff}.wrap{padding-bottom:0}.note,.redline,.ok,.warn,.svgbox,.toc,.kpi{break-inside:avoid}pre{break-inside:auto}tr,td,th{break-inside:avoid}h2,h3{break-after:avoid}section{break-inside:auto;border:none;padding:0;margin-bottom:0}header.hero{padding:20px 0 16px;margin-bottom:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}a{color:inherit;text-decoration:none}.foot{font-size:.72rem}}
+</style></head><body><div class="wrap"><header class="hero"><h1>OSZ Shell 模块 · 详细设计</h1><p class="sub">静态命令表 · SPSC 字节环 · 任务内解析 · 有界输出 · 只读诊断</p><div class="meta"><span>版本：v1.0.0-draft</span><span>模块：kernel/shell</span><span>对应架构：v0.24.0</span><span>全局约定：v1.17.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 7905f46</span></div></header><div class="kpis"><div class="kpi"><b>508 / 540 B</b><span>release / debug 自有静态 RAM</span></div><div class="kpi"><b>7 条</b><span>静态只读命令族</span></div><div class="kpi"><b>64 / 256 B</b><span>RX / TX 固定环</span></div><div class="kpi"><b>0</b><span>堆、动态注册与 ISR 命令</span></div></div><nav class="toc"><h3>目录</h3><div class="grid"><a href="#s1">01 设计概述</a><a href="#s2">02 数据结构</a><a href="#s3">03 依赖设计</a><a href="#s4">04 资源与配置</a><a href="#s5">05 内部接口</a><a href="#s6">06 对外接口</a><a href="#s7">07 算法与流程</a><a href="#s7a">07A 并发与快照</a><a href="#s8">08 实时性设计</a><a href="#s9">09 小型化设计</a><a href="#s10">10 错误与安全</a><a href="#s11">11 可测试性设计</a><a href="#s12">12 实施与验证记录</a></div></nav>
+<section id="s1"><h2><span class="no">01</span>设计概述</h2><p class="lead">从需求、所有权和失败语义重新建立 Shell；不继承旧 Shell 源码、旧 11 章草稿或其 ABI，上游公共模块契约仍是强制边界。</p>
+<div class="redline"><b>Shell 不是 ISR 命令解释器，也不是内核里的第二个 printf。</b>UART ISR 只搬运字节；查表、诊断读取、格式化和等待都只在一个低优先级 Shell 任务中执行。</div>
+<div class="tbl-wrap"><table><thead><tr><th>范围</th><th>本版签发</th><th>明确不承诺</th></tr></thead><tbody>
+<tr><td>命令</td><td>7 个静态命令族；编译期描述符；只读诊断</td><td>动态注册/注销、脚本、管道、重定向</td></tr>
+<tr><td>输入</td><td>127 字符、8 token、CR/LF、BS/DEL、Ctrl-C/U</td><td>引用/转义、TAB 补全、UTF-8 编辑</td></tr>
+<tr><td>输出</td><td>256 B SPSC 环；FIFO；超时/取消可截断</td><td>无界等待、跨内核锁 TX、静默丢输出</td></tr>
+<tr><td>诊断</td><td>mem/stk/err/log/epitaph/version/help</td><td>peek/poke、函数调用、清错、持久化、复位</td></tr>
+<tr><td>部署</td><td>调试构建；受信任物理维护口</td><td>鉴权、多会话、量产默认开启</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>候选</th><th>机制</th><th>决定性反例</th><th>裁决</th></tr></thead><tbody>
+<tr><td>ISR Shell</td><td>RX ISR 收完整行并调用 handler</td><td>诊断扫描/TX等待进入ISR</td><td><b>否决</b></td></tr>
+<tr><td>动态注册</td><td>堆节点保存名称和handler</td><td>注销与执行竞争、碎片化</td><td><b>否决</b></td></tr>
+<tr><td>静态表+单任务+双SPSC</td><td>ISR/task各持一环端；任务内同步命令</td><td>环满必须显式丢弃或截断</td><td><b>采用</b></td></tr>
+<tr><td>每命令worker</td><td>长命令独立任务</td><td>任务/栈无界增长、输出交错</td><td>未来另立ADR</td></tr>
+</tbody></table></div>
+<div class="svgbox"><svg viewBox="0 0 920 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Shell分层"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif"><rect x="30" y="40" width="190" height="78" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="125" y="72" text-anchor="middle" font-size="14" font-weight="700">UART driver</text><text x="125" y="96" text-anchor="middle" font-size="11">RX/TX ISR · 无 Shell include</text><rect x="365" y="40" width="190" height="78" rx="9" fill="#fff7e8" stroke="#a05a00"/><text x="460" y="72" text-anchor="middle" font-size="14" font-weight="700">Shell 双 SPSC 环</text><text x="460" y="96" text-anchor="middle" font-size="11">ISR 只写字节与事件提示</text><rect x="700" y="40" width="190" height="78" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="795" y="72" text-anchor="middle" font-size="14" font-weight="700">唯一 Shell task</text><text x="795" y="96" text-anchor="middle" font-size="11">编辑 · 解析 · 查询 · 输出</text><path d="M220 79H355M555 79H690" stroke="#145c9e" stroke-width="2"/><rect x="130" y="180" width="660" height="66" rx="9" fill="#fdeeec" stroke="#b42318"/><text x="460" y="208" text-anchor="middle" font-size="13" font-weight="700">驱动经注册回调进入 Shell；下层不反向 include L3</text><text x="460" y="232" text-anchor="middle" font-size="11">诊断 API 返回副本；格式化与 UART 等待永远在内核锁外</text></g></svg><figcaption>图 1　硬件字节流、传输与命令执行的强制分层。</figcaption></div>
+<div class="note">本文是目标详细设计与主机模型，不代表目标 C、RV32、真实 UART、QEMU 或硬件已经通过。</div>
+</section>
+<section id="s2"><h2><span class="no">02</span>数据结构</h2><p class="lead">Shell 不进入 object 类型系统；任务和唤醒 EVT 是服务资源，所有编辑与传输存储由单一静态控制块拥有。</p>
+<pre><code>typedef uint32_t (*osz_shell_handler_t)(int argc, char **argv);
+typedef struct {
+  const char *name, *usage; osz_shell_handler_t handler;
+  uint16_t flags; uint8_t min_argc, max_argc;
+} osz_shell_cmd_t;                  /* RV32=16 B，flash */
+
+typedef struct {
+  osz_hdl_t task_hdl, wake_evt;      /* 0..7 */
+  uint16_t rx_head, rx_tail;         /* 8..11 */
+  uint16_t tx_head, tx_tail;         /* 12..15 */
+  uint16_t line_len;                 /* 16..17：0..127 */
+  uint8_t input_state, task_flags;   /* 18..19 */
+  volatile uint8_t isr_flags;        /* 20：ISR粘滞位 */
+  uint8_t reserved[3];               /* 21..23 */
+  uint32_t tx_deadline;              /* 24..27 */
+} osz_shell_ctrl_t;                  /* RV32=28 B【算】 */</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th>存储</th><th>大小</th><th>唯一写者/读者</th><th>语义</th></tr></thead><tbody>
+<tr><td>rx_buf[64]</td><td>64 B</td><td>ISR写head；task写tail</td><td>满时丢新，不覆盖旧字节</td></tr>
+<tr><td>tx_buf[256]</td><td>256 B</td><td>task写head；TX ISR写tail</td><td>满时有限等待，FIFO发出</td></tr>
+<tr><td>line[128]</td><td>128 B</td><td>仅Shell task</td><td>127字符+NUL，原地切token</td></tr>
+<tr><td>argv[8]</td><td>32 B</td><td>仅Shell task</td><td>含argv0；第9 token拒绝</td></tr>
+<tr><td>ctrl</td><td>28 B</td><td>按字段分端所有</td><td>无会话对象/历史缓存</td></tr>
+<tr><td>stats（debug）</td><td>32 B</td><td>ISR/task分计数更新</td><td>8个饱和计数，不控状态</td></tr>
+<tr><td>合计</td><td><b>508 / 540 B</b></td><td>.bss</td><td>release/debug；目标map待验</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>索引规则</th><th>公式/提交顺序</th><th>不变量</th></tr></thead><tbody>
+<tr><td>占用</td><td>(head-tail)&0xFFFF</td><td>0..CAP，16 bit回绕合法</td></tr>
+<tr><td>位置</td><td>index&(CAP-1)</td><td>CAP为2的幂：64/256</td></tr>
+<tr><td>发布</td><td>写buf→barrier→head</td><td>消费者不见未初始化字节</td></tr>
+<tr><td>消费</td><td>读buf→barrier→tail</td><td>生产者不提前复用</td></tr>
+<tr><td>单端写者</td><td>每个index只有一个writer</td><td>不得当多生产者队列</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>状态</th><th>进入</th><th>允许动作</th><th>退出/失败</th></tr></thead><tbody>
+<tr><td>OFF</td><td>SHELL=n或init前</td><td>无回调，无伪成功</td><td>BOOT init→STARTING</td></tr>
+<tr><td>STARTING</td><td>资源事务中</td><td>EVT→task→port open</td><td>成功READY；失败逆序回收</td></tr>
+<tr><td>READY</td><td>port open提交</td><td>RX/TX回调与task命令</td><td>本版无运行期deinit</td></tr>
+<tr><td>DEGRADED</td><td>索引/状态不变量破坏</td><td>停分派，保留错误证据</td><td>仅复位恢复</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>debug stats</th><th>触发</th><th>异常语义</th></tr></thead><tbody>
+<tr><td>rx_bytes/rx_dropped</td><td>收字节/RX满</td><td>饱和；overflow sticky由任务侧一次上报</td></tr>
+<tr><td>lines_rejected/unknown_commands</td><td>超长或参数多/未知名</td><td>默认只终端提示，不写错误风暴</td></tr>
+<tr><td>commands_executed</td><td>进入TASK handler</td><td>不等于命令成功数</td></tr>
+<tr><td>tx_timeouts/responses_truncated</td><td>等待耗尽/放弃剩余</td><td>下响应前先补truncated</td></tr>
+<tr><td>max_rx_batch</td><td>单slice最大消费</td><td>只用于标定</td></tr>
+</tbody></table></div>
+</section>
+<section id="s3"><h2><span class="no">03</span>依赖设计</h2><p class="lead">Shell 位于 L3，向下调用公共接口；UART 通过注册回调进入，任何下层模块不得 include Shell 私有头。</p>
+<div class="tbl-wrap"><table><thead><tr><th>依赖</th><th>使用契约</th><th>禁止要求</th></tr></thead><tbody>
+<tr><td>task v1.6.2</td><td>固定task_2k 1槽/2KiB栈，低优先级</td><td>动态栈、专用调度策略</td></tr>
+<tr><td>EVT v1.0.2</td><td>预留1对象；RX/TX提示OR+CLEAR</td><td>保存字节数或命令状态</td></tr>
+<tr><td>object v1.0.7</td><td>诊断walker逐槽复制h+gen</td><td>obj_list或全局原子快照</td></tr>
+<tr><td>mem v2.12.0</td><td>pool/heap stat与debug leak</td><td>直读私有表、持锁格式化</td></tr>
+<tr><td>task public</td><td>stack_free按句柄重解析</td><td>Shell扫描私有TCB/推导SP</td></tr>
+<tr><td>err v1.0.2</td><td>read/describe快照</td><td>裸槽指针、查询自动clear</td></tr>
+<tr><td>log</td><td>open/next/close；批≤8；skipped</td><td>read=0冒充空环、读后自动release</td></tr>
+<tr><td>UART port</td><td>注册rx/tx回调与tx_kick</td><td>驱动反向执行命令/ISR格式化</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>启动步骤</th><th>提交条件</th><th>失败恢复</th></tr></thead><tbody>
+<tr><td>1 基础服务</td><td>mem/object/task/EVT可用，调度未开放</td><td>BOOT错误，不开UART</td></tr>
+<tr><td>2 wake EVT</td><td>ALIVE句柄有效</td><td>直接返回</td></tr>
+<tr><td>3 Shell task</td><td>固定预留成功</td><td>删除EVT</td></tr>
+<tr><td>4 port_open</td><td>驱动接受静态回调和arg</td><td>close→删task→删EVT</td></tr>
+<tr><td>5 READY</td><td>全部资源已发布</td><td>prompt失败只标TX降级</td></tr>
+</tbody></table></div>
+<div class="svgbox"><svg viewBox="0 0 920 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Shell启动"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif"><rect x="45" y="38" width="250" height="76" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="170" y="68" text-anchor="middle" font-size="14" font-weight="700">Shell init / BOOT</text><text x="170" y="94" text-anchor="middle" font-size="11">EVT → task → port_open</text><rect x="335" y="38" width="250" height="76" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="460" y="68" text-anchor="middle" font-size="14" font-weight="700">READY 唯一提交点</text><text x="460" y="94" text-anchor="middle" font-size="11">此后才允许常规命令</text><rect x="625" y="38" width="250" height="76" rx="9" fill="#fff7e8" stroke="#a05a00"/><text x="750" y="68" text-anchor="middle" font-size="14" font-weight="700">UART callbacks</text><text x="750" y="94" text-anchor="middle" font-size="11">注册进入，不反向依赖</text><path d="M295 76H325M585 76H615" stroke="#145c9e"/><rect x="105" y="176" width="710" height="68" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="460" y="205" text-anchor="middle" font-size="13" font-weight="700">失败按 port → task → EVT 逆序回收</text><text x="460" y="230" text-anchor="middle" font-size="11">不保留已开放但无任务消费的 RX 通道</text></g></svg><figcaption>图 2　启动事务与驱动回调边界。</figcaption></div>
+</section>
+<section id="s4"><h2><span class="no">04</span>资源与配置设计</h2><p class="lead">自有静态RAM只计508/540 B；task_2k与EVT从既有池预留，不能把已有2 KiB栈和32 B EVT重复算成新增。</p>
+<div class="tbl-wrap"><table><thead><tr><th>资源</th><th>typical来源</th><th>容量影响</th><th>RAM增量</th></tr></thead><tbody>
+<tr><td>Shell task</td><td>task_2k再预留1槽</td><td>应用2K任务：6-SWT1-Shell1=4</td><td>0；33392 B栈区不变</td></tr>
+<tr><td>wake EVT</td><td>pool6再预留1个</td><td>应用EVT：10-SWT1-Shell1=8</td><td>0；EVT区仍320 B</td></tr>
+<tr><td>对象池</td><td>无OT_SHELL/新pool</td><td>107槽与2112 B不变</td><td>0</td></tr>
+<tr><td>控制与缓冲</td><td>g_shell静态.bss</td><td>见§2</td><td>+508/+540 B</td></tr>
+<tr><td>命令/帮助文本</td><td>静态flash</td><td>目标map实测</td><td>不计RAM，UNKNOWN</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>构建口径</th><th>加入前 release/debug</th><th>加入Shell release/debug</th><th>备注</th></tr></thead><tbody>
+<tr><td>typical单策略</td><td>5870 / 8856</td><td><b>6378 / 9396 B</b></td><td>+508/+540</td></tr>
+<tr><td>typical运行时</td><td>5886 / 8872</td><td><b>6394 / 9412 B</b></td><td>+508/+540</td></tr>
+<tr><td>PERSIST=y</td><td>5890/8876；5906/8892</td><td>6398/9416；6414/9432</td><td>各再加20 B</td></tr>
+<tr><td>RETAIN=n</td><td>5822/8808；5838/8824</td><td>6330/9348；6346/9364</td><td>四区外口径</td></tr>
+<tr><td>LOG=0 单/运行时</td><td>3758/6732；3774/6748</td><td>4266/7272；4282/7288</td><td>log命令返回NOT_SUPPORTED</td></tr>
+<tr><td>SWT=n Shell=y</td><td>5566/8456；5582/8472</td><td>6074/8996；6090/9012</td><td>仅释放SWT预留</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>配置</th><th>默认/范围</th><th>裁剪或非法行为</th></tr></thead><tbody>
+<tr><td>OSZ_SHELL</td><td>调试可选y；量产默认n</td><td>n：无task/EVT预留和508/540 B</td></tr>
+<tr><td>RX/TX/LINE/TOKENS</td><td>64/256/128/8固定</td><td>改值必须同步模型、文档与sizeof</td></tr>
+<tr><td>TX_WAIT_MS</td><td>100 ms初值，非WCET</td><td>0只允许NOWAIT</td></tr>
+<tr><td>TX_MAX_WAITS</td><td>3次初值</td><td>耗尽即truncated</td></tr>
+<tr><td>TASK_PRIORITY</td><td>30初值，0..31</td><td>不是实测最优，不与idle冲突</td></tr>
+<tr><td>HISTORY/REGISTER</td><td>固定n</td><td>不留半成品配置</td></tr>
+</tbody></table></div>
+<div class="warn">以上是文档基线上的算术增量，不是RV32链接map实测；flash、栈高水位、port RAM与WCET均保持UNKNOWN。</div>
+</section>
+<section id="s5"><h2><span class="no">05</span>内部接口设计</h2><p class="lead">接口按字节搬运、编辑、解析和输出分组；函数名不授权跨上下文调用。</p>
+<pre><code>void sz_shell_rx_isr(uint8_t byte, void *arg);
+int32_t sz_shell_tx_isr(void *arg);       /* 0..255 / -1空 */
+void sz_shell_task(void *arg);            /* 唯一命令执行者 */
+uint32_t sz_shell_consume_rx(uint32_t budget);
+uint32_t sz_shell_accept_byte(uint8_t byte);
+uint32_t sz_shell_parse_line(void);
+const osz_shell_cmd_t *sz_shell_lookup(const char *name);
+uint32_t sz_shell_write(const void *data, uint32_t len);
+uint32_t sz_shell_write_u32(uint32_t v, uint8_t base);</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th>接口</th><th>提交点</th><th>失败/恢复</th></tr></thead><tbody>
+<tr><td>rx_isr</td><td>buf→barrier→head→RX hint</td><td>满：丢新+sticky，旧数据不变</td></tr>
+<tr><td>tx_isr</td><td>读buf→barrier→tail</td><td>空：-1，驱动关TX中断</td></tr>
+<tr><td>consume_rx</td><td>清hint后最多消费budget</td><td>仍有数据保持/重置hint</td></tr>
+<tr><td>parse_line</td><td>完整行NUL结尾，原地token</td><td>LONG/ARGC/UNKNOWN不进handler</td></tr>
+<tr><td>lookup</td><td>最多7项只读flash比较</td><td>重复名init debug=CORRUPT</td></tr>
+<tr><td>write</td><td>copy→head→kick；满则有限等待</td><td>timeout/cancel停止剩余响应</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>事件位</th><th>生产者/消费者</th><th>语义</th></tr></thead><tbody>
+<tr><td>RX bit0</td><td>RX ISR / Shell task</td><td>仅提示，RX环才是记录源</td></tr>
+<tr><td>TX bit1</td><td>TX ISR / Shell task</td><td>仅提示可能腾出空间，写前仍检查</td></tr>
+<tr><td>CTRL bit2</td><td>本版不开放</td><td>不得变成无设计的停止协议</td></tr>
+</tbody></table></div>
+<div class="svgbox"><svg viewBox="0 0 920 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Shell唤醒"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif"><rect x="35" y="35" width="210" height="80" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="140" y="66" text-anchor="middle" font-size="14" font-weight="700">ISR 发布字节</text><text x="140" y="92" text-anchor="middle" font-size="11">ring head + EVT hint</text><rect x="355" y="35" width="210" height="80" rx="9" fill="#fff7e8" stroke="#a05a00"/><text x="460" y="66" text-anchor="middle" font-size="14" font-weight="700">Task 清提示</text><text x="460" y="92" text-anchor="middle" font-size="11">然后 drain ring</text><rect x="675" y="35" width="210" height="80" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="780" y="66" text-anchor="middle" font-size="14" font-weight="700">重新 WAIT</text><text x="780" y="92" text-anchor="middle" font-size="11">仅当真实源已排空</text><path d="M245 75H345M565 75H665" stroke="#145c9e"/><rect x="115" y="174" width="690" height="72" rx="9" fill="#fdeeec" stroke="#b42318"/><text x="460" y="204" text-anchor="middle" font-size="13" font-weight="700">清提示后、WAIT 前的新字节会重新置位</text><text x="460" y="231" text-anchor="middle" font-size="11">允许空唤醒，不允许因清 EVT 而吞掉环内字节</text></g></svg><figcaption>图 3　清位后扫描真实源，关闭丢失唤醒。</figcaption></div>
+</section>
+<section id="s6"><h2><span class="no">06</span>对外接口设计</h2><p class="lead">公开面只有启动、端口和统计；不向业务导出通用printf。</p>
+<pre><code>typedef struct {
+  uint32_t (*open)(void (*rx)(uint8_t,void*),
+                   int32_t (*tx)(void*), void *arg);
+  void (*tx_kick)(void *arg);
+  void (*close)(void *arg);
+} osz_shell_port_t;
+uint32_t osz_shell_init(const osz_shell_port_t *port); /* BOOT */
+uint32_t osz_shell_get_stats(osz_shell_stats_t *out);  /* debug/task */</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th>API</th><th>成功语义</th><th>主要失败</th></tr></thead><tbody>
+<tr><td>init</td><td>STARTING完整提交READY，资源与回调可用</td><td>INVAL/STATE/BAD_CONTEXT/NOMEM/PORT，逆序回收</td></tr>
+<tr><td>get_stats</td><td>复制debug计数，不清零</td><td>SHELL=n NOT_SUPPORTED；NULL INVAL</td></tr>
+<tr><td>port.open</td><td>同时注册rx/tx与静态arg</td><td>不得留下只注册RX的半连接</td></tr>
+<tr><td>tx_kick</td><td>TX非空时确保启动/继续发送</td><td>异步失败走驱动错误通道，不无限重试</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>命令</th><th>参数</th><th>输出/上限</th><th>依赖</th></tr></thead><tbody>
+<tr><td>help</td><td>[name]</td><td>全部或单条usage</td><td>静态表</td></tr>
+<tr><td>version</td><td>无</td><td>内核/Shell/构建版本</td><td>只读宏</td></tr>
+<tr><td>mem</td><td>无</td><td>逐池used/hwm/exhaust+heap</td><td>mem stat</td></tr>
+<tr><td>mem</td><td>leak</td><td>debug最多16聚合行</td><td>leak scan+只读导出</td></tr>
+<tr><td>stk</td><td>无</td><td>逐任务h/gen/free，每批≤8</td><td>obj walker+stack_free</td></tr>
+<tr><td>err</td><td>[idx]</td><td>单槽或N+2槽</td><td>err read/describe</td></tr>
+<tr><td>log</td><td>[n]</td><td>活动/恢复环oldest→newest；n1..32默认8</td><td>open/next，批≤8，skipped</td></tr>
+<tr><td>log</td><td>archive [n]</td><td>最新已提交归档，不混活动环</td><td>archive open/next/close</td></tr>
+<tr><td>epitaph</td><td>无</td><td>固定5条死机摘要</td><td>epitaph_get</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>解析规则</th><th>行为</th><th>反例</th></tr></thead><tbody>
+<tr><td>分隔</td><td>空格/TAB等价，连续合并</td><td>多空格不产生空参数</td></tr>
+<tr><td>长度</td><td>127有效字符；第128个置DISCARD</td><td>换行报LONG，下一行恢复</td></tr>
+<tr><td>token</td><td>含命令名最多8个</td><td>第9个拒绝且无handler</td></tr>
+<tr><td>换行</td><td>CR/LF/CRLF/LFCR只提交一次</td><td>不得产生两个命令</td></tr>
+<tr><td>编辑</td><td>BS/DEL删一；Ctrl-U清；Ctrl-C协作取消</td><td>空行退格不下溢</td></tr>
+<tr><td>字符集</td><td>仅0x20..0x7E进入line</td><td>NUL/UTF-8不进入C字符串</td></tr>
+<tr><td>数值</td><td>十进制完整消费+溢出检查</td><td>log 0/33、err -1均RANGE</td></tr>
+</tbody></table></div>
+<div class="warn">mem单池、err单槽、log单批各自一致；stk每项弱一致。跨行允许变化，不声称“系统同一瞬间”。</div>
+</section>
+<section id="s7"><h2><span class="no">07</span>算法与流程设计</h2><p class="lead">主路径固定为完整行→静态查找→参数预检→锁外分批查询/输出→响应结束。</p>
+<pre><code>task_loop:
+  wait(RX|TX, OR+CLEAR, FOREVER)
+  do:
+    while rx_not_empty and batch &lt; 32: accept_byte(pop_rx())
+    if complete_line: parse_and_dispatch()
+    if response_active: continue_at_most_one_batch()
+    if tx_kick_needed: port.tx_kick()
+    osz_task_yield()
+  while rx_not_empty or response_active</code></pre>
+<div class="svgbox"><svg viewBox="0 0 920 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Shell输入状态机"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif"><rect x="35" y="42" width="190" height="72" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="130" y="72" text-anchor="middle" font-size="14" font-weight="700">NORMAL</text><text x="130" y="97" text-anchor="middle" font-size="11">0..127 字符</text><rect x="365" y="42" width="190" height="72" rx="9" fill="#fdeeec" stroke="#b42318"/><text x="460" y="72" text-anchor="middle" font-size="14" font-weight="700">DISCARD</text><text x="460" y="97" text-anchor="middle" font-size="11">忽略 printable 至换行</text><rect x="695" y="42" width="190" height="72" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="790" y="72" text-anchor="middle" font-size="14" font-weight="700">SUBMIT</text><text x="790" y="97" text-anchor="middle" font-size="11">NUL + token + lookup</text><path d="M225 65H355" stroke="#b42318"/><text x="290" y="52" text-anchor="middle" font-size="11">第128字符</text><path d="M555 65H685" stroke="#1d7a54"/><text x="620" y="52" text-anchor="middle" font-size="11">换行→LONG错误</text><path d="M130 114V200H790V122" fill="none" stroke="#145c9e"/><text x="460" y="222" text-anchor="middle" font-size="12">CR/LF 提交；Ctrl-C/U 清行；DISCARD 在换行后回 NORMAL</text></g></svg><figcaption>图 4　超长只拒绝当前行，不污染下一条命令。</figcaption></div>
+<div class="tbl-wrap"><table><thead><tr><th>阶段</th><th>结构性上界</th><th>锁关系</th><th>结果</th></tr></thead><tbody>
+<tr><td>RX ISR</td><td>1字节+O(1)环+EVT</td><td>无Shell大锁</td><td>接收或drop+sticky</td></tr>
+<tr><td>输入slice</td><td>≤32字节</td><td>仅task访问line</td><td>编辑/完整行</td></tr>
+<tr><td>lookup</td><td>≤7名称比较</td><td>只读flash</td><td>cmd或UNKNOWN</td></tr>
+<tr><td>诊断batch</td><td>≤8项；mem scan另计</td><td>单项短锁，TX前解锁</td><td>私有副本</td></tr>
+<tr><td>TX</td><td>可用空间；满则有限等</td><td>无内核对象锁</td><td>完整或truncated</td></tr>
+<tr><td>响应结束</td><td>固定尾行+prompt</td><td>无锁</td><td>line归零</td></tr>
+</tbody></table></div>
+<div class="svgbox"><svg viewBox="0 0 920 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Shell输出背压"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif"><rect x="35" y="38" width="180" height="75" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="125" y="68" text-anchor="middle" font-size="14" font-weight="700">产生一批副本</text><text x="125" y="94" text-anchor="middle" font-size="11">无内核锁</text><rect x="255" y="38" width="170" height="75" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="340" y="68" text-anchor="middle" font-size="14" font-weight="700">TX 环写入</text><text x="340" y="94" text-anchor="middle" font-size="11">FIFO + kick</text><rect x="465" y="38" width="170" height="75" rx="9" fill="#fff7e8" stroke="#a05a00"/><text x="550" y="68" text-anchor="middle" font-size="14" font-weight="700">满：有限等待</text><text x="550" y="94" text-anchor="middle" font-size="11">100ms × 3 初值</text><rect x="675" y="38" width="210" height="75" rx="9" fill="#fdeeec" stroke="#b42318"/><text x="780" y="68" text-anchor="middle" font-size="14" font-weight="700">超时 / Ctrl-C</text><text x="780" y="94" text-anchor="middle" font-size="11">停止剩余响应</text><path d="M215 75H245M425 75H455M635 75H665" stroke="#145c9e"/><rect x="160" y="176" width="600" height="66" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="460" y="204" text-anchor="middle" font-size="13" font-weight="700">下次响应先输出 truncated 标记</text><text x="460" y="229" text-anchor="middle" font-size="11">不能把旧响应残余与新响应静默拼接后称成功</text></g></svg><figcaption>图 5　TX背压是有界协议，不是永久阻塞。</figcaption></div>
+<div class="tbl-wrap"><table><thead><tr><th>长命令</th><th>分批/取消点</th><th>异常恢复</th></tr></thead><tbody>
+<tr><td>log/archive</td><td>每批≤8，n≤32</td><td>skipped先输出；失败/取消close解除pin</td></tr>
+<tr><td>stk</td><td>每批≤8，cursor单调</td><td>旧gen显示stale并继续</td></tr>
+<tr><td>mem leak</td><td>一次有界扫描，最多16行</td><td>错误原样输出，不伪报部分排序</td></tr>
+<tr><td>err全槽</td><td>每行独立快照</td><td>单槽错误不clear其他槽</td></tr>
+<tr><td>help/version</td><td>固定少量行</td><td>只受TX背压影响</td></tr>
+</tbody></table></div>
+</section>
+<section id="s7a"><h2><span class="no">07A</span>并发与快照设计</h2><p class="lead">强性质绑定observer、writer、commit和最小反例；主机模型只覆盖环、编辑和有界输出。</p>
+<div class="tbl-wrap"><table><thead><tr><th>性质</th><th>observer / writer / commit</th><th>可证伪反例</th></tr></thead><tbody>
+<tr><td>RX不盖旧</td><td>task reader；ISR head；满后丢新</td><td>第65字节覆盖第1字节即失败</td></tr>
+<tr><td>TX FIFO</td><td>UART reader；task head；ISR tail</td><td>回绕后顺序改变即失败</td></tr>
+<tr><td>ISR无命令</td><td>observer只见TASK handler</td><td>RX ISR lookup/handler即失败</td></tr>
+<tr><td>事件不丢字节</td><td>清hint后drain真实环</td><td>清位后新字节未重置hint即失败</td></tr>
+<tr><td>行界</td><td>仅task写line，127后DISCARD</td><td>第128字符写入或污染下行即失败</td></tr>
+<tr><td>TX有界</td><td>deadline/cancel observer</td><td>无进展仍永久等待即失败</td></tr>
+<tr><td>单槽一致</td><td>模块锁内复制私有副本</td><td>原槽变化影响已复制行即失败</td></tr>
+<tr><td>遍历无租约</td><td>walker给h+gen，后续重解析</td><td>返回后删除不得造成裸指针UAF</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>竞争</th><th>裁决</th><th>恢复/oracle</th></tr></thead><tbody>
+<tr><td>RX满 vs task pop</td><td>单核中断序列决定；满丢新，pop后可入</td><td>占用≤64，drop精确</td></tr>
+<tr><td>TX kick vs ISR空</td><td>port原子判定非空+未活跃；可重复不可丢kick</td><td>目标联动待测</td></tr>
+<tr><td>Ctrl-C vs handler返回</td><td>协作点先返回则complete；否则cancel</td><td>响应只有一个结束原因</td></tr>
+<tr><td>log覆盖 vs reader</td><td>游标检测间隙并跳现存最老</td><td>skipped精确，不伪造seq</td></tr>
+<tr><td>stk vs delete/recreate</td><td>h+gen重解析</td><td>旧gen不归属新任务</td></tr>
+<tr><td>init vs 首字节</td><td>资源先发布，port open最后</td><td>READY前不开调度</td></tr>
+</tbody></table></div>
+<div class="svgbox"><svg viewBox="0 0 920 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Shell弱一致快照"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif"><rect x="40" y="38" width="210" height="78" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="145" y="68" text-anchor="middle" font-size="14" font-weight="700">单项锁内复制</text><text x="145" y="94" text-anchor="middle" font-size="11">err / obj / log batch</text><rect x="355" y="38" width="210" height="78" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="460" y="68" text-anchor="middle" font-size="14" font-weight="700">解锁后格式化</text><text x="460" y="94" text-anchor="middle" font-size="11">私有副本，不暴露裸指针</text><rect x="670" y="38" width="210" height="78" rx="9" fill="#fff7e8" stroke="#a05a00"/><text x="775" y="68" text-anchor="middle" font-size="14" font-weight="700">下一项重新读取</text><text x="775" y="94" text-anchor="middle" font-size="11">允许系统已经变化</text><path d="M250 77H345M565 77H660" stroke="#145c9e"/><rect x="125" y="178" width="670" height="68" rx="9" fill="#fdeeec" stroke="#b42318"/><text x="460" y="207" text-anchor="middle" font-size="13" font-weight="700">禁止：持 mem/task/log/err 锁等待 UART</text><text x="460" y="233" text-anchor="middle" font-size="11">禁止：多行弱一致输出声称全局同一时刻</text></g></svg><figcaption>图 6　单项一致、跨项弱一致。</figcaption></div>
+</section>
+<section id="s8"><h2><span class="no">08</span>实时性设计</h2><p class="lead">低优先级、固定批预算和零热路径依赖降低干扰；没有目标测量就不预签微秒或周期数。</p>
+<div class="tbl-wrap"><table><thead><tr><th>路径</th><th>结构性上界</th><th>禁止进入</th><th>UNKNOWN</th></tr></thead><tbody>
+<tr><td>RX ISR</td><td>1字节+O(1)+EVT</td><td>编辑/查表/诊断/格式化</td><td>UART+EVT WCET</td></tr>
+<tr><td>TX ISR</td><td>1字节+O(1)+提示</td><td>字符串生成/错误查表</td><td>kick竞争</td></tr>
+<tr><td>输入slice</td><td>≤32字节</td><td>无界while追赶</td><td>调度干扰</td></tr>
+<tr><td>查找</td><td>7项线性</td><td>堆/动态链</td><td>目标指令数</td></tr>
+<tr><td>mem leak</td><td>固定槽上界的长操作</td><td>ISR调用</td><td>持锁时间与总耗时</td></tr>
+<tr><td>stk</td><td>批≤8，单栈O(stack/4)</td><td>一次关中断扫全任务</td><td>栈扫描/调度锁时间</td></tr>
+<tr><td>TX等待</td><td>100ms×3初值</td><td>持内核锁睡眠</td><td>板卡适配</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>红线</th><th>验收反例</th></tr></thead><tbody>
+<tr><td>高优先级不得等Shell锁</td><td>TX满时高优先级mem/task/log仍按自身上界完成</td></tr>
+<tr><td>不得持锁输出</td><td>锁踪覆盖write/tx_kick</td></tr>
+<tr><td>不得错误风暴</td><td>连续overflow只sticky+饱和计数，任务侧一次上报</td></tr>
+<tr><td>不得忙等</td><td>无输入EVT永久等待；TX无进展有界超时</td></tr>
+<tr><td>长输出可取消</td><td>Ctrl-C在批次边界结束，不强杀内核调用</td></tr>
+</tbody></table></div>
+<div class="warn">mem leak和栈水位不是O(1)；低优先级与分批不等于固定微秒保证，关键闭环构建应可裁剪Shell。</div>
+</section>
+<section id="s9"><h2><span class="no">09</span>小型化设计</h2><p class="lead">裁剪以整个服务为单位，同时移除缓冲、任务/EVT预留和端口回调，不留假成功入口。</p>
+<div class="tbl-wrap"><table><thead><tr><th>构建</th><th>保留</th><th>移除/降级</th></tr></thead><tbody>
+<tr><td>SHELL=n</td><td>无Shell代码/RAM</td><td>释放task/EVT；入口NOT_SUPPORTED</td></tr>
+<tr><td>DEBUG=n</td><td>508 B基础命令</td><td>无32 B统计；mem leak不可用</td></tr>
+<tr><td>LOG=0</td><td>其他命令</td><td>log返回NOT_SUPPORTED，不伪报空环</td></tr>
+<tr><td>MEM_TRACK=n</td><td>mem基本统计</td><td>leak NOT_SUPPORTED，无导出镜像</td></tr>
+<tr><td>ERR_TEXT=n</td><td>数值错误快照</td><td>text=NULL，输出ss/code</td></tr>
+<tr><td>TX_WAIT=0</td><td>NOWAIT输出</td><td>不足立即truncated，不变永久等待</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>删减项</th><th>收益</th><th>不能删</th></tr></thead><tbody>
+<tr><td>无历史</td><td>省至少2×128 B及ESC状态</td><td>基础BS/DEL/Ctrl-U</td></tr>
+<tr><td>无动态注册</td><td>无节点/锁/注销竞争</td><td>静态表重复名检查</td></tr>
+<tr><td>无通用printf</td><td>减flash/栈和格式串面</td><td>数值与定长字符串helper</td></tr>
+<tr><td>无会话对象</td><td>单UART单task</td><td>静态port生命周期/READY检查</td></tr>
+<tr><td>无新对象池</td><td>107槽和对象区不变</td><td>task/EVT配额同步</td></tr>
+</tbody></table></div>
+</section>
+<section id="s10"><h2><span class="no">10</span>错误处理与安全性设计</h2><p class="lead">用户输入错误在终端返回，内部传输/不变量错误才进入全局证据，避免Shell制造错误风暴。</p>
+<div class="tbl-wrap"><table><thead><tr><th>错误</th><th>编号</th><th>行为</th><th>全局槽</th></tr></thead><tbody>
+<tr><td>INVAL/RANGE</td><td>SHELL=13+通用码</td><td>参数/配置非法，零未声明副作用</td><td>API调用者决定；终端默认不写</td></tr>
+<tr><td>STATE/BAD_CONTEXT</td><td>SHELL+通用码</td><td>重复/非BOOT init、未READY回调</td><td>内部误用可写</td></tr>
+<tr><td>RX_OVERFLOW</td><td>0x0101</td><td>丢新+sticky，任务侧一次上报</td><td>每粘滞代一次</td></tr>
+<tr><td>LINE_TOO_LONG</td><td>0x0102</td><td>DISCARD至换行</td><td>默认终端+统计</td></tr>
+<tr><td>TOO_MANY_ARGS/UNKNOWN</td><td>0x0103/0x0104</td><td>不调用handler</td><td>默认不写</td></tr>
+<tr><td>TX_TIMEOUT/TRUNCATED</td><td>0x0105/0x0106</td><td>停止剩余；下响应先提示</td><td>任务侧一次</td></tr>
+<tr><td>CORRUPT</td><td>SHELL+通用码</td><td>占用>CAP/非法状态/重复名</td><td>SYSTEM+DEGRADED</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>攻击/故障</th><th>防护</th><th>残余边界</th></tr></thead><tbody>
+<tr><td>超长/二进制</td><td>固定行、ASCII白名单、整数溢出检查</td><td>物理口仍可造成可见丢弃</td></tr>
+<tr><td>格式串</td><td>无printf；日志arg只按hex</td><td>事件文本不作为格式执行</td></tr>
+<tr><td>任意控制</td><td>无peek/poke/call/reset/clear/persist</td><td>诊断仍敏感，量产SHELL=n</td></tr>
+<tr><td>输出泛洪</td><td>行/记录/TX等待上限、低优先级</td><td>可占维护口带宽</td></tr>
+<tr><td>UAF</td><td>副本+h/gen重解析</td><td>下游API违规不由Shell模型担保</td></tr>
+<tr><td>错误递归</td><td>内部错误只写err基本槽，不再log重建输出</td><td>err/log故障走各自fail-stop</td></tr>
+</tbody></table></div>
+<div class="redline"><b>不宣称串口鉴权。</b>安全模型仅是“调试构建+受信任物理维护口+只读命令”。远程、多用户或量产开放必须另做威胁建模。</div>
+</section>
+<section id="s11"><h2><span class="no">11</span>可测试性设计</h2><p class="lead">72条验收覆盖布局、解析、环、背压、快照、裁剪和安全；每条都有能推翻设计的反例。</p>
+<h3>11.1 A 组（A01～A12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td>A01</td><td>RV32 ctrl=28 B、自有508 B</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A02</td><td>debug stats=32 B、总540 B</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A03</td><td>cmd=16 B且表在flash</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A04</td><td>无OT_SHELL/新对象池</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A05</td><td>task_2k与EVT各预留1</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A06</td><td>SHELL=n无RAM与预留</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A07</td><td>重复init=STATE且资源不增</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A08</td><td>非BOOT init=BAD_CONTEXT</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A09</td><td>port失败逆序回收</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A10</td><td>静态表重复名=CORRUPT</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A11</td><td>四档RAM算术正确</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>A12</td><td>目标sizeof/map不冒充PASS</td><td>可重复；相反观察即否决该性质</td></tr>
+</tbody></table></div>
+<h3>11.2 B 组（B01～B12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td>B01</td><td>CR提交一条</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B02</td><td>LF提交一条</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B03</td><td>CRLF只一次</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B04</td><td>LFCR只一次</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B05</td><td>空行仅prompt</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B06</td><td>连续空白token正确</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B07</td><td>BS/DEL空行不下溢</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B08</td><td>Ctrl-U清行</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B09</td><td>Ctrl-C协作取消</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B10</td><td>127字符接受</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B11</td><td>第128字符DISCARD</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>B12</td><td>超长后下一行恢复</td><td>可重复；相反观察即否决该性质</td></tr>
+</tbody></table></div>
+<h3>11.3 C 组（C01～C12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td>C01</td><td>第9 token拒绝</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C02</td><td>未知命令无handler</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C03</td><td>NUL/非ASCII不进line</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C04</td><td>数值0/33越界拒绝</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C05</td><td>整数溢出拒绝</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C06</td><td>查找最多7项</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C07</td><td>ISR不查表</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C08</td><td>ISR不执行handler</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C09</td><td>slice≤32</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C10</td><td>清事件后drain RX</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C11</td><td>drain后新字节重置hint</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>C12</td><td>空唤醒不执行命令</td><td>可重复；相反观察即否决该性质</td></tr>
+</tbody></table></div>
+<h3>11.4 D 组（D01～D12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td>D01</td><td>RX第65字节丢新</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D02</td><td>RX 16bit回绕</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D03</td><td>RX占用≤64</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D04</td><td>TX 256+1不盖旧</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D05</td><td>TX回绕FIFO</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D06</td><td>TX空=-1</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D07</td><td>TX满有限等待</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D08</td><td>无进展truncated</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D09</td><td>下次先补truncated</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D10</td><td>Ctrl-C停剩余响应</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D11</td><td>write不持内核锁</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>D12</td><td>kick丢失目标测试</td><td>可重复；相反观察即否决该性质</td></tr>
+</tbody></table></div>
+<h3>11.5 E 组（E01～E12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td>E01</td><td>mem单池一致</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E02</td><td>leak失败不伪排序</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E03</td><td>stk每项h+gen</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E04</td><td>stk旧gen不误测</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E05</td><td>stk=0区分溢出/错误</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E06</td><td>err四字段一致</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E07</td><td>err查询不clear</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E08</td><td>log批≤8且n≤32</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E09</td><td>log skipped显式</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E10</td><td>archive不混活动环</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E11</td><td>archive失败/取消close</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>E12</td><td>跨行非全局同瞬时</td><td>可重复；相反观察即否决该性质</td></tr>
+</tbody></table></div>
+<h3>11.6 F 组（F01～F12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>场景</th><th>通过判据</th></tr></thead><tbody>
+<tr><td>F01</td><td>overflow sticky一次上报</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F02</td><td>unknown不写错误风暴</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F03</td><td>CORRUPT进入DEGRADED</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F04</td><td>无危险控制命令</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F05</td><td>日志参数不作格式串</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F06</td><td>LOG=0=NOT_SUPPORTED</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F07</td><td>TRACK=n禁leak</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F08</td><td>ERR_TEXT=n输出数值</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F09</td><td>主机19定向通过</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F10</td><td>100种子200000操作</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F11</td><td>390×844无页面横溢</td><td>可重复；相反观察即否决该性质</td></tr>
+<tr><td>F12</td><td>目标验证保持UNKNOWN</td><td>可重复；相反观察即否决该性质</td></tr>
+</tbody></table></div>
+<div class="ok"><b>主机模型实测：</b>19/19定向；100种子共200,000次随机操作通过。覆盖环边界、FIFO、16 bit回绕、CR/LF、行上限、ISR不分派、TX满/超时/取消。模型曾检出LFCR抑制位写反，修正后重跑通过。</div>
+<div class="warn">PASS只证明Python状态机，不证明C内存屏障、真实UART/EVT、RV32尺寸或目标实时性。</div>
+</section>
+<section id="s12"><h2><span class="no">12</span>实施与验证记录</h2><p class="lead">先实现传输与解析，再接诊断命令；每一步可独立回退，文档不替代目标实现。</p>
+<div class="tbl-wrap"><table><thead><tr><th>切片</th><th>目标落点</th><th>门禁</th></tr></thead><tbody>
+<tr><td>S1 配置布局</td><td>include/Kconfig/静态ctrl与cmd</td><td>RV32 sizeof/offset、SHELL=n符号/RAM账</td></tr>
+<tr><td>S2 port双环</td><td>shell_port.c/shell_rxtx.c</td><td>loopback、满/回绕、kick竞争</td></tr>
+<tr><td>S3 编辑解析</td><td>shell_input.c/shell_parser.c</td><td>B/C组全过，ISR无handler</td></tr>
+<tr><td>S4 输出</td><td>shell_output.c</td><td>D组全过，无跨锁TX</td></tr>
+<tr><td>S5 诊断</td><td>shell_cmd_*.c</td><td>E组与裁剪矩阵</td></tr>
+<tr><td>S6 目标验证</td><td>tests/shell、QEMU/板卡</td><td>故障注入、长稳、map/.su/WCET</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>检查项</th><th>状态</th><th>证据/边界</th></tr></thead><tbody>
+<tr><td>从零需求与机制裁决</td><td><b>PASS</b></td><td>未把旧Shell源码/11章草稿作为目标设计</td></tr>
+<tr><td>主机状态模型</td><td><b>PASS</b></td><td>19/19；100 seeds / 200000 operations</td></tr>
+<tr><td>HTML结构</td><td><b>PASS</b></td><td>13 section / 34表 / 6 SVG / 72唯一用例；标签、id、锚点、列数有效</td></tr>
+<tr><td>移动与桌面视口</td><td><b>PASS</b></td><td>Chrome CDP 390×844、1440×1000；body无横向溢出，容器局部滚动有效</td></tr>
+<tr><td>跨文档一致性</td><td><b>PASS</b></td><td>架构v0.24.0/母本v1.17.0；mem/object/task/evt/err版本、命令面、配额与RAM对账</td></tr>
+<tr><td>RV32 sizeof/map</td><td><b>UNKNOWN</b></td><td>需目标C与链接产物</td></tr>
+<tr><td>UART/EVT/QEMU</td><td><b>UNKNOWN</b></td><td>需中断、背压与调度竞争</td></tr>
+<tr><td>flash/栈/WCET/长稳</td><td><b>UNKNOWN</b></td><td>需map/.su/故障注入/压力</td></tr>
+</tbody></table></div>
+<div class="note">回滚：本轮只写文档，不改运行代码。未来实现回滚时SHELL=n必须同时撤销task/EVT预留和508/540 B，不能只隐藏命令而保留后台任务。</div>
+<p class="foot">OSZ Shell 模块 · 详细设计 v1.0.0-draft · 对应架构 v0.24.0 / 母本 v1.17.0 · 2026-12-04。静态只读诊断Shell：508/540 B，task_2k与EVT各预留1，7命令族，RX64/TX256，单任务与有界TX。模型PASS不代表目标验证通过。</p>
+</section>
+</div></body></html>

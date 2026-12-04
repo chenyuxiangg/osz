@@ -35,12 +35,12 @@ ul,ol{padding-left:23px}li{margin:5px 0}
 <h1>OSZ 任务管理模块 · 详细设计</h1>
 <p class="sub">任务身份、调度状态、生命周期、固定栈池与 BRINGUP 换栈标定</p>
 <div class="meta">
-<span>版本：v1.6.1-draft</span><span>模块：kernel/task</span><span>对应架构：v0.23.0</span><span>全局约定：v1.16.0</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span>
+<span>版本：v1.6.2-draft</span><span>模块：kernel/task</span><span>对应架构：v0.24.0</span><span>全局约定：v1.17.0</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span>
 </div>
 </div></header>
 <div class="wrap">
 <nav class="toc"><h3>目录</h3><div class="grid">
-<a href="#t1">01 设计概述</a><a href="#t2">02 数据结构</a><a href="#t2a">02A SWT 服务任务</a><a href="#t3">03 依赖设计</a><a href="#t4">04 内存分配设计</a><a href="#t5">05 内部接口设计</a><a href="#t6">06 对外接口设计</a><a href="#t7">07 算法与流程设计</a><a href="#t8">08 实时性设计</a><a href="#t9">09 小型化设计</a><a href="#t10">10 错误处理与安全性设计</a><a href="#t11">11 可测试性设计</a>
+<a href="#t1">01 设计概述</a><a href="#t2">02 数据结构</a><a href="#t2a">02A SWT 服务任务</a><a href="#t2b">02B Shell 服务任务</a><a href="#t3">03 依赖设计</a><a href="#t4">04 内存分配设计</a><a href="#t5">05 内部接口设计</a><a href="#t6">06 对外接口设计</a><a href="#t7">07 算法与流程设计</a><a href="#t8">08 实时性设计</a><a href="#t9">09 小型化设计</a><a href="#t10">10 错误处理与安全性设计</a><a href="#t11">11 可测试性设计</a>
 </div></nav>
 
 <section id="t1">
@@ -858,7 +858,19 @@ for_each_alive_task(t) {
 </ul>
 </section>
 
-<p class="foot">OSZ 任务管理模块 · 详细设计 v1.6.1-draft · 对应架构 v0.23.0 / 母本 v1.16.0 · 2026-12-04。保留 MTX 完整 PI 契约不变；新增 SWT v1.0.0 daemon：从既有 task_2k 预留 1 槽与 2 KiB 栈，TCB44、13 个 TCB、33392 B 栈区和调度算法不变，应用 task_2k 配额减 1。daemon 以 EVT AND+CLEAR 永久等待，清位后扫描 pool8 至空并锁外执行唯一 callback。hwi 顺序为时间提交→task delay→SWT tick→sched tick。OSZ_SWT=n 移除预留；目标 C、RV32、QEMU 与 WCET UNKNOWN。</p>
+<section id="t2b">
+<h2><span class="no">02B</span>Shell 服务任务：既有 task_2k 再预留 1 槽</h2>
+<p class="lead">Shell v1.0.0 使用唯一优先级 30 的 L3 诊断任务；不新增对象类型，不增加 TCB、任务栈区或调度队列。</p>
+<div class="tbl-wrap"><table><thead><tr><th>配置</th><th>SWT daemon</th><th>Shell task</th><th>应用可用 task_2k</th></tr></thead><tbody>
+<tr><td>SWT=y，Shell=y</td><td>1</td><td>1</td><td><b>4</b></td></tr>
+<tr><td>SWT=n，Shell=y</td><td>0</td><td>1</td><td><b>5</b></td></tr>
+<tr><td>Shell=n</td><td>按 SWT 配置</td><td>0</td><td>恢复既有 5/6 口径</td></tr>
+</tbody></table></div>
+<div class="note"><b>等待所有权：</b>Shell 只通过公共 <code>osz_evt_read</code> 等待 RX/TX 提示，READY_NODE 与 IPC 字段仍由 task/EVT 适配器独占。Ctrl-C 只取消当前命令的 TX 等待，不创建或删除任务。</div>
+<div class="redline"><b>2 KiB 是物理槽预算，不是可执行保证。</b>Shell 实际 C 栈峰值、log 格式化与 object/task walker 调用仍须目标 map 和栈高水位验证；SWT 的 256 B 回调检查不能复用为 Shell 证据。</div>
+</section>
+
+<p class="foot">OSZ 任务管理模块 · 详细设计 v1.6.2-draft · 对应架构 v0.24.0 / 母本 v1.17.0 · 2026-12-04。SWT daemon 与 Shell task 各从既有 typical task_2k 6 槽预留 1 个；SWT=y、Shell=y 时应用可用 4，SWT=n、Shell=y 时为 5。Shell 优先级初值30，使用既有 2 KiB 栈槽和 1 个 EVT，不新增 TCB/栈区 RAM。EVT 仅作 RX/TX 提示，任务仍扫描真实环；UART ISR 不分派命令。目标 C、RV32 map、QEMU、栈高水位、WCET 与长稳 UNKNOWN。</p>
 </div>
 </body>
 </html>
