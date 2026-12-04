@@ -93,10 +93,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.10.3-draft</span>
+      <span>版本：v2.10.4-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.21.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.14.0 §4 / §5</span>
+      <span>对应架构：v0.22.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.15.0 §4 / §5</span>
       <span>日期：2026-12-04</span>
       <span>基线：main @ 860eb99</span>
     </div>
@@ -754,7 +754,7 @@ endif</code></pre>
 </table>
 </div>
 
-<div class="note"><b>pool7 正式签发：</b>MTX 载荷为 obj8 + wait16 + owner_tid1 + recursion1 + reserved2 = 28 B，含守卫槽 32 B、typical 10 槽 320 B；递归 1..255，FIFO 最终 unlock 直接交接，W=Q/G=0。TASK 的 obj.reserved 由 task 解释为 mutex_held，其他对象 reserved 仍为 0，TCB44 与全局 typical RAM 不变；本版不含 PI/PCP。</div>
+<div class="note"><b>pool7 正式签发：</b>MTX 载荷为 obj8+wait16+owner_tid1+recursion1+wait_max1+reserved1=28 B，含守卫槽32 B、typical 10槽320 B；递归1..255、FIFO直接交接、完整传递PI，W=Q/G=0。TASK obj.reserved[7:0]=base_priority、[15:8]=mutex_held，高16位为0，其他对象reserved仍为0，TCB44与全局typical RAM不变；PI使用有界迭代扫描，O(N×(M+Q))，WCET未测前UNKNOWN。</div>
 
 <p>分区小计：内核对象区 <code>576+320+320+320+320 = 1856 B</code>，栈区 <code>4288+12576+8288+8240 = 33392 B</code>，应用 slab <code>6144 B</code>，三者合计 <b>41392 B，约 41.4 KB</b>。typical 的 32 KB 不足——这就是为什么典型的四套预设里，<code>typical</code> 实际对应的是 <b>48~64 KB 区间的下沿</b>，32 KB 只能跑 minimal 的配置。这个差异已在 §14 的未闭环项里标出。</p>
 
@@ -2101,8 +2101,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块详细设计 · v2.10.3-draft · 2026-12-04<br>
-全局约定见母本 v1.14.0 §4 / §5；架构决策见 v0.21.0 ADR-M/N/O/P/Q/R/S/T/U/V/W/X。err v1.0.0 独占固定错误槽，通用 16×(N+2)、typical 288 B，不改变 mem 总账。object v1.0.4 独占对象生命周期与 IPC 身份解析，sem v1.0.2、evt v1.0.0 和 task v1.5.0 把 TCB 保持为 44 B：wait_ref 占量产原 4 B 对齐填充，EVT 的 mask/matched 复用 blocking.value、AND/CLEAR 复用 flags 空闲位；量产 guard@44、stack@48、四档槽长和总账不变，BRINGUP 池14为 48 B。pool6 签发 28 B EVT 载荷 + 4 B 守卫，typical 10×32=320 B；pool7 签发 28 B MTX 载荷 + 4 B 守卫，typical 同为 320 B，支持递归与直接交接，W=Q/G=0；TASK obj.reserved 复用为 mutex_held，其他对象 reserved 仍为 0，TCB44 不变；本版不含 PI/PCP。mem 只拥有池、槽表、位图和隔离 FIFO 物理存储；建池逐槽 gen=1，reserve 仅 INIT，abort 不耗 gen，debug QUAR 真实占槽并按每池合法 create attempt 推进。mem 自身 2990/5932 B 不变，全局 typical RETAIN=y/PERSIST=n 仍为 5846/8816/5862/8832 B，PERSIST 再各加 20 B。.osz_log_retain(NOLOAD) 由 log 所有，启动不得清零。arch v1.1.3 拥有帧型与原始 SP 访问器，hwi v1.1.2 提供唯一毫秒时间源但由上层锁外读取后传值；arch 三条独立栈另计 4 KiB。目标 RV32 map、ISR 并发、完整回绕压力与 WCET 未执行前仍为 UNKNOWN</p>
+<p class="foot">OSZ 内存管理模块详细设计 · v2.10.4-draft · 2026-12-04<br>全局约定见母本v1.15.0；架构决策见v0.22.0 ADR-M/N/O/P/Q/R/S/T/U/V/W/X/Y。mtx v1.1.0 pool7签发28 B MTX+4 B守卫，typical320 B；wait_max复用原reserved[0]，TASK obj.reserved拆为base_priority+mutex_held，TCB44、guard@44/stack@48、BRINGUP48和四档槽长不变。完整PI不新增动态节点、持锁数组或RAM，但采用O(N×(M+Q))有界迭代刷新，不得把RAM零增长解释为WCET不变。mem自身2990/5932 B不变，全局typical RETAIN=y/PERSIST=n仍为5846/8816/5862/8832 B，PERSIST再各加20 B。mem只拥有池、槽表、位图和物理存储；object v1.0.5管生命周期，task v1.6.0管effective与READY重排，sched v1.5.0管策略。目标RV32 map、ISR并发、最大PI链WCET、故障注入、长稳、栈/flash未执行前仍为UNKNOWN</p>
 </section>
 
 </div>

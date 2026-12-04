@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OSZ 内核详细设计说明 · 对应架构 v0.21.0</title>
+<title>OSZ 内核详细设计说明 · 对应架构 v0.22.0</title>
 <style>
 :root{
   --bg:#f4f6f9; --card:#ffffff; --ink:#1b2027; --muted:#5c6675;
@@ -92,8 +92,8 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核详细设计说明</h1>
     <p class="sub">从架构决策落到可编码的字段、函数、算法与顺序</p>
     <div class="meta">
-      <span>版本：v1.14.0-draft</span>
-      <span>对应架构：v0.21.0</span>
+      <span>版本：v1.15.0-draft</span>
+      <span>对应架构：v0.22.0</span>
       <span>日期：2026-12-04</span>
       <span>基线：main @ dcc8c71</span>
       <span>范围：kernel 全部子系统</span>
@@ -130,7 +130,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h3>1.1 两份文档的分工</h3>
 <div class="tbl-wrap">
 <table>
-<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.21.0）</th><th>本文（v1.14.0-draft）</th></tr></thead>
+<thead><tr><th style="width:22%">内容</th><th style="width:39%">架构文档（v0.22.0）</th><th>本文（v1.15.0-draft）</th></tr></thead>
 <tbody>
 <tr><td>决策与理由</td><td>ADR A~T，被否方案，代价核算</td><td>不重复；只在实现出现歧义时回指章节号</td></tr>
 <tr><td>数据结构</td><td>字段清单、语义、为什么必须在这</td><td><b>完整定义</b>：类型、顺序、大小、对齐、所在段</td></tr>
@@ -142,7 +142,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 </div>
 
 <h3>1.2 本文与模块文档的边界</h3>
-<p>模块目标设计已按职责下沉：<code>object/对象管理模块详细设计.html</code> v1.0.4 管句柄、两段创建、发布/撤销、销毁与隔离，<code>mem/内存管理模块详细设计.html</code> v2.10.3 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> v1.5.0 管任务、队列、持锁计数与 IPC 等待适配器，<code>sched/调度管理模块详细设计.html</code> v1.4.1 管不可替换核心与策略，<code>arch/架构上下文与Trap模块详细设计.html</code> v1.1.3 管双帧型、独立栈与 Trap，<code>hwi/中断管理模块详细设计.html</code> v1.1.2 管静态路由、板级 claim/EOI 与 tick，<code>sem/信号量模块详细设计.html</code> v1.0.2 管计数与 FIFO 直接递交，<code>evt/事件管理模块详细设计.html</code> v1.0.0 管 32 位事件、AND/OR/CLEAR 与有界广播，<code>mtx/互斥锁模块详细设计.html</code> v1.0.0 管递归所有权与 FIFO 直接交接，<code>err/错误管理模块详细设计.html</code> v1.0.0 管错误码、固定错误槽、快照与严重级查询，<code>log/日志管理模块详细设计.html</code> v1.1.1 管 16 B 事件环、FATAL 冻结、暖复位恢复与双槽归档。它们都必须服从架构 v0.21.0 / ADR-O/P/Q/R/S/T/U/V/W/X；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
+<p>模块目标设计已按职责下沉：<code>object/对象管理模块详细设计.html</code> v1.0.5 管句柄、两段创建、发布/撤销、销毁与隔离，<code>mem/内存管理模块详细设计.html</code> v2.10.4 管四区与换栈，<code>struct/数据结构模块详细设计.html</code> 管容器，<code>task/任务管理模块详细设计.html</code> v1.6.0 管任务、队列、持锁计数与 IPC 等待适配器，<code>sched/调度管理模块详细设计.html</code> v1.5.0 管不可替换核心与策略，<code>arch/架构上下文与Trap模块详细设计.html</code> v1.1.3 管双帧型、独立栈与 Trap，<code>hwi/中断管理模块详细设计.html</code> v1.1.2 管静态路由、板级 claim/EOI 与 tick，<code>sem/信号量模块详细设计.html</code> v1.0.2 管计数与 FIFO 直接递交，<code>evt/事件管理模块详细设计.html</code> v1.0.0 管 32 位事件、AND/OR/CLEAR 与有界广播，<code>mtx/互斥锁模块详细设计.html</code> v1.1.0 管递归所有权与 FIFO 直接交接，<code>err/错误管理模块详细设计.html</code> v1.0.0 管错误码、固定错误槽、快照与严重级查询，<code>log/日志管理模块详细设计.html</code> v1.1.1 管 16 B 事件环、FATAL 冻结、暖复位恢复与双槽归档。它们都必须服从架构 v0.22.0 / ADR-O/P/Q/R/S/T/U/V/W/X/Y；本文只保留跨模块契约索引，不复制各模块的完整字段、算法和测试。</p>
 
 <div class="warn"><b>跨模块规则只在本文定义一次，模块内规则下沉到各模块文档。</b>槽表、句柄、错误码、池编号和切换钩子属于前者；后备块格式、紧凑化与换栈统计属于后者。禁止同一字段或算法在两处各写一套。</div>
 
@@ -369,14 +369,14 @@ osz_hdl_t osz_sem_create(uint16_t cnt, int *err);</code></pre>
 <p class="lead">对象是内核里唯一“有身份”的东西。这一章定四件事：对象长什么样、句柄怎么编、池和槽怎么摆、创建与销毁各走几步。</p>
 
 <h3>4.1 对象本体</h3>
-<p>本章服从架构 v0.21.0 §5.1 与 ADR-K/T/X：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。完整对象算法由 object v1.0.4 独占展开。</p>
-<div class="note"><b>reserved 的类型专用规则：</b>非 TASK 对象的 reserved 必须为 0；TASK 的 <code>obj.reserved</code> 由 task 独占解释为 <code>mutex_held</code>，记录当前持有的不同 mutex 对象数。object 不解释该字段，MTX 只能通过 task 适配器增减，不能直接写 TCB。</div>
-<pre><code>/* kernel/comm/include/object.h —— 架构 v0.21.0 目标定义 */
+<p>本章服从架构 v0.22.0 §5.1 与 ADR-K/T/X/Y：对象固定在类型池中，遍历走池与槽表，不在对象本体里维护全局诊断链。对象体只保留身份、状态和归属，TCB 只保留调度属性、栈需求和内嵌容器节点。完整对象算法由 object v1.0.5 独占展开。</p>
+<div class="note"><b>reserved 的类型专用规则：</b>非 TASK 对象的 reserved 必须为 0；TASK 的 <code>obj.reserved[7:0]</code> 由 task 保存不可变 base_priority，<code>[15:8]</code> 保存 mutex_held，高16位为0；TCB.priority 为 effective。object 不解释位域，MTX 只能通过 task 适配器修改 held/effective 和 READY 队列。</div>
+<pre><code>/* kernel/comm/include/object.h —— 架构 v0.22.0 目标定义 */
 typedef struct osz_obj {
     uint8_t             type;       /* OSZ_OT_* 枚举，见 §4.3 */
     uint8_t             state;      /* 与槽表 gen_st[31:24] 同源，可交叉校验 */
     uint16_t            owner;      /* 归属者，见 §4.4 */
-    uint32_t            reserved;   /* 默认 0；仅 TASK 由 task 用作 mutex_held */
+    uint32_t            reserved;   /* TASK[7:0]=base_priority，[15:8]=mutex_held，高16位=0 */
 } osz_obj_t;                        /* 8 B */
 
 typedef struct osz_task {
@@ -754,7 +754,7 @@ int sz_stack_alloc(uint8_t pool_id, uint8_t *slot_out)
 <div class="note"><b>量产不扩栈也是安全边界。</b>运行中的栈可能保存指向自身的局部变量地址，改变执行基址无法修复这些指针。BRINGUP_STACK_SWAP 的例外只允许“同一运行基址 ↔ 后备区”复制，不把执行中的栈搬到不同地址，详见下节。</div>
 
 <h3>5.6.1 BRINGUP_STACK_SWAP：标定模式契约</h3>
-<p>架构 v0.21.0 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
+<p>架构 v0.22.0 ADR-M 增加一个与固定档位互斥的 BRINGUP 构建：单 hart 的所有任务共享同一公共运行基址，非运行任务的有效栈保存到连续后备区。它用于未知线程数与栈需求标定，不是量产跨档分配，也不是按需缺页。<b>公共运行栈默认 8192 B、后备区默认 32768 B，二者均为独立 Kconfig 容量项，不允许在算法中写死。</b></p>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:24%">跨模块契约</th><th>硬约束</th></tr></thead><tbody>
 <tr><td>容量配置</td><td><code>OSZ_BRINGUP_RUN_STACK_BYTES</code> 默认 8192；<code>OSZ_BRINGUP_BACKING_BYTES</code> 默认 32768；<code>BRINGUP_TASK_MAX</code> 按板卡显式配置。三者依赖 BRINGUP 模式，量产不可见</td></tr>
@@ -985,7 +985,7 @@ DEAD(task:5)    3     360       42    app/xfer.c:57     &lt;- 确定泄漏</code
 </div>
 
 <div class="warn">
-<b>表内 2990 / 5932 B 属内存模块，无 log 的其余 744 B 属 task、arch、hwi 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、arch rt 8 B、量产任务水位 64 B、hwi 16 B、DFX 墓志铭 80 B；debug 的 hwi 为 32 B。v1.14.0 的 typical 恢复构建采用 LOG=y、RETAIN=y、PERSIST=n：log 为记录环 2048 B + 控制块 16/28 B + retained 头 48 B，即 <b>2112/2124 B</b>；单策略全局 <b>5846/8816 B</b>，运行时策略 <b>5862/8832 B</b>。PERSIST=y 再各加 20 B，分别为 <b>5866/8836/5882/8852 B</b>。RETAIN=n 回到 v1.8.0 的 5798/8768/5814/8784 B；LOG=0 回到无 log 基线。以上与架构 v0.21.0 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。arch 调度/中断/异常栈另计 1K+2K+1K=4 KiB，BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，均不混入本表对象口径。
+<b>表内 2990 / 5932 B 属内存模块，无 log 的其余 744 B 属 task、arch、hwi 与 DFX。</b>其中任务控制块 320 B、arch context 256 B、arch rt 8 B、量产任务水位 64 B、hwi 16 B、DFX 墓志铭 80 B；debug 的 hwi 为 32 B。v1.15.0 的 typical 恢复构建采用 LOG=y、RETAIN=y、PERSIST=n：log 为记录环 2048 B + 控制块 16/28 B + retained 头 48 B，即 <b>2112/2124 B</b>；单策略全局 <b>5846/8816 B</b>，运行时策略 <b>5862/8832 B</b>。PERSIST=y 再各加 20 B，分别为 <b>5866/8836/5882/8852 B</b>。RETAIN=n 回到 v1.8.0 的 5798/8768/5814/8784 B；LOG=0 回到无 log 基线。以上与架构 v0.22.0 §12 同表同数。typical 槽数是 107，不是 105；守卫按对象区 94 槽与栈区 13 槽分别计算，不能把栈守卫记两次。arch 调度/中断/异常栈另计 1K+2K+1K=4 KiB，BRINGUP 换栈元数据与公共/后备区域按内存模块 §4.8 独立计算，均不混入本表对象口径。
 </div>
 <!-- ================= 06 ================= -->
 <section id="d6">
@@ -1066,13 +1066,13 @@ void sz_sched_switch_hook(osz_task_t *prev)
 </tbody></table></div>
 <p>TCB 新增 wait_ref 后为 44 B，SEM IPC 的 blocking.value 保存 wake_code；新增字段消费量产任务槽原 4 B 对齐填充，所以量产 guard@44、stack@48、四档槽长和 typical 总账不变，BRINGUP 池14则为 48 B、每任务较旧账增加 4 B。task 拥有全部等待适配器，object 的 IPC 专用解析只提供 ALIVE 身份视图，sched 独占唤醒后的真实切换。完整接口、错误子码与 72 条验收见 <code>sem/信号量模块详细设计.html</code> v1.0.2。</p>
 <p>EVT 复用同一 44 B TCB 和 16 B IPC 前缀：QUEUED 时 value=32 bit mask、flags bit2/3=AND/CLEAR；GRANTED 时 value=matched_bits；TIMED_OUT 时 value=完整 EVENT/TIMEOUT 且 wait_ref=0。task 提供 EVT 专用 block/match/grant/consume 适配器，EVT 不直接写 TCB。事件对象为 obj8+wait16+bits4=28 B，pool6 含守卫槽 32 B、typical 10 槽 320 B。write 同锁两遍扫描，先预检再递交，CLEAR 按 FIFO 在 grant 时消费，非 CLEAR 可广播，未满足队首不阻塞后继；W=Q+G，W=0 才允许删除。完整目标契约与 72 条验收见 <code>evt/事件管理模块详细设计.html</code> v1.0.0。</p>
-<p>MTX 同样保持 TCB44 和 16 B IPC 前缀，但不复用 GRANTED：QUEUED 时 value=完整 MUTEX/TIMEOUT、wait_ref=h；最终 unlock 有等待者时同锁直接交接 owner_tid=next、recursion=1、旧 owner mutex_held--、新 owner mutex_held++、wait/delay 摘除、W--、wait_ref=0、value=0 与 READY。MTX 因而 W=Q、G=0，恢复运行时已经持锁，不再 consume。MTX=pool7/type5/ss4，载荷 obj8+wait16+owner_tid1+recursion1+reserved2=28 B，含守卫 32 B、typical 320 B；TASK 的 obj.reserved 由 task 解释为 mutex_held，其他对象 reserved 仍为 0，持锁任务删除 BUSY，MTX 仅 FREE+W=0 可删。本版不含 PI/PCP，不修改 priority。完整接口、错误子码和 72 条验收见 <code>mtx/互斥锁模块详细设计.html</code> v1.0.0。</p>
+<p>MTX 同样保持 TCB44 和 16 B IPC 前缀，但不复用 GRANTED：QUEUED 时 value=完整 MUTEX/TIMEOUT、wait_ref=h；最终 unlock 同锁直接交接 owner/recursion、旧新 held、wait/delay、wait_max 和 READY，W=Q/G=0。MTX=pool7/type5/ss4，载荷 obj8+wait16+owner_tid1+recursion1+wait_max1+reserved1=28 B，含守卫32 B、typical 320 B。TASK obj.reserved[7:0]=base_priority、[15:8]=mutex_held，TCB.priority=effective；effective=min(base,owner 所有持锁 wait_max)。donor 入队、退出和 handoff 均沿 MTX owner 链重算，task 独占 READY 重排，sched 只消费最终 effective；新增等待边闭合 MTX 环返回 DEADLOCK。支持完整传递 PI、多锁恢复和 timeout/delete 降权，PI 上界 O(N×(M+Q))；PCP 与跨 SEM/EVT 继承不在本版。完整接口、错误子码和84条验收见 <code>mtx/互斥锁模块详细设计.html</code> v1.1.0。</p>
 </section>
 
 <!-- ================= 07 ================= -->
 <section id="d7">
 <h2><span class="no">07</span>错误管理：结构化错误码、双通道与固定现场槽</h2>
-<p class="lead">唯一上游为架构 v0.21.0 §6 / ADR-V；完整目标契约见 <a href="err/错误管理模块详细设计.html">err/错误管理模块详细设计.html</a> v1.0.0。err 拥有码值、描述/策略表与错误槽，不替代业务错误分类、日志环或 Trap 墓志铭。</p>
+<p class="lead">唯一上游为架构 v0.22.0 §6 / ADR-V；完整目标契约见 <a href="err/错误管理模块详细设计.html">err/错误管理模块详细设计.html</a> v1.0.0。err 拥有码值、描述/策略表与错误槽，不替代业务错误分类、日志环或 Trap 墓志铭。</p>
 <div class="note"><b>本节替换旧草案：</b>固定槽不再使用 err/where/line/ts/file，也不再把 idle、BOOT、SYSTEM 合并。诊断读取采用同锁 16 B 快照，不以 16 B 结构体赋值冒充多字段原子，也不继续签发裸指针 <code>osz_err_get</code>。</div>
 <h3>7.1 错误码、子系统与严重级</h3>
 <pre><code>#define OSZ_E(ss,code)  ((((uint32_t)(ss)&amp;0xFFu)&lt;&lt;16)|((uint32_t)(code)&amp;0xFFFFu))
@@ -1626,7 +1626,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 <tr><td><code>uint32_t osz_mutex_delete(osz_hdl_t h)</code></td><td>★</td><td>仅任务、owner/system 且 recursion=0/W=0；否则 PERM/BUSY</td></tr>
 <tr><td><code>uint32_t osz_mutex_lock(osz_hdl_t h, uint32_t timeout_ms)</code></td><td>★</td><td>仅任务；递归 1..255，0=NOWAIT，UINT32_MAX=FOREVER；成功即持锁</td></tr>
 <tr><td><code>uint32_t osz_mutex_unlock(osz_hdl_t h)</code></td><td>★</td><td>仅 lock owner；最终层 FREE 或 FIFO 直接交接，无 GRANTED</td></tr>
-<tr><td><code>uint32_t osz_mutex_get_info(osz_hdl_t h, osz_mutex_info_t *info)</code></td><td>★</td><td>同锁复制 lock owner/R/W/G=0；本版无 PI/PCP</td></tr>
+<tr><td><code>uint32_t osz_mutex_get_info(osz_hdl_t h, osz_mutex_info_t *info)</code></td><td>★</td><td>同锁复制lock owner/R/W/G=0与wait_max；task可另取base/effective快照</td></tr>
 </tbody></table></div>
 
 <h3>13.6 内存</h3>
@@ -1760,7 +1760,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内核详细设计说明 · v1.14.0-draft · 对应架构 v0.21.0 · 2026-12-04<br>新增 ADR-X 与 mtx v1.0.0：MTX=pool7/type5/ss4，28 B 载荷、32 B 含守卫槽、typical 320 B；递归 1..255，FIFO 最终 unlock 同锁直接交接 owner/recursion、旧新 mutex_held 与 wait/delay/READY，W=Q/G=0，无 GRANTED/consume。TASK obj.reserved 由 task 解释为 mutex_held，其他对象 reserved 仍为 0；持锁任务删除 TASK/BUSY，MTX 仅 FREE+W=0 可删。本版不含 PI/PCP，不修改 priority，优先级反转和应用死锁边界显式保留。同步 task v1.5.0、sched v1.4.1、mem v2.10.3、object v1.0.4；全局 5846/8816/5862/8832 B、107 槽和 1856 B 对象区不变，PERSIST 再各加 20 B。旧 mutex 裸指针/动态分配 API 必须迁移，不作未经验证的二进制兼容声明。目标 RV32 map、QEMU、真实 ISR、故障注入、长稳与 WCET 未执行前仍为 UNKNOWN</p>
+<p class="foot">OSZ 内核详细设计说明 · v1.15.0-draft · 对应架构 v0.22.0 · 2026-12-04<br>新增 ADR-Y 与 mtx v1.1.0：MTX28/槽32/typical320 B不变，wait_max复用原reserved[0]；TASK obj.reserved拆为base_priority+mutex_held，TCB44不变，priority为effective。支持完整传递PI、多锁恢复、FIFO直接交接、timeout/delete降权、READY重排和DEADLOCK环拒绝，W=Q/G=0；PI上界O(N×(M+Q))，不再宣称所有锁操作O(1)。同步task v1.6.0、sched v1.5.0、mem v2.10.4、object v1.0.5；全局5846/8816/5862/8832 B、107槽和1856 B对象区不变，PERSIST再各加20 B。旧裸指针/动态分配API必须迁移，不作未经验证的二进制兼容声明。目标RV32 map、QEMU、真实ISR、故障注入、长稳与最大PI链WCET未执行前仍为UNKNOWN</p>
 </section>
 
 </div>

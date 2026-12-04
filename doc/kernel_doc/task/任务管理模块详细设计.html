@@ -35,7 +35,7 @@ ul,ol{padding-left:23px}li{margin:5px 0}
 <h1>OSZ 任务管理模块 · 详细设计</h1>
 <p class="sub">任务身份、调度状态、生命周期、固定栈池与 BRINGUP 换栈标定</p>
 <div class="meta">
-<span>版本：v1.5.0-draft</span><span>模块：kernel/task</span><span>对应架构：v0.21.0</span><span>全局约定：v1.14.0</span><span>日期：2026-12-04</span><span>基线：main @ 860eb99</span>
+<span>版本：v1.6.0-draft</span><span>模块：kernel/task</span><span>对应架构：v0.22.0</span><span>全局约定：v1.15.0</span><span>日期：2026-12-04</span><span>基线：main @ 5464b98</span>
 </div>
 </div></header>
 <div class="wrap">
@@ -110,14 +110,14 @@ ul,ol{padding-left:23px}li{margin:5px 0}
     uint8_t         type;           /* OSZ_OT_TASK */
     uint8_t         state;          /* INIT/ALIVE/DEGRADED/DEAD */
     uint16_t        owner;          /* domain(4) | id(12) */
-    uint32_t        reserved;       /* TASK: mutex_held，创建时置 0；task 独占写 */
+    uint32_t        reserved;       /* [7:0]=base_priority，[15:8]=mutex_held，高16位=0 */
 } osz_obj_t;                        /* 8 B */
 
 typedef struct osz_task {
     osz_obj_t       obj;            /* 偏移 0，首成员继承 */
     osz_context_t  *ctx;            /* arch 静态实体，非拥有指针 */
     uint32_t        stack_size;     /* 创建请求字节数，不是 SP/容量副本 */
-    uint8_t         priority;       /* 0 最高，31 最低 */
+    uint8_t         priority;       /* effective priority：0 最高，31 最低；base 在 obj.reserved */
     uint8_t         sched_state;    /* osz_task_sched_state_t */
     uint8_t         flags;          /* SELF_DEL / IDLE / EVT AND / EVT CLEAR */
     uint8_t         tid;            /* 0..OSZ_TASK_MAX-1；0=idle */
@@ -139,10 +139,10 @@ static osz_context_t g_task_ctx[OSZ_TASK_MAX];</code></pre>
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:10%">偏移</th><th style="width:25%">字段</th><th style="width:12%">大小</th><th style="width:20%">唯一写者</th><th>读取者与约束</th></tr></thead><tbody>
 <tr><td>0</td><td><code>obj</code></td><td>8 B</td><td>对象管理器 / task 创建者</td><td>对象状态不能由 sched_state 推导</td></tr>
-<tr><td>4</td><td><code>obj.reserved</code></td><td>4 B</td><td>task</td><td>TASK 专用 <code>mutex_held</code>：持有不同 mutex 数；MTX 经适配器增减，删除必须为 0，其他对象 reserved 仍为 0</td></tr>
+<tr><td>4</td><td><code>obj.reserved</code></td><td>4 B</td><td>task</td><td>TASK 私有位域：[7:0]=创建时不可变 base_priority，[15:8]=持有不同 mutex 数，高16位=0；MTX 经适配器访问，删除 held 必须为 0</td></tr>
 <tr><td>8</td><td><code>ctx</code></td><td>4 B</td><td>task 绑定/解绑</td><td>仅 arch 解引用内容；地址等于 <code>&amp;g_task_ctx[tid]</code></td></tr>
 <tr><td>12</td><td><code>stack_size</code></td><td>4 B</td><td>task 创建时</td><td>记录申请需求；BRINGUP 不用它推算实际高水位</td></tr>
-<tr><td>16</td><td><code>priority</code></td><td>1 B</td><td>task</td><td>0..31；活动策略只读；改变优先级必须先摘旧队列</td></tr>
+<tr><td>16</td><td><code>priority</code></td><td>1 B</td><td>task</td><td>effective 0..31；活动策略只读；MTX PI 经 sz_task_pi_apply_locked 提交，READY 必须先摘旧级再尾插新级</td></tr>
 <tr><td>17</td><td><code>sched_state</code></td><td>1 B</td><td>task 状态迁移函数</td><td>IPC/DFX 只读，不得直接写</td></tr>
 <tr><td>18</td><td><code>flags</code></td><td>1 B</td><td>task</td><td>bit0 自删除，bit1 idle；bit2/3 仅在 EVT QUEUED 保存 AND/CLEAR，grant/timeout/取消时清 0；其余保留</td></tr>
 <tr><td>19</td><td><code>tid</code></td><td>1 B</td><td>task 分配器</td><td>诊断索引，不是跨 API 身份；0 保留 idle</td></tr>
@@ -403,8 +403,11 @@ uint32_t sz_ipc_event_consume_locked(osz_task_t *t, osz_hdl_t h,
     sz_ipc_wait_t *w, uint32_t *matched);
 uint32_t sz_ipc_mutex_block_locked(osz_task_t *t, osz_hdl_t h,
     sz_ipc_wait_t *w, uint32_t ticks);
-uint32_t sz_ipc_mutex_handoff_locked(osz_task_t *next, osz_hdl_t h,
+uint32_t sz_ipc_mutex_handoff_detach_locked(osz_task_t *next, osz_hdl_t h,
     sz_ipc_wait_t *w);
+uint32_t sz_ipc_mutex_handoff_ready_locked(osz_task_t *next);
+uint32_t sz_task_pi_apply_locked(osz_task_t *t, uint8_t new_effective);
+uint8_t sz_task_base_priority_locked(const osz_task_t *t);
 uint32_t sz_task_mutex_acquire_locked(osz_task_t *t);
 uint32_t sz_task_mutex_release_locked(osz_task_t *t);
 uint32_t sz_task_mutex_held_locked(const osz_task_t *t);</div>
@@ -417,12 +420,13 @@ uint32_t sz_task_mutex_held_locked(const osz_task_t *t);</div>
 <tr><td>EVT grant</td><td>处理预检指定的满足节点，不要求队首；wait/delay 摘除、G++/W 不变、value=matched、清选项位、READY</td><td>Q-1/G+1；CLEAR 与结果固定在同一个 EVT 联合锁内完成</td></tr>
 <tr><td>EVT consume</td><td>先复制 value=matched，再 G--/W--、wait_ref=0、value=0</td><td>read 返回固定结果；不退还已 CLEAR 位</td></tr>
 <tr><td>MTX block</td><td>RUNNING→BLOCKED、FIFO 尾插、W++、wait_ref=h、value=完整 MUTEX/TIMEOUT；有限等待同锁插 delay</td><td>Q+1；QUEUED 尚未持锁，mutex_held 不变</td></tr>
-<tr><td>MTX handoff</td><td>处理指定 FIFO 队首；wait/delay 摘除、W--、wait_ref=0、value=0、READY，G 恒 0</td><td>MTX 同事务写 owner_tid/recursion 并调整旧新 held；恢复时已经持锁</td></tr>
-<tr><td>mutex acquire/release</td><td>task 独占 obj.reserved=mutex_held 的有校验 ++/--；首次获取 +1、最终释放 -1、递归不变</td><td>0 下溢 CORRUPT；MTX 不直接写 TCB，不扩 TCB44</td></tr>
-<tr><td>timeout</td><td>object IPC 专用解析公共前缀与类型；wait/delay 双摘、waiters--、wait_ref=0；SEM 保留 timeout_code，EVT/MTX 覆写各自完整 TIMEOUT，EVT 清选项位，再统一 READY</td><td>Q-1/W-1/G 不变；与 post/write/unlock 只产生一个赢家</td></tr>
-<tr><td>任务他删</td><td>先要求 mutex_held==0；QUEUED 再双摘并清 wait_ref/value/选项；SEM/EVT GRANTED 返回 TASK/BUSY；TIMED_OUT 无 IPC 清理</td><td>禁止销毁持锁任务、仍持有 SEM 令牌或 EVT matched 的任务</td></tr>
+<tr><td>MTX handoff detach/ready</td><td>先摘指定 FIFO 队首 wait/delay、W--、清 wait_ref/value；MTX 更新 owner/wait_max 和旧新 effective 后，再按最终 effective READY</td><td>两阶段同一联合锁；恢复时已持锁，G=0，无旧级 READY</td></tr>
+<tr><td>MTX pi_apply/base</td><td>读取不可变 base；提交 effective。READY 从 ready[old] 摘除并尾插 ready[new]，同步 ready_map；RUNNING 无 ready 迁移，BLOCKED 继续由 MTX 沿父锁传播</td><td>MTX 不直接写 priority/ready；sched 只消费最终 effective</td></tr>
+<tr><td>mutex acquire/release</td><td>task 独占 obj.reserved[15:8]=mutex_held 的有校验 ++/--；首次获取+1、最终释放-1、递归不变</td><td>0下溢CORRUPT；不得覆盖base或高16位，TCB44不变</td></tr>
+<tr><td>timeout</td><td>object IPC 专用解析公共前缀与类型；wait/delay双摘、waiters--、wait_ref=0；MTX先重算wait_max并沿owner链降权，再统一READY</td><td>Q-1/W-1/G不变；无残留boost；与post/write/unlock只产生一个赢家</td></tr>
+<tr><td>任务他删</td><td>先要求mutex_held==0；MTX QUEUED双摘后先重算owner及祖先effective，再清引用并retire；SEM/EVT GRANTED仍TASK/BUSY</td><td>禁止销毁持锁任务或遗留donor boost；TIMED_OUT无IPC清理</td></tr>
 </tbody></table></div>
-<p>公共 <code>sz_ipc_wait_t</code> 前缀由 <code>{dlink head; uint32_t waiters; uint32_t granted}</code> 构成，位于对象头之后。object 的 IPC 专用解析只授权 SEM/EVT/MTX 的 ALIVE 视图，不写队列。由此 task 的 timeout/delete 不需要调用 sem/evt/mtx 私有函数，也不存在 task→IPC→task 运行期环。SEM 保持 wake_code；EVT 按 QUEUED/GRANTED/TIMED_OUT 复用 value 与 flags bit2/3；MTX QUEUED/TIMED_OUT 使用完整 MUTEX/TIMEOUT，handoff 直接清 wait_ref/value 并使任务 READY，G 恒 0。mutex_held 只由 task 适配器写，MTX 不直接写 TCB，sched 不解释所有权。</p>
+<p>公共 <code>sz_ipc_wait_t</code> 前缀仍由 task 适配器操作。MTX QUEUED/TIMED_OUT 使用完整 MUTEX/TIMEOUT，handoff分两阶段在最终effective确定后READY。TASK obj.reserved拆为base_priority+mutex_held，priority为effective；MTX计算期望优先级，task独占提交和READY重排，sched不解释锁图。timeout/delete的MTX donor移除通过唯一专用PI钩子通知MTX重算owner链，该钩子不得再进入通用task IPC流程，因此不是无界task↔IPC回调环。</p>
 </section>
 
 <section id="t6">
@@ -810,28 +814,39 @@ for_each_alive_task(t) {
 <tr><td>51</td><td>MTX QUEUED block</td><td>value=完整 MUTEX/TIMEOUT、wait_ref=h、W=Q；尚未持锁，mutex_held 不变</td><td>MTX 等待</td></tr>
 <tr><td>52</td><td>FREE 首次获取与递归</td><td>首次 mutex_held+1；递归仅 recursion++，不重复计数</td><td>持锁计数</td></tr>
 <tr><td>53</td><td>非最终/最终 unlock</td><td>前者 held 不变；后者无等待者 held-1，有等待者走 handoff</td><td>释放边界</td></tr>
-<tr><td>54</td><td>MTX FIFO 直接 handoff</td><td>同锁旧 held--/新 held++，wait/delay 摘除、W--、wait_ref=0/value=0、READY，G=0</td><td>直接交接</td></tr>
+<tr><td>54</td><td>MTX FIFO 直接 handoff</td><td>同锁旧held--/新held++、wait_max与旧新effective重算；detach后按最终effective READY，G=0</td><td>直接交接</td></tr>
 <tr><td>55</td><td>handoff 后新 owner 他删</td><td>无 GRANTED 但 mutex_held&gt;0，TASK/BUSY；最终 unlock 后可重试</td><td>新 owner 生命周期</td></tr>
 <tr><td>56</td><td>owner 自删/他删</td><td>mutex_held!=0 一律 TASK/BUSY，owner/queue 不变</td><td>孤儿锁预防</td></tr>
 <tr><td>57</td><td>持 M1 且 QUEUED 等 M2 时他删</td><td>不能仅双摘 M2 后退休；TASK/BUSY，两个对象与队列不变</td><td>多锁等待</td></tr>
-<tr><td>58</td><td>QUEUED 且未持任何锁时他删</td><td>允许 wait/delay 双摘、W--、清 wait_ref/value 后退休</td><td>等待取消</td></tr>
+<tr><td>58</td><td>QUEUED 且未持任何锁时他删</td><td>允许wait/delay双摘、W--，先重算owner及祖先effective后退休，无残留boost</td><td>等待取消</td></tr>
 <tr><td>59</td><td>MTX timeout 与 unlock 两序</td><td>只有一个赢家；timeout 不增 held，handoff 后 tick 无副作用</td><td>竞争收口</td></tr>
 <tr><td>60</td><td>递归饱和与旧 owner 深度</td><td>第 256 次 OVERFLOW；交接新 owner recursion=1，不继承旧深度</td><td>递归守恒</td></tr>
 <tr><td>61</td><td>mutex_held 下溢或交接 next 损坏</td><td>预检 CORRUPT，无 owner/held/队列副作用；提交后断言失败 fail-stop</td><td>故障注入</td></tr>
-<tr><td>62</td><td>MTX 随机 lock/unlock/tick/delete</td><td>唯一 owner、W=Q/G=0、held 对账正确；无池扫描删除和新增 TCB 字段</td><td>模型与布局</td></tr>
+<tr><td>62</td><td>MTX 随机 lock/unlock/tick/delete</td><td>唯一owner、W=Q/G=0、held/wait_max/effective对账正确；无新增TCB字段</td><td>模型与布局</td></tr>
+<tr><td>63</td><td>任务创建 base/effective</td><td>base=effective=初始priority，held=0，高16位=0；TCB44不变</td><td>PI布局</td></tr>
+<tr><td>64</td><td>单锁提升</td><td>H2等L20，task_pi_apply把L effective改为2；base保持20</td><td>基础PI</td></tr>
+<tr><td>65</td><td>READY提升重排</td><td>ready[old]摘除、ready[new]尾插、ready_map一致；无双挂漏挂</td><td>队列重排</td></tr>
+<tr><td>66</td><td>READY降权重排</td><td>donor退出后按最终effective重排，旧空级位清除</td><td>降权</td></tr>
+<tr><td>67</td><td>RUNNING提升/降权</td><td>无ready成员迁移，只写effective并产生调度重评估请求</td><td>current</td></tr>
+<tr><td>68</td><td>两级传递</td><td>H2→M10→L20，M/L均effective=2；父锁wait_max同步</td><td>传递PI</td></tr>
+<tr><td>69</td><td>多锁恢复</td><td>A=2/B=5，释放A后L=5，不错误回base20</td><td>多锁</td></tr>
+<tr><td>70</td><td>最高donor timeout</td><td>wait_max与owner祖先链同锁降权后donor才READY</td><td>超时</td></tr>
+<tr><td>71</td><td>非最高donor退出</td><td>owner effective不降权，最高donor仍在</td><td>恢复边界</td></tr>
+<tr><td>72</td><td>QUEUED donor删除</td><td>held=0才允许；先重算owner链再retire，无残留boost</td><td>取消</td></tr>
+<tr><td>73</td><td>AB-BA新增等待边</td><td>MTX环预检DEADLOCK，task队列/effective不变</td><td>环拒绝</td></tr>
+<tr><td>74</td><td>PI链损坏或超过TASK_MAX</td><td>CORRUPT/fail-stop；固定局部变量迭代，无递归C栈</td><td>故障注入</td></tr>
 </tbody></table></div>
 
 <h3>11.4 完成判据</h3>
 <ul>
-<li>62 条用例全部实现并有执行记录；当前文档只定义要求，不代表目标板或随机模型已运行。</li>
+<li>74 条用例全部实现并有执行记录；当前文档只定义要求，不代表目标板或随机模型已运行。</li>
 <li>主机模型每一步执行不变量检查；QEMU 验证自删除 SP、首次调度 entry/arg、tick 与 IPC 竞争。</li>
 <li>量产实测替换 §8 的指令估算；BRINGUP 输出实际配置、任务峰值和逐任务水位，可反推固定四档。</li>
 <li>静态检查无旧 obj_list/refcnt、无调度器直接访问 arch 寄存器、无 task 热路径动态分配。</li>
 </ul>
 </section>
 
-<p class="foot">OSZ 任务管理模块详细设计 · v1.5.0-draft · 2026-12-04<br>
-唯一上游：架构 v0.21.0 §5.4～5.7 / ADR-N/O/P/Q/R/S/T/U/V/W/X；全局契约：母本 v1.14.0；object v1.0.4 独占 reserve/publish/abort/retire 与 IPC 专用身份解析，调度决策归 sched v1.4.1，上下文/Trap 归 arch v1.1.3，tick 归 hwi v1.1.2，容器与后备块归 struct v2.0.1、mem v2.10.3。sem v1.0.2 保持 value=wake_code；evt v1.0.0 保持 mask/matched/GRANTED；mtx v1.0.0 新增 block/handoff 与 mutex acquire/release 适配器：QUEUED value=完整 MUTEX/TIMEOUT，handoff 清 wait_ref/value、W--、READY、G=0，同锁配合 MTX 调整旧新 owner 的 mutex_held。TASK 的 obj.reserved 由 task 独占解释为 mutex_held，其他对象 reserved 仍为 0；持锁任务自删/他删 TASK/BUSY，QUEUED 未持锁者仍可双摘删除。task 不直接改 priority，MTX 本版不含 PI/PCP。TCB44、guard@44/stack@48 与 typical RAM 不变。err v1.0.0 独占固定错误槽，原始任务事件归 log v1.1.1。READY 挂接与对象 ALIVE 发布同锁，publish 前失败 abort；自删除只有离开旧栈后才能 retire。本文不参考现有 task 源码，不将文档检查通过等同于目标算法验证通过。</p>
+<p class="foot">OSZ 任务管理模块详细设计 · v1.6.0-draft · 2026-12-04<br>唯一上游：架构v0.22.0 / ADR-N/O/P/Q/R/S/T/U/V/W/X/Y；母本v1.15.0；object v1.0.5、sched v1.5.0、mem v2.10.4。mtx v1.1.0引入完整传递PI：TASK obj.reserved[7:0]=base_priority、[15:8]=mutex_held，高16位=0，TCB.priority=effective；创建base=effective。MTX计算期望effective，task通过sz_task_pi_apply_locked独占提交，READY旧级摘除/新级尾插并修ready_map；handoff分detach/ready两阶段，按最终effective入队。timeout/delete摘除donor后先通过唯一专用PI钩子重算owner链，再READY或retire；持锁任务删除仍TASK/BUSY。TCB44、guard@44/stack@48与typical RAM不变；PI链固定迭代，上界O(N×(M+Q))。74条用例为目标要求，本文不将文档或主机模型检查等同于目标调度算法验证通过。</p>
 </div>
 </body>
 </html>
