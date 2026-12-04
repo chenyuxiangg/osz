@@ -93,7 +93,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ 记录式日志模块 · 详细设计</h1>
 <p class="sub">16 B 事件环：FATAL 原子冻结、暖复位恢复、双槽快照持久化</p>
 <div class="meta">
-<span>版本：v1.2.1-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.26.0</span><span>全局约定：v1.19.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ e39821e</span>
+<span>版本：v1.2.2-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.27.0</span><span>全局约定：v1.20.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 25a6428</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -912,8 +912,7 @@ while (!err) {
 <hr class="sep">
 <p>DFX编排边界：task只对FROZEN调用persist，BOOT只对RECOVERED调用persist并在OK后release；同一expected_seq最多3次。任何失败保持RAM现场，同快照未知提交重试仍按本文去重规则返回OK。</p>
 <div class="note"><b>Startup v1.0.0 编排：</b>log 不再自行猜测复位原因；Startup board port 默认 UNKNOWN/retain=0。log BOOT init 后由 DFX recover 处理 RECOVERED；PRESERVED 表示现场保留、日志只读，应用可降级运行，只有 persist 成功后的 BOOT release 才重建 READY。Startup 不复制双槽或重试算法，其16B普通BSS已计入新总账。</div>
-<p class="foot">OSZ 记录式日志模块详细设计 · v1.2.1-draft · 2026-12-04<br>新增16B osz_log_stats副本与DFX task/BOOT调用边界；
-上游：架构v0.26.0 §7/ADR-R/S/AB、全局母本v1.19.0；协作：arch v1.2.1、mem v2.14.0、task v1.8.0、err v1.0.4、DFX v1.0.1。首条FATAL/panic同锁冻结，48B retained头与暖复位CRC认证不变；DFX task处理FROZEN，BOOT处理RECOVERED且仅成功后release。typical RETAIN=y/PERSIST=n的log RAM 2112/2124B，全局6394/9412/6410/9428B；PERSIST再加20B，双槽原始下限4192B，实际几何依board。目标介质/复位/WCET/长稳UNKNOWN。</p>
+<div class="note"><b>Hook v1.0.0 对账：</b>ERR_RAISE_AFTER若启用TRACE，在err基本槽解锁后、可选RAISE_LOG前通知；Hook回调不得调用普通log，运行时recursive/depth/context omission也不得raise/log。专用trace缓冲由观察者预分配并自行处理覆盖，log不替Hook提供ISR格式化或必达传输。log控制块、环和持久化账目不变。</div><p class="foot">OSZ 记录式日志模块详细设计 · v1.2.2-draft · 2026-12-04<br>同步Hook v1.0.0：ERR通知先于可选RAISE_LOG，回调与omission禁止普通log/raise，fatal路径仍无Hook。日志环、stats、双槽和RAM不变；目标C/RV32/QEMU/介质/WCET/长稳UNKNOWN。</p>
 </section>
 
 </div>

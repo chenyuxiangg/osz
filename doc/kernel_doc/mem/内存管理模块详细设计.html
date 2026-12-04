@@ -93,10 +93,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.14.0-draft</span>
+      <span>版本：v2.15.0-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.26.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.19.0 §4 / §5</span>
+      <span>对应架构：v0.27.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.20.0 §4 / §5</span>
       <span>日期：2026-12-04</span>
       <span>基线：main @ 231d041</span>
     </div>
@@ -890,7 +890,7 @@ static inline int sz_heap_ptr_ok(void *p)
 </div>
 
 <div class="note"><b>Shell v1.0.2 / DFX v1.0.1 / Startup v1.0.0 对账：</b>Startup 增加普通 .bss g_boot_info 16 B，不新增任务、EVT、pool 或 retained 段。DFX再预留1个既有task_2k，不占EVT，三服务启用时应用task_2k=3，物理四区不变。自有 RX64+TX256+line128+argv32+控制块28，release 共508 B；debug 统计再加32 B，共540 B。另预留既有 task_2k 1 槽及2 KiB栈、EVT 1对象，均不新增四区物理容量。Shell=y 时 typical 四档为6394/9412/6410/9428 B，PERSIST=y 各加20 B，RETAIN=n 为6346/9364/6362/9380 B。</div>
-<div class="warn"><b>精确合计与架构 v0.26.0 §12 对齐。</b>mem 自身2990/5932 B；task、arch、hwi、DFX 等原其他项合计744/760 B；Startup另加16 B；SWT 控制块24/40 B；Shell 自有控制与缓冲508/540 B。Shell=y、DFX=y时无log单策略4270/7276 B，运行时4286/7292 B（含omitted4B）；DFX=n再减84 B；RETAIN log为2112/2124 B，LOG=y同时移除omitted4B，因此总账6394/9412/6410/9428 B，PERSIST再各加20 B，RETAIN=n为6346/9364/6362/9380 B。对象区2112 B与任务执行栈、应用slab同属四区，不重复加入静态元数据。BRINGUP、arch独立栈、flash及实际map仍按各自口径或UNKNOWN处理。</div>
+<div class="warn"><b>精确合计与架构 v0.27.0 §12 对齐。</b>mem 自身2990/5932 B；task、arch、hwi、DFX 等原其他项合计744/760 B；Startup另加16 B；SWT 控制块24/40 B；Shell 自有控制与缓冲508/540 B。Shell=y、DFX=y时无log单策略4270/7276 B，运行时4286/7292 B（含omitted4B）；DFX=n再减84 B；RETAIN log为2112/2124 B，LOG=y同时移除omitted4B，因此总账6394/9412/6410/9428 B，PERSIST再各加20 B，RETAIN=n为6346/9364/6362/9380 B。对象区2112 B与任务执行栈、应用slab同属四区，不重复加入静态元数据。BRINGUP、arch独立栈、flash及实际map仍按各自口径或UNKNOWN处理。</div>
 
 <h3>4.7 链接脚本要提供的段</h3>
 <p>四区必须能由链接器分别定址，否则“整体搬到最快那片”做不到。脚本侧要导出四个边界符号，本模块在 <code>osz_mem_init</code> 里读：</p>
@@ -2106,7 +2106,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 
 <div class="note"><b>启动栈 post-switch 归还契约：</b>mem 初始化时把 8K 首槽标为 BOOT_BUSY，不对活动启动栈填毒。只有 arch 已提交 current、当前 SP 完全位于首任务栈、MIE=0 且 Startup stage=HANDOVER 时，sz_boot_post_switch 才调用 sz_mem_boot_stack_release。mem 再次校验 SP 不在 __startup_stack_bottom/top，随后填毒、重刷 canary、提交 FREE；重复调用不得 double free。任何校验失败都保持 BOOT_BUSY 并返回错误，Startup 在进入任务函数前 halt。旧“main 返回后归还”口径废止。</div>
 <hr class="sep">
-<p class="foot">OSZ内存管理模块 · 详细设计v2.14.0-draft · 对应架构v0.26.0/母本v1.19.0 · 2026-12-04。同步DFX摘要tag布局、task_2k配额与LOG=0 omitted4B；对象区2112B、固定对象+任务栈+应用slab41648B不变，typical四档6394/9412/6410/9428 B。mem自身算法与RAM不变，目标C/RV32 map/QEMU/WCET/故障注入/长稳UNKNOWN。</p>
+<div class="note"><b>Hook v1.0.0 资源对账：</b>默认HOOK=n新增0B，现有typical四档6394/9412/6410/9428B不变；HOOK=y、STATS=n固定普通BSS 20B，对应6414/9432/6430/9448B；STATS=y固定32B，对应6426/9444/6442/9460B。迁移期LEGACY_PRINT另4B。注册表/描述符在flash，事件快照复用生产者栈；无新pool、TCB、EVT、retained或启动栈。mem算法和四区物理容量不变。</div><p class="foot">OSZ内存管理模块 · 详细设计v2.15.0-draft · 对应架构v0.27.0/母本v1.20.0 · 2026-12-04。新增Hook可选普通BSS 0/20/32B与迁移print 4B账目；默认typical不变。无新pool/TCB/EVT/retained，mem自身算法与RAM不变。目标C/RV32 map/QEMU/WCET/故障注入/长稳UNKNOWN。</p>
 </section>
 
 </div>

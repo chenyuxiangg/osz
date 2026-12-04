@@ -98,10 +98,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.26.0 定稿 · 待复审</span>
-      <span>版本：v0.26.0</span>
+      <span>状态：v0.27.0 定稿 · 待复审</span>
+      <span>版本：v0.27.0</span>
       <span>日期：2026-12-04</span>
-      <span>基线：main @ e39821e</span>
+      <span>基线：main @ 25a6428</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
     </div>
   </div>
@@ -1523,7 +1523,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.26.0 · 2026-12-04 · main @ e39821e。新增ADR-AB与DFX v1.0.1：4条普通seq16摘要+1条double专用共80B，1个既有task_2k、无EVT，FROZEN后台与RECOVERED BOOT恢复均最多3次，RECOVERED仅BOOT成功后release。typical四档6394/9412/6410/9428 B不变，三服务后应用task_2k=3；LOG=0 omitted4B已入账。同步母本v1.19.0、log v1.2.1、arch v1.2.0、task v1.8.0、err v1.0.4、Shell v1.0.2。目标C/RV32/QEMU/真实介质/WCET/长稳UNKNOWN。</p>
+<div class="note"><b>ADR-AD / Hook v1.0.0：</b>新增默认关闭的静态强类型提交后通知框架。注册表不可变，回调返回void且不得否决业务；无运行时注销和通用printf服务定位。典型HOOK=n增量0B；启用无统计20B、带统计32B。Startup新增条件0x005 HOOK，err分配SS_HOOK=19。旧g_os_hook.print仅作限时独立输出适配，fatal/double不进入通用Hook。</div><p class="foot">OSZ 内核架构重构设计方案 v0.27.0 · 2026-12-04 · main @ 25a6428。新增ADR-AD与Hook v1.0.0：静态强类型、提交后通知、4帧、默认0B；启用20/32B。同步母本v1.20.0、Startup v1.0.1、mem v2.15.0、task v1.9.0、sched v1.7.0、arch v1.4.0、err v1.0.5、DFX v1.0.2、log v1.2.2、Shell v1.0.3。典型总账不变；RV32/QEMU/ISR/WCET/真实板卡UNKNOWN。</p>
 
 </div>
 </body>
