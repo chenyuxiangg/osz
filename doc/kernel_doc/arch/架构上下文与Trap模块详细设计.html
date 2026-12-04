@@ -91,7 +91,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ arch 上下文与 Trap 模块 · 详细设计</h1>
 <p class="sub">RV32 寄存器现场、首次调度、独立栈、ISR 抢占、异常留痕与 BRINGUP 首帧</p>
 <div class="meta">
-<span>版本：v1.1.3-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.16.0</span><span>全局约定：v1.9.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span>
+<span>版本：v1.2.0-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.25.0</span><span>全局约定：v1.18.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -233,9 +233,9 @@ static osz_rt_context_t g_rt;</code></pre>
 <tr><td><code>g_sched_stack</code></td><td>1024 B 设计初值</td><td>.bss.arch_stack</td><td>普通/抢占切换的 post-switch、mem 换栈编排</td></tr>
 <tr><td><code>g_irq_stack</code></td><td>2048 B</td><td>.bss.arch_stack</td><td>最外层完整帧、ISR C 调用链与嵌套帧</td></tr>
 <tr><td><code>g_exc_stack</code></td><td>1024 B</td><td>.bss.arch_stack</td><td>致命异常完整帧副本与最小 fatal C 处理</td></tr>
-<tr><td>DFX 墓志铭环</td><td>5×16 = 80 B</td><td>.noinit</td><td>DFX 持有；arch 只提交 magic/mcause/mepc/mtval</td></tr>
+<tr><td>DFX异常摘要</td><td>5×16 = 80 B</td><td>.noinit</td><td>slot0..3普通seq16环，slot4 double专用；字段tag/mcause/mepc/mtval</td></tr>
 </tbody></table></div>
-<p>三条独立栈合计 <b>4096 B</b>，由链接脚本固定保留。arch 自身的 <code>g_rt</code> 8 B 与 context 256 B 不变。包含 hwi、DFX、task/mem 的无 log 单策略基线为 3734/6692 B；启用 typical log v1.1.0、RETAIN=y/PERSIST=n 后为 <b>5846/8816 B</b>，运行时策略再加 16 B 为 <b>5862/8832 B</b>；PERSIST=y 再各加 20 B。RETAIN=n 保持旧 5798/8768/5814/8784 B。这些数字仍是“对象与静态控制块基线”，不包含任务执行栈和上述 4 KiB arch 独立栈。</p>
+<p>三条独立栈合计 <b>4096 B</b>，由链接脚本固定保留。arch 自身的 <code>g_rt</code> 8 B 与 context 256 B 不变。含hwi、DFX、task/mem、SWT与Shell的LOG=0、DFX=y四档为4270/7276/4286/7292 B；typical log v1.2.0、RETAIN=y/PERSIST=n为<b>6378/9396/6394/9412 B</b>；PERSIST再各加20 B，RETAIN=n为6330/9348/6346/9364 B。DFX=n时typical减80 B。均不含任务执行栈和4KiB arch独立栈。</p>
 <h3>4.2 三条栈的增长方向与保留区</h3>
 <div class="svgbox"><svg viewBox="0 0 960 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="arch独立栈布局"><g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
 <text x="160" y="28" text-anchor="middle" font-size="14" font-weight="700">调度栈 1 KiB</text><text x="480" y="28" text-anchor="middle" font-size="14" font-weight="700">中断栈 2 KiB</text><text x="800" y="28" text-anchor="middle" font-size="14" font-weight="700">异常栈 1 KiB</text>
@@ -344,7 +344,7 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 <p>普通 ISR 中的 lock/unlock 看到的 MIE 通常为 0，不能借此开启嵌套。只有 arch 在 <code>mtvec=nested</code>、当前 nest&lt;上限、栈预算检查完成后，才可在 handler 前设置 MIE。hwi 的 tick 或 NO_NEST 设备可在实际处理前调用 <code>sz_arch_irq_mie_disable()</code>，本层余程保持 MIE=0；这不改变 arch 的嵌套计数，也不允许 hwi 直接写 mstatus。handler 返回先清 MIE，再 EOI 和退出。</p>
 <h3>6.3 当前身份</h3>
 <p>mem 的 <code>sz_cur_id()</code> 继续作为调用者统一来源：nest&gt;0 且 hwi 有效时返回 HWI 身份；任务期结合 current 返回 TASK 身份，idle 的 tid=0 是合法任务；启动 current=NULL 使用保留的系统 caller。arch 只提供一致的 rt 快照，不让业务直接读三个分散字段。</p>
-<div class="note"><b>log 复用本层锁，不新增 arch 状态。</b>log push/raw read 都使用 <code>OSZ_INT_LOCK/UNLOCK</code>；owner 按 mem 同一约定在锁前通过 <code>sz_cur_id()</code> 取得，tick 在锁内读取。单批 raw read 最多 8 条，格式化和输出不得持有 MIE 锁。最外层 fatal wrapper 在最小 Trap 现场稳定且异常栈可用后调用 <code>sz_log_freeze()</code>；若 LOG_EV_TRAP_FATAL 已触发冻结，该调用幂等。arch 汇编核心、帧布局与上下文切换不变，也不直接调用格式化或 storage ops。double-fault 若已无可信 C 执行环境，可直接进入 reset，retained valid 不提交，不能宣称封存成功。</div>
+<div class="note"><b>log 复用本层锁，不新增 arch 状态。</b>log push/raw read 都使用 <code>OSZ_INT_LOCK/UNLOCK</code>；owner 按 mem 同一约定在锁前通过 <code>sz_cur_id()</code> 取得，tick 在锁内读取。单批 raw read 最多 8 条，格式化和输出不得持有 MIE 锁。最外层 fatal wrapper 在最小 Trap 现场稳定且异常栈可用后调用 <code>sz_log_freeze()</code>；若 LOG_EV_TRAP_FATAL 已触发冻结，该调用幂等。arch 汇编核心、帧布局与上下文切换不变，也不直接调用格式化或 storage ops。double-fault在无可信C环境时只写DFX slot4，retained log valid不提交，不能宣称日志封存成功。</div>
 <div class="redline"><b>禁止 ISR 正文调用 <code>sz_arch_task_switch</code>。</b>它只能由 sched 在已选 next 后调用；ISR 唤醒只置 pending，真正切换点是最外层退出或普通任务显式调度点。</div>
 </section>
 
@@ -425,7 +425,7 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 <li>ecall 仅交给已注册 syscall；没有处理器则 fatal。syscall 负责合法推进 mepc（ecall 固定 4 字节），arch 不统一跳过所有异常。</li>
 <li>ebreak/c.ebreak 交调试器；不得一律 mepc+=4。无调试器接管时 fatal，避免在压缩指令下跳到错误地址。</li>
 <li>fatal 只提交 16 B 墓志铭与必要寄存器快照，保留异常栈供调试器读取，随后 MIE=0 停核。禁止调用通用 osz API、mem、sched、printf。</li>
-<li>double_fault_entry 用 t0/t1 和绝对地址写 mcause/mepc/mtval/magic 到固定 .noinit 槽；不读 SP、不 push、不 call，再进入不可返回停核循环。</li>
+<li>double_fault_entry用t0/t1和绝对地址写mcause/mepc/mtval/tag到DFX slot4；不读SP、不push、不call、不访问普通slot0..3，再进入不可返回停核循环。</li>
 </ol>
 </section>
 
@@ -560,8 +560,8 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 <tr><td>C08</td><td>任务栈已损坏时 Trap</td><td>outer 不在任务栈压帧，仍能进入异常栈</td></tr>
 <tr><td>C09</td><td>无处理器 ecall</td><td>fatal；有 syscall 时仅其推进 mepc+4</td></tr>
 <tr><td>C10</td><td>ebreak/c.ebreak</td><td>不统一 +4；调试器明确设置返回 mepc</td></tr>
-<tr><td>C11</td><td>double-fault</td><td>入口无 SP 读写、无 call，第二条摘要写入后停核</td></tr>
-<tr><td>C12</td><td>.noinit 复位保留</td><td>启动不清 80 B 环，magic 校验可区分随机值</td></tr>
+<tr><td>C11</td><td>double-fault</td><td>入口无SP读写、无call，仅slot4写入后停核，普通4槽不变</td></tr>
+<tr><td>C12</td><td>.noinit 复位保留</td><td>启动不清80B；tag+reset reason+RAM保持共同认证，冷启动拒绝旧RAM</td></tr>
 <tr><td>C13</td><td>BRINGUP SWITCH 换出</td><td>mem 使用去标签 raw_sp，saved_len 正确</td></tr>
 <tr><td>C14</td><td>BRINGUP TRAP 换出</td><td>144 B 帧随有效区复制，tag/mepc/mstatus 不变</td></tr>
 <tr><td>C15</td><td>BRINGUP BACKED 恢复</td><td>同一公共基址，两种帧型均无需重定位</td></tr>
@@ -586,7 +586,7 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 </ul>
 <div class="warn"><b>当前未执行：</b>RV32 汇编实现、主机模型、QEMU、目标板寄存器图样、嵌套压力、异常注入、栈水线、<code>-fstack-usage</code> 和 WCET。本文只定义验收方法，不把上一轮其他模块的文档/打印检查继承为 arch 的运行验证。</div>
 <hr class="sep">
-<p class="foot">OSZ arch 上下文与 Trap 模块详细设计 v1.1.3-draft · 2026-12-03<br>上游：架构 v0.16.0、全局母本 v1.9.0；协作：task v1.2.3、sched v1.3.3、mem v2.8.0、hwi v1.1.2、log v1.1.0。log 复用 arch 中断锁与 sz_cur_id 边界，不新增 g_rt/context 字段；最外层 fatal wrapper 在可信异常栈上幂等调用 sz_log_freeze，arch 不直接格式化或访问持久介质。本文不读取旧实现反推目标设计。</p>
+<p class="foot">OSZ arch上下文与Trap模块详细设计v1.2.0-draft · 2026-12-04<br>上游：架构v0.25.0、全局母本v1.18.0；协作：task v1.7.0、mem v2.13.0、log v1.2.0、DFX v1.0.0。普通fatal只写slot0..3，double固定写slot4，二者都不访问持久介质；log复用arch中断锁，arch不格式化。目标RV32/复位/WCET仍UNKNOWN。</p>
 </section>
 </div>
 </body>

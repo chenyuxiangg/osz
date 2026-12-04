@@ -93,7 +93,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ 记录式日志模块 · 详细设计</h1>
 <p class="sub">16 B 事件环：FATAL 原子冻结、暖复位恢复、双槽快照持久化</p>
 <div class="meta">
-<span>版本：v1.1.1-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.19.0</span><span>全局约定：v1.12.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span><span>基线：main @ dcc8c71</span>
+<span>版本：v1.2.0-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.25.0</span><span>全局约定：v1.18.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 12c383d</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -228,6 +228,15 @@ typedef struct {
     uint32_t read_stale;  /* 游标过旧/超前/跨半周 */
 #endif
 } sz_log_ctrl_t;         /* release 16 B；debug+stats 28 B */
+
+typedef struct {
+    uint32_t seq;
+    uint32_t overwritten;
+    uint16_t next;
+    uint16_t count;
+    uint8_t state;
+    uint8_t reserved[3];
+} sz_log_stats_t;        /* RV32=16 B；调用方存储的一致只读副本 */
 
 /* retained RAM 与持久槽共用 48 B 快照描述；valid 永远最后提交 */
 typedef struct {
@@ -410,7 +419,7 @@ typedef struct {
 <tr><td>reset reason</td><td>COLD/WARM 等可区分原因，且说明哪些原因保持 RAM</td><td>只对声明保持的暖复位认证 retained</td><td>UNKNOWN 时按不可恢复处理，不猜暖启动</td></tr>
 <tr><td>存储几何</td><td>slot base/bytes、erase unit、program unit、erase value</td><td>编译期检查两槽独立且能容纳最大快照</td><td>越界/共享 sector/非对齐均构建失败</td></tr>
 <tr><td>提交字编程</td><td>valid 可在头与载荷完成后单独写入，不需擦除整个槽</td><td>最后写 valid 并回读</td><td>介质不满足则 PERSIST=y 构建失败</td></tr>
-<tr><td>同步存储 ops</td><td>erase/program/read，具超时、错误与串行化契约</td><td>仅 DFX task 调用，锁外分块执行</td><td>禁止 ISR/panic 调用；失败不释放现场</td></tr>
+<tr><td>同步存储 ops</td><td>erase/program/read，具超时、错误与串行化契约</td><td>仅DFX task或BOOT恢复编排调用，锁外分块执行</td><td>禁止 ISR/panic 调用；失败不释放现场</td></tr>
 </tbody></table></div>
 </section>
 
@@ -428,7 +437,7 @@ typedef struct {
 <tr><td><code>void sz_log_reject(err,event)</code></td><td>log 内部失败收口</td><td>短锁/基本错误报告</td><td>rejected 饱和计数 + err 基本 raise；不得再次 push</td></tr>
 <tr><td><code>uint16_t sz_log_oldest_locked()</code></td><td>log 内部</td><td>调用者已持锁</td><td>返回物理槽，不暴露给外部</td></tr>
 <tr><td><code>void sz_log_freeze(void)</code></td><td>arch panic/fatal</td><td>函数内 lock；内部 seal 调用者已持锁</td><td>READY→SEALING→FROZEN；重复 FROZEN 幂等</td></tr>
-<tr><td><code>uint32_t sz_log_persist(expected_seq)</code></td><td>DFX task</td><td>快照复制短锁；存储锁外</td><td>OK / STATE / STALE / IO / CORRUPT / BUSY</td></tr>
+<tr><td><code>uint32_t sz_log_persist(expected_seq)</code></td><td>DFX task / BOOT</td><td>快照复制短锁；存储锁外</td><td>OK / STATE / STALE / IO / CORRUPT / BUSY</td></tr>
 <tr><td><code>sz_log_copy_locked(cursor,...)</code></td><td>log 内部</td><td>调用者已持锁</td><td>最多复制 8 条，不格式化</td></tr>
 <tr><td><code>const char *sz_log_fmt(event)</code></td><td>DFX/shell</td><td>无锁，静态 flash</td><td>未知/裁剪返回 NULL</td></tr>
 <tr><td><code>void sz_log_omitted(event,a,b)</code></td><td>LOG=0 弱兜底</td><td>仅饱和计数，短临界区</td><td>DFX=y 计数；否则空操作</td></tr>
@@ -521,12 +530,13 @@ __attribute__((weak)) uint32_t osz_log_read_open(sz_log_cursor_t *c, uint32_t mo
 <tr><td><code>void osz_log(uint16_t event_id, uint32_t a, uint32_t b)</code></td><td>BOOT/task/ISR</td><td>void</td><td>等价 sz_log_push；不产生格式化文本</td></tr>
 <tr><td><code>uint32_t osz_log_read_open(sz_log_cursor_t *c, uint32_t mode)</code></td><td>task</td><td>error</td><td>OLDEST 从当前最老、NEWEST 从当前最新后开启</td></tr>
 <tr><td><code>uint32_t osz_log_read_next(c,out,max,meta)</code></td><td>task</td><td>error</td><td>按时间顺序复制 1..8 条；max&gt;8 截为 8</td></tr>
-<tr><td><code>uint32_t osz_log_persist(uint32_t expected_seq)</code></td><td>DFX task</td><td>error</td><td>仅 FROZEN/RECOVERED；双槽提交冻结快照，不写普通活动流</td></tr>
+<tr><td><code>uint32_t osz_log_persist(uint32_t expected_seq)</code></td><td>DFX task / BOOT</td><td>error</td><td>task仅FROZEN，BOOT仅RECOVERED；同会话≤3次，不写普通活动流</td></tr>
 <tr><td><code>uint32_t osz_log_archive_open(c)</code></td><td>task</td><td>error</td><td>选最新有效槽并 pin；冷启动也可读，不并入活动环</td></tr>
 <tr><td><code>uint32_t osz_log_archive_read_next(c,out,max,meta)</code></td><td>task</td><td>error</td><td>按 oldest→newest 每批最多 8 条；skipped 恒 0</td></tr>
 <tr><td><code>void osz_log_archive_close(c)</code></td><td>task</td><td>void</td><td>解除 pin；不擦除归档，允许后续持久化</td></tr>
 <tr><td><code>uint32_t osz_log_recovery_release(expected_seq)</code></td><td>仅 BOOT</td><td>error</td><td>导出/归档成功后释放 RECOVERED；read 本身不自动释放</td></tr>
 <tr><td><code>uint32_t osz_log_read(sz_log_rec_t *out, uint32_t max)</code></td><td>task</td><td>条数</td><td>便捷快照：最近 min(max,8) 条；错误/空均返回 0</td></tr>
+<tr><td><code>uint32_t osz_log_stats(sz_log_stats_t *out)</code></td><td>task</td><td>error</td><td>短锁复制16B state/seq/count/next/overwritten；供DFX固定expected_seq</td></tr>
 <tr><td><code>uint32_t osz_log_stats(sz_log_stats_t *out)</code></td><td>task</td><td>error</td><td>锁内取一致统计，不暴露可变控制块指针</td></tr>
 <tr><td><code>const char *osz_log_format(uint16_t event_id)</code></td><td>task</td><td>const fmt/NULL</td><td>只读 flash；LOG_FORMAT=n 返回 NULL</td></tr>
 </tbody></table></div>
@@ -629,7 +639,7 @@ while (!err) {
 <rect x="285" y="60" width="180" height="70" rx="9" fill="#fdeeec" stroke="#c0392b"/><text x="375" y="85" text-anchor="middle" font-size="14" font-weight="700">SEALING → FROZEN</text><text x="375" y="110" text-anchor="middle" font-size="11">同锁：FATAL + CRC + valid</text>
 <rect x="555" y="60" width="180" height="70" rx="9" fill="#fdf3e4" stroke="#a05a00"/><text x="645" y="87" text-anchor="middle" font-size="14" font-weight="700">RECOVERED</text><text x="645" y="111" text-anchor="middle" font-size="11">暖复位认证后保持只读</text>
 <rect x="555" y="235" width="180" height="66" rx="9" fill="#e9f5ef" stroke="#1d7a54"/><text x="645" y="262" text-anchor="middle" font-size="13" font-weight="700">新 READY 会话</text><text x="645" y="284" text-anchor="middle" font-size="11">BOOT 显式 release</text>
-<rect x="805" y="60" width="140" height="70" rx="9" fill="#e9f5ef" stroke="#1d7a54"/><text x="875" y="87" text-anchor="middle" font-size="14" font-weight="700">双槽归档</text><text x="875" y="111" text-anchor="middle" font-size="11">DFX task，锁外擦写</text>
+<rect x="805" y="60" width="140" height="70" rx="9" fill="#e9f5ef" stroke="#1d7a54"/><text x="875" y="87" text-anchor="middle" font-size="14" font-weight="700">双槽归档</text><text x="875" y="111" text-anchor="middle" font-size="11">DFX task / BOOT，锁外擦写</text>
 <path d="M205 95 H285 M465 95 H555 M645 130 V235 M735 95 H805" fill="none" stroke="#145c9e" stroke-width="2" marker-end="url(#la3)"/>
 <text x="250" y="82" text-anchor="middle" font-size="11">首个 FATAL</text><text x="510" y="82" text-anchor="middle" font-size="11">暖复位 + CRC</text><text x="792" y="82" text-anchor="middle" font-size="11">任务归档</text>
 <rect x="35" y="180" width="430" height="120" rx="9" fill="#f6f8fa" stroke="#5c6675"/><text x="55" y="207" font-size="12" font-weight="700">不可恢复窗口必须显式承认</text><text x="55" y="234" font-size="11">• 密封中复位：retain.valid 无效</text><text x="55" y="258" font-size="11">• 冷启动：即使 RAM 字节完整也不信任</text><text x="55" y="282" font-size="11">• CRC/布局错误：只允许调试器非认证查看</text>
@@ -644,7 +654,7 @@ while (!err) {
 
 <h3>7.5 双槽持久化与掉电窗口</h3>
 <ol>
-<li>DFX 检查 FROZEN/RECOVERED、expected_seq、每启动预算和归档 pin；扫描两槽并选择较旧或无效槽。相同冻结会话的重试若 latest 的 end_seq/count/schema/CRC 全匹配则直接返回 OK，不重复擦写。</li>
+<li>DFX task/BOOT检查各自状态、expected_seq、每启动预算和归档pin；扫描两槽并选择较旧或无效槽。相同冻结会话的重试若 latest 的 end_seq/count/schema/CRC 全匹配则直接返回 OK，不重复擦写。</li>
 <li>仅使目标槽无效并按几何擦除；另一槽保持不变。准备 48 B 头，generation 取最新有效代际 +1（跳过保留的 0），valid 始终无效。</li>
 <li>按最多 8 条一批从冻结环复制到 DFX 缓冲，锁外 program 头与紧密载荷。存储驱动负责自身串行化、超时与有限重试，log 不做无界循环。</li>
 <li>回读整个新槽并重新计算 CRC；成功后最后 program valid，再读回确认。随后才更新 generation、committed 和会话 last_crc；旧槽保留为回退。</li>
@@ -677,7 +687,7 @@ while (!err) {
 <tr><td>read next</td><td>O(n)，n≤8</td><td>最多 8×16=128 B 拷贝 + 元数据</td><td>格式化、输出、查文本表</td></tr>
 <tr><td>stats</td><td>O(1)</td><td>固定控制块复制到快照</td><td>展示排序不在本模块</td></tr>
 <tr><td>FATAL freeze/seal</td><td>O(D)</td><td>至多 D 条有效记录 CRC + 48 B 头，D≤256</td><td>无格式化/存储；仅异常路径，独立 WCET</td></tr>
-<tr><td>persist</td><td>O(D)+介质 I/O</td><td>每批最多 8 条复制，重复开锁</td><td>erase/program/read/verify 全在 DFX task</td></tr>
+<tr><td>persist</td><td>O(D)+介质 I/O</td><td>每批最多 8 条复制，重复开锁</td><td>erase/program/read/verify全在DFX task或BOOT</td></tr>
 <tr><td>archive read</td><td>O(n)，n≤8</td><td>不持有 log 中断锁做介质访问</td><td>按 pin 槽读取最多 128 B，格式化另计</td></tr>
 <tr><td>LOG=0 弱兜底</td><td>O(1)</td><td>DFX=y 时最多一个饱和计数</td><td>无环、无表、无输出</td></tr>
 </tbody></table></div>
@@ -689,7 +699,7 @@ while (!err) {
 <li>不遍历事件表做线性查找，不扫描 ring 找最老；下标直接计算。</li>
 <li>read 批长固定 8，shell 的“最近 128 条”由最多 16 个批次完成，每批重新开锁。</li>
 <li>普通高优先级事件没有抢槽特权；FATAL 通过“写入后冻结”保留其后现场，但不能找回冻结前已经覆盖的根因。</li>
-<li>panic/ISR 不得调用 storage ops；FATAL seal 也只处理 RAM/CRC，擦写和回读永远由 DFX task 完成。</li>
+<li>panic/ISR 不得调用 storage ops；FATAL seal 也只处理 RAM/CRC，擦写和回读永远由DFX task或BOOT恢复编排完成。</li>
 <li>持久化不得一次关中断复制整个环；每批最多 8 条，介质等待不持有 log 锁。</li>
 <li>单 hart 之外需要 per-hart 环、合并序号和读取一致性新证明，本期明确不做。</li>
 </ul>
@@ -900,8 +910,9 @@ while (!err) {
 <div class="redline"><b>冻结、恢复与双槽提交方向已定，没有阻塞详细设计编码的开放决策。</b>但具体 flash 几何、reset reason、RAM 保持和磨损预算都是板级配置；目标 C sizeof、真实 ISR 抢占、FATAL seal WCET、暖复位、逐窗口掉电和介质寿命实测未完成前必须保持 draft/UNKNOWN，不能由主机模型推断目标硬件已经可靠。</div>
 
 <hr class="sep">
-<p class="foot">OSZ 记录式日志模块详细设计 · v1.1.1-draft · 2026-12-03<br>
-上游：架构 v0.19.0 §7 / ADR-R/S/V、全局母本 v1.12.0 §10 / §13.4；协作：arch v1.1.3、hwi v1.1.2、mem v2.10.1、task v1.3.1、sched v1.4.0、err v1.0.0。err 的 RAISE_LOG 先提交基本错误槽，再在锁外 push；log 失败只基本 raise 一次，不写第二条日志，最大递归深度为 1。首条 FATAL/panic 同锁冻结、48 B retained 快照头、暖复位 CRC 认证、BOOT 显式 release、DFX 任务双槽持久化和 archive pin 保持。typical RETAIN=y/PERSIST=n 的 log RAM 2112/2124 B，全局 5846/8816/5862/8832 B；PERSIST 再加 20 B，双槽原始下限 4192 B，实际分区依 board 几何。本文不读取旧实现反推目标设计，所有运行验收在执行前均保持 UNKNOWN。</p>
+<p>DFX编排边界：task只对FROZEN调用persist，BOOT只对RECOVERED调用persist并在OK后release；同一expected_seq最多3次。任何失败保持RAM现场，同快照未知提交重试仍按本文去重规则返回OK。</p>
+<p class="foot">OSZ 记录式日志模块详细设计 · v1.2.0-draft · 2026-12-04<br>新增16B osz_log_stats副本与DFX task/BOOT调用边界；
+上游：架构v0.25.0 §7/ADR-R/S/AB、全局母本v1.18.0；协作：arch v1.2.0、mem v2.13.0、task v1.7.0、err v1.0.3、DFX v1.0.0。首条FATAL/panic同锁冻结，48B retained头与暖复位CRC认证不变；DFX task处理FROZEN，BOOT处理RECOVERED且仅成功后release。typical RETAIN=y/PERSIST=n的log RAM 2112/2124B，全局6378/9396/6394/9412B；PERSIST再加20B，双槽原始下限4192B，实际几何依board。目标介质/复位/WCET/长稳UNKNOWN。</p>
 </section>
 
 </div>

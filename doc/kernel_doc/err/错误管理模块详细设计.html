@@ -11,7 +11,7 @@
 </style>
 </head>
 <body>
-<header class="hero"><div class="wrap"><h1>OSZ 错误管理模块 · 详细设计</h1><p class="sub">结构化错误码 · 首发根因保留 · 饱和计数 · 双通道留证</p><div class="meta"><span>版本：v1.0.2-draft</span><span>模块：kernel/comm/err</span><span>对应架构：v0.24.0</span><span>全局约定：v1.17.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span></div></div></header>
+<header class="hero"><div class="wrap"><h1>OSZ 错误管理模块 · 详细设计</h1><p class="sub">结构化错误码 · 首发根因保留 · 饱和计数 · 双通道留证</p><div class="meta"><span>版本：v1.0.3-draft</span><span>模块：kernel/comm/err</span><span>对应架构：v0.25.0</span><span>全局约定：v1.18.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 12c383d</span></div></div></header>
 <div class="wrap">
 <div class="kpis"><div class="kpi"><b>16 B</b><span>每上下文固定错误槽</span></div><div class="kpi"><b>N + 2</b><span>tid 直索引 + SYSTEM + ISR</span></div><div class="kpi"><b>O(1)</b><span>raise / read / clear</span></div><div class="kpi"><b>0 B</b><span>typical 相对既有错误槽 RAM 增量</span></div></div>
 <div class="toc"><h3>目录</h3><div class="grid"><a href="#m1">01 设计概述</a><a href="#m2">02 数据结构</a><a href="#m3">03 依赖设计</a><a href="#m4">04 资源与配置设计</a><a href="#m5">05 内部接口设计</a><a href="#m6">06 对外接口设计</a><a href="#m7">07 算法与流程设计</a><a href="#m8">08 实时性设计</a><a href="#m9">09 小型化设计</a><a href="#m10">10 错误处理与安全性设计</a><a href="#m11">11 可测试性设计</a></div></div>
@@ -121,7 +121,7 @@ typedef struct {
 <tr><td>ready 标志 / 动态注册表</td><td>0</td><td>0 B</td><td>不新增全局状态；启动顺序由契约保证</td></tr>
 <tr><td>证据队列 / 字符串缓存</td><td>0</td><td>0 B</td><td>复用既有 log 环；没有独立证据缓冲</td></tr>
 <tr><td>描述与策略表</td><td>12×D + 8×P + 文本</td><td>UNKNOWN</td><td>flash 由最终错误清单和 map 实测，不预签字节数</td></tr>
-<tr><td>全局 typical RAM</td><td>沿用架构 §12</td><td>5870/8856/5886/8872 B</td><td>含SWT控制24/40 B；PERSIST=y各再加20 B</td></tr>
+<tr><td>全局 typical RAM</td><td>沿用架构 §12</td><td>6378/9396/6394/9412 B</td><td>含SWT/Shell/DFX；PERSIST=y各再加20B，err自身仍288B</td></tr>
 </tbody></table></div>
 <h3>4.2 配置与启动</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:25%">配置</th><th style="width:34%">规则</th><th>裁剪结果</th></tr></thead><tbody>
@@ -275,7 +275,8 @@ uint8_t  osz_err_severity(uint32_t err, uint8_t phase);</code></pre>
 <tr><td>RV32 / QEMU / 真 ISR / 故障注入 / WCET / 长稳</td><td>UNKNOWN</td><td>后续按 F09～F12 补证，不以主机模型替代</td></tr>
 </tbody></table></div>
 </section>
-<div class="note"><b>Shell v1.0.0 错误契约：</b><code>OSZ_SS_SHELL=13</code>。0x0101..0x0106 依次表示 RX overflow、line too long、too many args、unknown command、TX timeout、output truncated。它们只在配置了对应诊断记录策略时写现有错误槽；协议行同时返回明确文本。Shell 查询 err 不改变槽，Ctrl-C 不记内核错误，所有错误记录都不得持有 UART TX 锁或导致自动 panic。</div>
-<p class="foot">OSZ 错误管理模块 · 详细设计 v1.0.2-draft · 对应架构 v0.24.0 / 母本 v1.17.0 · 2026-12-04。保留 SWT=10；新增 Shell=13 及 0x0101..0x0106 模块子码，复用既有固定错误槽、完整错误码和 describe/read 契约，不新增 ERR 控制 RAM。Shell RX/TX/行解析失败只按配置记录并继续接收，不清错、不自动 panic；err 命令是一致快照只读查询。目标 C、RV32、QEMU、故障注入与长稳 UNKNOWN。</p>
+<div class="note"><b>Shell v1.0.1 错误契约：</b><code>OSZ_SS_SHELL=13</code>。0x0101..0x0106 依次表示 RX overflow、line too long、too many args、unknown command、TX timeout、output truncated。它们只在配置了对应诊断记录策略时写现有错误槽；协议行同时返回明确文本。Shell 查询 err 不改变槽，Ctrl-C 不记内核错误，所有错误记录都不得持有 UART TX 锁或导致自动 panic。</div>
+<div class="note"><b>DFX v1.0.0错误契约：</b>OSZ_SS_DFX=12；子码1..5依次为EPITAPH_CORRUPT、RECOVERY_STUCK、PERSIST_FAILED、BAD_CONTEXT、GENERATION_AMBIGUOUS。fatal/double不写错误槽；BOOT/task可信上下文同会话最多基本raise一次，失败保持现场。</div>
+<p class="foot">OSZ 错误管理模块 · 详细设计 v1.0.3-draft · 对应架构 v0.25.0 / 母本 v1.18.0 · 2026-12-04。保留SWT=10、Shell=13；新增DFX=12子码1..5。DFX fatal不写err，恢复失败仅可信BOOT/task基本raise一次，不新增ERR控制RAM。目标C、RV32、QEMU、故障注入与长稳UNKNOWN。</p>
 </div>
 </body></html>

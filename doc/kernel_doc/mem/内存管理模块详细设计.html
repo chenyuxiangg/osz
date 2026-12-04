@@ -93,10 +93,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.12.0-draft</span>
+      <span>版本：v2.13.0-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.24.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.17.0 §4 / §5</span>
+      <span>对应架构：v0.25.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.18.0 §4 / §5</span>
       <span>日期：2026-12-04</span>
       <span>基线：main @ 231d041</span>
     </div>
@@ -889,8 +889,8 @@ static inline int sz_heap_ptr_ok(void *p)
 </table>
 </div>
 
-<div class="note"><b>Shell v1.0.0 对账：</b>自有 RX64+TX256+line128+argv32+控制块28，release 共508 B；debug 统计再加32 B，共540 B。另预留既有 task_2k 1 槽及2 KiB栈、EVT 1对象，均不新增四区物理容量。Shell=y 时 typical 四档为6378/9396/6394/9412 B，PERSIST=y 各加20 B，RETAIN=n 为6330/9348/6346/9364 B。</div>
-<div class="warn"><b>精确合计与架构 v0.24.0 §12 对齐。</b>mem 自身2990/5932 B；task、arch、hwi、DFX 等原其他项合计744/760 B；SWT 控制块24/40 B；Shell 自有控制与缓冲508/540 B。Shell=y 时无 log单策略4266/7272 B，运行时4282/7288 B；RETAIN log为2112/2124 B，因此总账6378/9396/6394/9412 B，PERSIST再各加20 B，RETAIN=n为6330/9348/6346/9364 B。对象区2112 B与任务执行栈、应用slab同属四区，不重复加入静态元数据。BRINGUP、arch独立栈、flash及实际map仍按各自口径或UNKNOWN处理。</div>
+<div class="note"><b>Shell v1.0.1 / DFX v1.0.0 对账：</b>DFX再预留1个既有task_2k，不占EVT，三服务启用时应用task_2k=3，物理四区不变。自有 RX64+TX256+line128+argv32+控制块28，release 共508 B；debug 统计再加32 B，共540 B。另预留既有 task_2k 1 槽及2 KiB栈、EVT 1对象，均不新增四区物理容量。Shell=y 时 typical 四档为6378/9396/6394/9412 B，PERSIST=y 各加20 B，RETAIN=n 为6330/9348/6346/9364 B。</div>
+<div class="warn"><b>精确合计与架构 v0.25.0 §12 对齐。</b>mem 自身2990/5932 B；task、arch、hwi、DFX 等原其他项合计744/760 B；SWT 控制块24/40 B；Shell 自有控制与缓冲508/540 B。Shell=y、DFX=y时无log单策略4270/7276 B，运行时4286/7292 B（含omitted4B）；DFX=n再减84 B；RETAIN log为2112/2124 B，LOG=y同时移除omitted4B，因此总账6378/9396/6394/9412 B，PERSIST再各加20 B，RETAIN=n为6330/9348/6346/9364 B。对象区2112 B与任务执行栈、应用slab同属四区，不重复加入静态元数据。BRINGUP、arch独立栈、flash及实际map仍按各自口径或UNKNOWN处理。</div>
 
 <h3>4.7 链接脚本要提供的段</h3>
 <p>四区必须能由链接器分别定址，否则“整体搬到最快那片”做不到。脚本侧要导出四个边界符号，本模块在 <code>osz_mem_init</code> 里读：</p>
@@ -1951,7 +1951,7 @@ return osz_panic(OSZ_E(OSZ_SS_MEM, OSZ_ERR_SWAP_EXHAUST));</code></pre>
 <tbody>
 <tr><td>记录错误码</td><td>静态 18 槽</td><td>池可能正是失败的那个</td></tr>
 <tr><td>打印现场</td><td>panic 静态 buf</td><td>printf 内部可能调 malloc</td></tr>
-<tr><td>保存墓志铭</td><td><code>.noinit</code> 16×5 = 80 B</td><td>复位后还要能读，必须在非初始化段；arch 只写 magic/mcause/mepc/mtval</td></tr>
+<tr><td>保存墓志铭</td><td><code>.noinit</code> 16×5 = 80 B</td><td>复位后还要能读，必须在非初始化段；arch只写tag/mcause/mepc/mtval；4条普通环+1条double专用</td></tr>
 <tr><td>上报 DFX</td><td>只写计数器</td><td>不产生事件对象</td></tr>
 </tbody>
 </table>
@@ -2105,7 +2105,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块 · 详细设计 v2.12.0-draft · 对应架构 v0.24.0 / 母本 v1.17.0 · 2026-12-04。保留 swt v1.0.0 对账并新增 Shell v1.0.0：自有 RX/TX/line/argv/控制块 release/debug=508/540 B，任务槽、2 KiB栈和EVT均复用既有四区预算。对象区2112 B、固定对象+任务栈+应用slab 41648 B不变；Shell=y typical 四档6378/9396/6394/9412 B。mem 只提供只读统计/泄漏导出，不感知 UART、命令或TX背压。目标 C、RV32 map、QEMU、WCET、故障注入与长稳 UNKNOWN。</p>
+<p class="foot">OSZ内存管理模块 · 详细设计v2.13.0-draft · 对应架构v0.25.0/母本v1.18.0 · 2026-12-04。同步DFX摘要tag布局、task_2k配额与LOG=0 omitted4B；对象区2112B、固定对象+任务栈+应用slab41648B不变，typical四档6378/9396/6394/9412 B。mem自身算法与RAM不变，目标C/RV32 map/QEMU/WCET/故障注入/长稳UNKNOWN。</p>
 </section>
 
 </div>
