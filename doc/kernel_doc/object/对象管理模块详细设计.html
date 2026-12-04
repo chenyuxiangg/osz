@@ -33,7 +33,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f
 <header class="hero"><div class="wrap">
 <h1>OSZ 对象管理模块 · 详细设计</h1>
 <p class="sub">固定池槽 + 20 bit 代际：两段创建发布、先摘链后失效、可验证回收</p>
-<div class="meta"><span>版本：v1.0.5-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.22.0</span><span>全局约定：v1.15.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 5464b98</span></div>
+<div class="meta"><span>版本：v1.0.6-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.23.0</span><span>全局约定：v1.16.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span></div>
 </div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -84,7 +84,7 @@ typedef struct osz_obj {
     uint8_t  type;          /* OSZ_OT_*，与槽表 type 相同 */
     uint8_t  state;         /* INIT / ALIVE / DEGRADED / DEAD */
     uint16_t owner;         /* domain(4) | id(12)，创建后不可转让 */
-    uint32_t reserved;      /* 非 TASK=0；TASK[7:0]=base、[15:8]=held，object 不解释 */
+    uint32_t reserved;      /* 非TASK且非SWT=0；TASK=base/held；SWT私有，object不解释 */
 } osz_obj_t;                /* RV32 = 8 B【算】 */
 
 BUILD_BUG_ON(sizeof(osz_obj_t) != 8);
@@ -245,7 +245,7 @@ BUILD_BUG_ON(sizeof(sz_slot_t) != (OSZ_DEBUG ? 16 : 12));</code></pre>
 <tr><td>107 条内核槽表</td><td>1284 B</td><td>1712 B</td><td>否；仅修正状态值和首代</td></tr>
 <tr><td>隔离记录与 head/count</td><td>0 B</td><td>858 B</td><td>否，mem 已有</td></tr>
 <tr><td>object 独立控制块 / 全局链 / refcnt</td><td>0 B</td><td>0 B</td><td>明确不增加</td></tr>
-<tr><td><b>全局合计</b></td><td><b>5846 / 5862 B</b></td><td><b>8816 / 8832 B</b></td><td><b>不变</b>；分别对应单策略 / 运行时策略，RETAIN=y、PERSIST=n</td></tr>
+<tr><td><b>全局合计</b></td><td><b>5870 / 5886 B</b></td><td><b>8856 / 8872 B</b></td><td><b>+24 / +40 B</b>；新增SWT控制块，对象载荷在四区另计</td></tr>
 </tbody></table></div>
 <p>PERSIST=y 在上述四个总数上各加 20 B；RETAIN=n、LOG=0 继续服从架构 §12。对象区、任务执行栈和 arch 三条独立栈不在这张四区外元数据表重复计算。</p>
 <h3>4.3 配置派生</h3>
@@ -288,7 +288,7 @@ uint32_t sz_obj_retire_locked(osz_hdl_t h, uint8_t expected_type,
 <tr><td>degrade</td><td>ALIVE→DEGRADED；普通解析从此拒绝，诊断可读取</td><td>不自动摘链、不销毁、不自动恢复</td><td>对象头先写，槽表状态后写；仍计 used。TASK/IPC 调用前须由子类停止服务或摘除运行关系，不能只改标签</td></tr>
 <tr><td>retire_locked</td><td>对象头 DEAD、gen=next(gen)、used--；debug 入 QUAR，release 直接 DEAD</td><td>不摘 ready/wait/delay/pend，不 free heap，不擦整个任务栈</td><td>调用前必须由子类完成全量摘链；仅执行一次</td></tr>
 </tbody></table></div>
-<div class="note"><b>reserved 与 MTX 删除边界：</b>非 TASK 对象的 reserved 必须为 0；TASK obj.reserved[7:0] 由 task 用作 base_priority、[15:8] 用作 mutex_held，高16位为0，object不解释业务位域，MTX只能通过task适配器修改。MTX 的 obj.owner 只授权对象删除，owner_tid 才表示锁 owner；wait_max 和 PI effective 均由 MTX/task 专用契约处理。MTX 在 recursion!=0 或 W!=0 时由子类返回 MUTEX/BUSY，FREE+W=0 才进入 object retire；直接 handoff 后新 owner 由 mutex_held 保护，object 不处理 GRANTED/consume，也不自动 unlock。</div>
+<div class="note"><b>reserved 与 MTX 删除边界：</b>非 TASK 且非 SWT 对象的 reserved 必须为 0；SWT 使用 §6.5 私有位域；TASK obj.reserved[7:0] 由 task 用作 base_priority、[15:8] 用作 mutex_held，高16位为0，object不解释业务位域，MTX只能通过task适配器修改。MTX 的 obj.owner 只授权对象删除，owner_tid 才表示锁 owner；wait_max 和 PI effective 均由 MTX/task 专用契约处理。MTX 在 recursion!=0 或 W!=0 时由子类返回 MUTEX/BUSY，FREE+W=0 才进入 object retire；直接 handoff 后新 owner 由 mutex_held 保护，object 不处理 GRANTED/consume，也不自动 unlock。</div>
 <h3>5.3 回收与遍历</h3>
 <div class="sig">uint32_t sz_obj_quar_expire_locked(uint8_t pool_id);
 uint32_t sz_obj_walk_one(uint16_t *cursor, sz_obj_info_t *out);
@@ -346,6 +346,14 @@ uint32_t sz_obj_pool_stat(uint8_t pool_id, sz_obj_pool_stat_t *out);</div>
 <h3>6.4 错误返回与输出参数</h3>
 <p>所有创建入口先验证 out，再在其余校验前把 <code>*out=OSZ_H_NULL</code>；resolve/ref 失败把输出视图清零。成功返回 0，失败返回 <code>OSZ_E(OSZ_SS_OBJECT, reason)</code>。任何失败都不留下“看似可用”的半初始化句柄。</p>
 <div class="warn"><b>get_info/ref 成功不是存活租约。</b>函数返回后另一个上下文可以立即销毁对象；调用方要操作载荷，必须在同一临界区使用 resolve_locked 返回的指针，或再次通过句柄进入类型专用 API。</div>
+<h3>6.5 SWT reserved 位域与回调退休边界</h3>
+<p>object 仍把 <code>obj.reserved</code> 视为模块私有 u32，不参与通用对象机。SWT v1.0.0 将其定义为 [23:0]=reload_ticks、[24]=active、[25]=periodic、[27:26]=cb_state（0 IDLE / 1 PENDING / 2 RUNNING）、[28]=dirty，[31:29]=0；object 不做位域解释。</p>
+<div class="tbl-wrap"><table><thead><tr><th>SWT 状态</th><th>object 可见规则</th><th>模块前置条件</th></tr></thead><tbody>
+<tr><td>ARMED</td><td>SWT delete 可进入 retire</td><td>先同锁摘 delta 队列，后续节点补偿</td></tr>
+<tr><td>PENDING</td><td>SWT delete 可进入 retire</td><td>先取消待回调，清 expiry_seq/dirty</td></tr>
+<tr><td>RUNNING</td><td>delete 返回 SWT/BUSY，不 retire、不 bump gen</td><td>daemon 锁外 callback 返回后必须仍按 h+gen 找到同对象</td></tr>
+<tr><td>单次已到期</td><td>active=0，可 delete</td><td>PENDING 仍需按上一条取消</td></tr>
+<tr><td>OSZ_SWT=n</td><td>pool8 不注册，SWT 操作 NOSYS</td><td>不得残留 daemon、EVT 或 delay 控制块</td></tr></tbody></table></div>
 </section>
 
 <section id="m7">
@@ -713,7 +721,7 @@ quar_expire_locked(pid):
 </ol>
 </section>
 
-<p class="foot">OSZ 对象管理模块详细设计 v1.0.5-draft · 2026-12-04 · 上游架构v0.22.0 / ADR-D/E/J/K/N/T/U/V/W/X/Y · 母本v1.15.0 / mem v2.10.4 / err v1.0.0。对象头8 B、池描述符16 B、槽表release/debug12/16 B；首代gen=1、INIT→ALIVE单点发布、子类先摘链后retire。非TASK reserved恒0；TASK obj.reserved[7:0]=base_priority、[15:8]=mutex_held，object不解释。mtx v1.1.0在recursion!=0或W!=0时BUSY，FREE+W=0才retire，obj.owner与锁owner_tid不混用；wait_max、传递PI和READY重排均不扩展object职责，W=Q/G=0。task v1.6.0 TCB44与量产总账5846/8816/5862/8832 B不变。RV32 sizeof/map、真实ISR、故障注入、QEMU、长稳与WCET未执行前均为UNKNOWN</p>
+<p class="foot">OSZ 对象管理模块 · 详细设计 v1.0.6-draft · 对应架构 v0.23.0 / 母本 v1.16.0 · 2026-12-04。新增 SWT=type6/pool8：32 B 载荷，obj.reserved 为 SWT 私有 reload24/active/periodic/cb_state/dirty 位域，object 不解释。SWT delete 前由模块摘 delta、取消 PENDING；RUNNING delete=BUSY，包括自删除，保证 callback 返回后仍按 handle+gen 收口。OSZ_SWT=n 时 pool8 不注册。通用 resolve/create/publish/retire、TYPE/STATE/STALE、owner 与单 hart 同锁原子语义不变。</p>
 </div>
 </body>
 </html>

@@ -93,12 +93,12 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.10.4-draft</span>
+      <span>版本：v2.11.0-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.22.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.15.0 §4 / §5</span>
+      <span>对应架构：v0.23.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.16.0 §4 / §5</span>
       <span>日期：2026-12-04</span>
-      <span>基线：main @ 860eb99</span>
+      <span>基线：main @ 231d041</span>
     </div>
   </div>
 </header>
@@ -221,7 +221,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
   <rect x="40" y="56" width="150" height="86" rx="8" fill="#e8f0f9" stroke="#145c9e"/>
   <text x="115" y="80" font-size="12" fill="#123c63" text-anchor="middle" font-weight="700">内核对象区</text>
   <text x="115" y="99" font-size="10" fill="#3a4454" text-anchor="middle">.osz_kobj</text>
-  <text x="115" y="116" font-size="10" fill="#5c6675" text-anchor="middle">1856 B / typical</text>
+  <text x="115" y="116" font-size="10" fill="#5c6675" text-anchor="middle">2112 B / typical</text>
   <text x="115" y="132" font-size="9.5" fill="#7a8494" text-anchor="middle">池 0,5,6,7,8</text>
 
   <rect x="200" y="56" width="230" height="86" rx="8" fill="#eef7f2" stroke="#1d7a54"/>
@@ -564,7 +564,7 @@ BUILD_BUG_ON(BRINGUP_TASK_MAX &gt; 255);</code></pre>
 <tr><td><code>osz_cfg.h</code></td><td>构建生成</td><td><b>强</b></td><td><code>OSZ_POOL_NR</code>、各区容量、<code>OSZ_DEBUG</code>、BRINGUP 三项容量配置</td></tr>
 <tr><td><code>dlink.h</code></td><td>kernel/struct</td><td>弱（仅 heap 可选）</td><td>仅当堆保留链表实现时需要；新模型不用</td></tr>
 <tr><td><code>sched.h</code></td><td>kernel/base/schedule</td><td>仅上层</td><td>上层锁外调用 <code>sz_cur_id()</code> 后传 caller；mem 不直接包含/调用</td></tr>
-<tr><td><code>tick.h</code></td><td>kernel/drivers/hwi</td><td>仅上层</td><td>上层锁外调用 <code>osz_tick_ms()</code> 后传 now_ms；hwi v1.1.2 仍是唯一毫秒时间源</td></tr>
+<tr><td><code>tick.h</code></td><td>kernel/drivers/hwi</td><td>仅上层</td><td>上层锁外调用 <code>osz_tick_ms()</code> 后传 now_ms；hwi v1.1.3 仍是唯一毫秒时间源</td></tr>
 <tr><td><code>panic.h</code></td><td>kernel/comm</td><td>弱</td><td>断言失败与堆损坏时的停机上报告</td></tr>
 </tbody>
 </table>
@@ -676,6 +676,13 @@ endif</code></pre>
 <div class="redline">
 <b>禁止出现的环：mem → sched → task → mem。</b>这个环在真实代码里很容易形成——任务创建要内存，调度要任务结构。打破办法是<b>让调度侧只暴露一个只读函数</b> <code>sz_cur_id()</code>，它不调用任何内存接口，也不依赖任务是否已创建。一旦有人往 <code>sz_cur_id()</code> 里加“当前任务对象指针是否有效”的判断，环就闭合了，链接期不会报错，只在某个初始化顺序下崩。
 </div>
+<h3>3.6 SWT 固定池与服务资源预留</h3>
+<p>pool8 槽仍从 object 固定对象区取得，不使用 mem slot_ctrl。SWT 的 32 B 载荷为 obj8 + sortlink12 + callback4 + arg4 + expiry_seq4，守卫位于 32，槽长 36 B；16 槽共 576 B。SWT 控制块 release/debug=24/40 B，另计全局控制 RAM。对象区由 1856 增至 2112 B，107 槽及槽表尺寸不变。</p>
+<div class="tbl-wrap"><table><thead><tr><th>资源</th><th>归属</th><th>mem 边界</th></tr></thead><tbody>
+<tr><td>SWT daemon</td><td>既有 task_2k 预留 1 槽，2 KiB 栈</td><td>不新增栈区，应用 task_2k 配额减 1</td></tr>
+<tr><td>wake EVT</td><td>既有 pool6 预留 1 对象</td><td>不新增 EVT 区，typical 应用 EVT 配额减为 9</td></tr>
+<tr><td>callback</td><td>daemon 锁外执行</td><td>mem 不提供动态 worker/回调 FIFO，无 ISR zalloc/free</td></tr>
+<tr><td>OSZ_SWT=n</td><td>pool8 slot_cnt=0，daemon/EVT/控制块移除</td><td>槽表按 91 槽重算，具体构建 map 仍 UNKNOWN</td></tr></tbody></table></div>
 </section>
 
 <!-- ================= 04 ================= -->
@@ -754,9 +761,9 @@ endif</code></pre>
 </table>
 </div>
 
-<div class="note"><b>pool7 正式签发：</b>MTX 载荷为 obj8+wait16+owner_tid1+recursion1+wait_max1+reserved1=28 B，含守卫槽32 B、typical 10槽320 B；递归1..255、FIFO直接交接、完整传递PI，W=Q/G=0。TASK obj.reserved[7:0]=base_priority、[15:8]=mutex_held，高16位为0，其他对象reserved仍为0，TCB44与全局typical RAM不变；PI使用有界迭代扫描，O(N×(M+Q))，WCET未测前UNKNOWN。</div>
+<div class="note"><b>pool7 正式签发：</b>MTX 载荷为 obj8+wait16+owner_tid1+recursion1+wait_max1+reserved1=28 B，含守卫槽32 B、typical 10槽320 B；递归1..255、FIFO直接交接、完整传递PI，W=Q/G=0。TASK obj.reserved[7:0]=base_priority、[15:8]=mutex_held，高16位为0，除SWT外其他对象reserved仍为0，TCB44与全局typical RAM不变；PI使用有界迭代扫描，O(N×(M+Q))，WCET未测前UNKNOWN。</div>
 
-<p>分区小计：内核对象区 <code>576+320+320+320+320 = 1856 B</code>，栈区 <code>4288+12576+8288+8240 = 33392 B</code>，应用 slab <code>6144 B</code>，三者合计 <b>41392 B，约 41.4 KB</b>。typical 的 32 KB 不足——这就是为什么典型的四套预设里，<code>typical</code> 实际对应的是 <b>48~64 KB 区间的下沿</b>，32 KB 只能跑 minimal 的配置。这个差异已在 §14 的未闭环项里标出。</p>
+<p>分区小计：内核对象区 <code>576+320+320+320+576 = 2112 B</code>，栈区 <code>4288+12576+8288+8240 = 33392 B</code>，应用 slab <code>6144 B</code>，三者合计 <b>41648 B，约 41.4 KB</b>。typical 的 32 KB 不足——这就是为什么典型的四套预设里，<code>typical</code> 实际对应的是 <b>48~64 KB 区间的下沿</b>，32 KB 只能跑 minimal 的配置。这个差异已在 §14 的未闭环项里标出。</p>
 
 <h3>4.4 应用 slab 配额</h3>
 <p>6 KB 总量按实测分布切，<b>不是等分</b>。初始槽数按 36:60:36:6 试配（约 6:10:6:1）：</p>
@@ -882,9 +889,7 @@ static inline int sz_heap_ptr_ok(void *p)
 </table>
 </div>
 
-<div class="warn">
-<b>精确合计与架构 v0.18.0 §12 对齐。</b>本表只统计量产固定池及对象/静态控制块，内存模块自身仍为 2990 / 5932 B；加上任务控制块 320 B、arch context 256 B、arch rt 8 B、任务 <code>min_sp</code> 64 B、DFX 墓志铭环 80 B 与 hwi 固定状态 16 / 32 B，无 log 的单策略基线为 <b>3734 / 6692 B</b>，启用运行时策略框架为 3750 / 6708 B。typical LOG=y、RETAIN=y、PERSIST=n 的 log 为记录环 2048 B + 控制块 16/28 B + retained 头 48 B，即 <b>2112 / 2124 B</b>；单策略总账 <b>5846 / 8816 B</b>，运行时策略 <b>5862 / 8832 B</b>。PERSIST=y 再各加 20 B，分别为 <b>5866 / 8836 / 5882 / 8852 B</b>；RETAIN=n 保持旧 5798/8768/5814/8784 B，LOG=0 完整扣除 log 项。双槽介质按 log §4.4 和 board 几何另计，不占 RAM。hwi typical 33 项路由表 528 B 位于 flash；driver cb/cb_arg 每启用实例 8 B 归驱动。reader/archive 工作区归 log 调用方。arch 调度/中断/异常栈另计 4096 B，任务执行栈按四区预算另计。typical 槽数仍为 107，对象区 94 槽与栈区 13 槽守卫不重复记账。BRINGUP 的 TCB、context、换栈记录、公共运行区和后备区按 §4.8 另算，不混入本表。
-</div>
+<div class="warn"><b>精确合计与架构 v0.23.0 §12 对齐。</b>mem 自身2990/5932 B；task、arch、hwi、DFX 等原其他项合计744/760 B；新增 SWT 控制块24/40 B。无 log单策略3758/6732 B，运行时3774/6748 B；RETAIN log为2112/2124 B，因此总账5870/8856/5886/8872 B，PERSIST再各加20 B，RETAIN=n为5822/8808/5838/8824 B。对象区2112 B与任务执行栈、应用slab同属四区，不重复加入静态元数据。OSZ_SWT=n相对旧预留基线减去pool8守卫64 B、槽表192/256 B及SWT控制24/40 B，得到5566/8456/5582/8472 B；相对本版SWT=y则减少304/400 B。BRINGUP、arch独立栈、flash及实际map仍按各自口径或UNKNOWN处理。</div>
 
 <h3>4.7 链接脚本要提供的段</h3>
 <p>四区必须能由链接器分别定址，否则“整体搬到最快那片”做不到。脚本侧要导出四个边界符号，本模块在 <code>osz_mem_init</code> 里读：</p>
@@ -2101,7 +2106,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 </div>
 
 <hr class="sep">
-<p class="foot">OSZ 内存管理模块详细设计 · v2.10.4-draft · 2026-12-04<br>全局约定见母本v1.15.0；架构决策见v0.22.0 ADR-M/N/O/P/Q/R/S/T/U/V/W/X/Y。mtx v1.1.0 pool7签发28 B MTX+4 B守卫，typical320 B；wait_max复用原reserved[0]，TASK obj.reserved拆为base_priority+mutex_held，TCB44、guard@44/stack@48、BRINGUP48和四档槽长不变。完整PI不新增动态节点、持锁数组或RAM，但采用O(N×(M+Q))有界迭代刷新，不得把RAM零增长解释为WCET不变。mem自身2990/5932 B不变，全局typical RETAIN=y/PERSIST=n仍为5846/8816/5862/8832 B，PERSIST再各加20 B。mem只拥有池、槽表、位图和物理存储；object v1.0.5管生命周期，task v1.6.0管effective与READY重排，sched v1.5.0管策略。目标RV32 map、ISR并发、最大PI链WCET、故障注入、长稳、栈/flash未执行前仍为UNKNOWN</p>
+<p class="foot">OSZ 内存管理模块 · 详细设计 v2.11.0-draft · 对应架构 v0.23.0 / 母本 v1.16.0 · 2026-12-04。新增 swt v1.0.0 对账：pool8 为 32 B 载荷、36 B/槽、16 槽 576 B，控制块 24/40 B；对象区 2112 B，固定对象+任务栈+应用 slab 为 41648 B，typical 四档 5870/8856/5886/8872 B。daemon 预留既有 task_2k 1 槽、wake 预留既有 EVT 1 对象，不增加总池/栈 RAM，但应用配额各减 1。mem 仍不解释 reserved、不解析定时器状态、不提供动态 worker。目标 C、RV32 map、QEMU、WCET、故障注入与长稳 UNKNOWN。</p>
 </section>
 
 </div>

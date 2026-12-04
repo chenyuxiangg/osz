@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSZ 软件定时器模块详细设计 v1.0.0</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2027;--muted:#5c6675;--line:#e2e6ec;--accent:#145c9e;--accent-soft:#e8f0f9;--red:#c0392b;--red-soft:#fdeeec;--green:#1d7a54;--green-soft:#e9f5ef;--amber:#a05a00;--amber-soft:#fdf3e4}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}.wrap{max-width:1080px;margin:0 auto;padding:0 22px 72px}header.hero{background:linear-gradient(135deg,#123c63 0%,#145c9e 55%,#1c7a9c 100%);color:#fff;padding:44px 0 38px;margin-bottom:26px}header.hero .wrap{padding-bottom:0}.hero h1{font-size:1.9rem;margin:0 0 10px;letter-spacing:.5px;font-weight:650}.hero .sub{font-size:1.02rem;opacity:.9;margin:0 0 18px}.meta{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:.82rem;opacity:.92}.meta span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);padding:3px 10px;border-radius:999px}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}.kpi{border:1px solid var(--line);border-radius:10px;background:#fbfcfe;padding:12px;text-align:center}.kpi b{display:block;font-size:1.35rem;color:var(--accent)}.kpi span{font-size:.78rem;color:var(--muted)}.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:26px}.toc h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);letter-spacing:.08em}.toc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 18px}.toc a{color:var(--accent);text-decoration:none;font-size:.9rem;padding:2px 0;display:block}.toc a:hover{text-decoration:underline}section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 28px;margin-bottom:22px}section h2{font-size:1.18rem;margin:0 0 6px;padding-left:12px;border-left:4px solid var(--accent);line-height:1.5}section h2 .no{color:var(--accent);margin-right:6px}section h3{font-size:1.02rem;margin:24px 0 8px;color:#243044}section p{margin:10px 0}.lead{color:var(--muted);font-size:.94rem;margin:-2px 0 14px;padding-left:12px}.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px}th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}th{background:#eef2f7;font-weight:600;color:#26313f;white-space:nowrap}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f3f6;border:1px solid #e4e8ee;border-radius:5px;padding:1px 5px;font-size:.86em;color:#24313f}pre{background:#f6f8fa;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:14px 0}pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.68}.note{background:var(--accent-soft);border-left:4px solid var(--accent);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.redline{background:var(--red-soft);border-left:4px solid var(--red);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.redline b{color:var(--red)}.ok{background:var(--green-soft);border-left:4px solid var(--green);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.warn{background:var(--amber-soft);border-left:4px solid var(--amber);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.svgbox{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#fbfcfd;padding:12px;margin:18px 0}.svgbox figcaption{font-size:.82rem;color:var(--muted);text-align:center;margin-top:6px}svg{display:block;width:100%;height:auto}ul,ol{margin:10px 0 10px 20px}li{margin:5px 0}.sig{background:#f6f8fa;border:1px solid var(--line);border-left:3px solid var(--accent);padding:10px 14px;margin:12px 0;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.84rem;white-space:pre-wrap;overflow-x:auto}.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:10px}@media(max-width:820px){.toc .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){body{font-size:15px}.wrap{padding:0 14px 48px}header.hero{padding:30px 0 26px}.hero h1{font-size:1.45rem}section{padding:20px 16px;border-radius:12px}section h2{font-size:1.06rem}table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}.svgbox svg{width:760px;max-width:none}pre{padding:11px 12px}.kpis{grid-template-columns:1fr 1fr}}@media print{body{background:#fff}.wrap{padding-bottom:0}.note,.redline,.ok,.warn,.svgbox,.toc,.kpi{break-inside:avoid}pre{break-inside:auto}tr,td,th{break-inside:avoid}h2,h3{break-after:avoid}section{break-inside:auto;border:none;padding:0;margin-bottom:0}header.hero{padding:20px 0 16px;margin-bottom:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}a{color:inherit;text-decoration:none}.foot{font-size:.72rem}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero"><h1>OSZ 软件定时器模块 · 详细设计</h1>
+<p class="sub">单次 / 周期 · 到期相位保持 · 延迟回调 · 有界合并 · 生命周期单赢家</p>
+<div class="meta"><span>版本：v1.0.0-draft</span><span>模块：kernel/base/softtimer</span><span>对应架构：v0.23.0</span><span>全局约定：v1.16.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span></div></header>
+<div class="kpis"><div class="kpi"><b>32 B</b><span>SWT 固定载荷，另有 4 B 槽守卫</span></div><div class="kpi"><b>16 槽</b><span>pool8 / type6 / SS_SWT=10</span></div><div class="kpi"><b>0</b><span>动态 worker、堆分配与 ISR 回调</span></div><div class="kpi"><b>1+1</b><span>每定时器至多 1 运行 + 1 合并待办</span></div></div>
+<nav class="toc"><h3>目录</h3><div class="grid"><a href="#s1">01 设计概述</a><a href="#s2">02 数据结构</a><a href="#s3">03 依赖设计</a><a href="#s4">04 资源与配置</a><a href="#s5">05 内部接口</a><a href="#s6">06 对外接口</a><a href="#s7">07 算法与流程</a><a href="#s7a">07A 回调与并发</a><a href="#s8">08 实时性设计</a><a href="#s9">09 小型化设计</a><a href="#s10">10 错误与安全</a><a href="#s11">11 可测试性设计</a></div></nav>
+
+<section id="s1"><h2><span class="no">01</span>设计概述</h2>
+<p class="lead">SWT 把硬件 tick 变成单次或周期软件到期事件。tick ISR 只维护差值队列和回调状态；任意应用函数指针只能由唯一 SWT 服务任务在锁外执行。</p>
+<div class="redline"><b>旧实现不是目标契约。</b>当前 softtime.c 的 worker 获取函数恒返 NULL、服务任务忙等、到期路径动态 zalloc、单次定时器仍重装、create/delete 存在锁外返回和重复 start/stop 窗口。本版重新签发，不宣称旧 API 或旧行为兼容。</div>
+<div class="tbl-wrap"><table><thead><tr><th>范围</th><th>本版签发</th><th>明确不承诺</th></tr></thead><tbody>
+<tr><td>时间语义</td><td>毫秒输入按 OSZ_TICK_HZ 向上换 tick；1..0xFFFFFF tick；单拍推进</td><td>日历时间、硬件丢拍恢复、绝对 ms 永不回绕</td></tr>
+<tr><td>定时模式</td><td>ONESHOT / PERIODIC；创建后模式固定</td><td>运行期切换模式、动态回调链</td></tr>
+<tr><td>回调</td><td>唯一服务任务、expiry_seq 顺序、周期按原相位重装</td><td>每次到期必对应一次回调、并行回调、ISR 回调</td></tr>
+<tr><td>生命周期</td><td>对象句柄/gen；stop、delete、tick、dispatch 的同锁收口</td><td>回调运行中强制取消或自删除</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>候选</th><th>机制</th><th>决定性代价</th><th>裁决</th></tr></thead><tbody>
+<tr><td>A · ISR 直接回调</td><td>到期即调用 func(arg)，对象可保持 28 B</td><td>任意应用执行时间进入 tick，违反 hwi/task 红线</td><td><b>否决</b></td></tr>
+<tr><td>B · 动态 worker FIFO</td><td>每次到期分配节点，服务任务取出</td><td>ISR 可 NOMEM、重复节点无界、删除后 UAF</td><td><b>否决</b></td></tr>
+<tr><td>C · 池扫描 + seq + 合并</td><td>定时器保留 PENDING/RUNNING/DIRTY，服务任务扫 pool8 选最老 seq</td><td>每次回调选择 O(S)，S≤16；回调可合并</td><td><b>采用</b>：零动态节点且关闭无界积压</td></tr>
+<tr><td>D · 每定时器双链表节点</td><td>delay 与 callback 各一节点，可独立排队</td><td>对象与全局 RAM 继续增长，仍需解决重复到期</td><td>保留为未来严格逐次回调 ADR，不进入本版</td></tr></tbody></table></div>
+<div class="svgbox"><svg viewBox="0 0 920 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="软件定时器分层"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif">
+<rect x="35" y="35" width="190" height="82" rx="9" fill="#eef4fa" stroke="#145c9e"/><text x="130" y="68" text-anchor="middle" font-size="14" font-weight="700">CLINT / hwi tick</text><text x="130" y="94" text-anchor="middle" font-size="11">每次 ISR 只推进一拍</text>
+<rect x="365" y="35" width="190" height="82" rx="9" fill="#fff7e8" stroke="#a05a00"/><text x="460" y="68" text-anchor="middle" font-size="14" font-weight="700">SWT tick</text><text x="460" y="94" text-anchor="middle" font-size="11">delta / reload / PENDING</text>
+<rect x="695" y="35" width="190" height="82" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="790" y="68" text-anchor="middle" font-size="14" font-weight="700">SWT 服务任务</text><text x="790" y="94" text-anchor="middle" font-size="11">锁外执行唯一回调</text>
+<path d="M225 76h130" stroke="#145c9e" stroke-width="2"/><path d="M355 76l-10-6v12z" fill="#145c9e"/><path d="M555 76h130" stroke="#1d7a54" stroke-width="2"/><path d="M685 76l-10-6v12z" fill="#1d7a54"/>
+<rect x="120" y="175" width="680" height="70" rx="9" fill="#fdeeec" stroke="#b42318"/><text x="460" y="205" text-anchor="middle" font-size="13" font-weight="700">ISR 不执行 func，不分配 worker，不等待服务任务</text><text x="460" y="230" text-anchor="middle" font-size="11">EVT 只负责唤醒；pool8 + expiry_seq 才是待回调系统记录源</text></g></svg><figcaption>图 1　硬件时间、到期状态机与应用回调的强制分层。</figcaption></div>
+<div class="tbl-wrap"><table><thead><tr><th>旧证据</th><th>当前源码事实</th><th>新契约如何关闭反例</th></tr></thead><tbody>
+<tr><td>softtime.c:16-29</td><td>inner_get_next_swt_woker 恒返 NULL</td><td>pool8 PENDING 是唯一记录源，dispatch_one 有明确返回</td></tr>
+<tr><td>softtime.c:31-44</td><td>空队列 continue 忙等，完成后 free worker</td><td>EVT 永久等待；无 worker 分配/释放</td></tr>
+<tr><td>softtime.c:124-147</td><td>ISR 内 zalloc，所有模式均按 load 重装</td><td>ONESHOT 停武装；PERIODIC 相位重装；状态合并</td></tr>
+<tr><td>softtime.c:150-240</td><td>void start/stop/ctrl，缺 ALIVE/gen 与状态检查</td><td>全部句柄化并返回结构化错误，非法迁移零副作用</td></tr></tbody></table></div>
+<div class="note"><b>本版交付边界：</b>这是目标详细设计与主机模型，不是目标 C 已完成。RV32 sizeof/map、真实 hwi/EVT/task 联动、QEMU、回调故障注入和长稳仍为 UNKNOWN。</div></section>
+
+<section id="s2"><h2><span class="no">02</span>数据结构</h2>
+<p class="lead">对象利用现有 obj.reserved 保存 reload 与状态位域，新增的只有 expiry_seq。定时器节点、回调身份和参数都随 pool8 槽固定存储。</p>
+<pre><code>typedef struct {                    /* RV32 目标布局 */
+    osz_obj_t       obj;            /* 0..7：reserved 为 SWT 私有位域 */
+    osz_sortlink_t  link;           /* 8..19：list 8 B + delta 4 B */
+    osz_swt_cb_t    callback;       /* 20..23：仅服务任务锁外调用 */
+    void           *arg;            /* 24..27：生命周期归应用 */
+    uint32_t        expiry_seq;     /* 28..31：PENDING 发布顺序 */
+} osz_swt_t;                        /* 32 B；守卫@32，槽长 36 B */</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th>偏移</th><th>字段</th><th>大小</th><th>唯一写者与语义</th></tr></thead><tbody>
+<tr><td>0..7</td><td>obj</td><td>8</td><td>object 管身份；SWT 经专用访问器使用 reserved</td></tr>
+<tr><td>8..19</td><td>link</td><td>12</td><td>SWT 独占；ARMED 时在全局差值队列，否则自环</td></tr>
+<tr><td>20..23</td><td>callback</td><td>4</td><td>创建时固定非 NULL；dispatch 复制到局部后锁外调用</td></tr>
+<tr><td>24..27</td><td>arg</td><td>4</td><td>创建时固定；应用保证至 delete 完成后有效</td></tr>
+<tr><td>28..31</td><td>expiry_seq</td><td>4</td><td>IDLE 可清 0；PENDING/RUNNING 保留本次发布序号</td></tr>
+<tr><td>32..35</td><td>guard</td><td>4</td><td>mem 固定槽守卫，不计入载荷</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>obj.reserved 位</th><th>名称</th><th>语义</th></tr></thead><tbody>
+<tr><td>[23:0]</td><td>reload_ticks</td><td>1..0xFFFFFF；start/reload 的完整周期，非剩余 delta</td></tr>
+<tr><td>[24]</td><td>active</td><td>1=ARMED 且 link 在 delay；0=STOPPED/已到期单次</td></tr>
+<tr><td>[25]</td><td>periodic</td><td>1=PERIODIC，0=ONESHOT；创建后不可变</td></tr>
+<tr><td>[27:26]</td><td>cb_state</td><td>0=IDLE，1=PENDING，2=RUNNING，3 非法</td></tr>
+<tr><td>[28]</td><td>dirty</td><td>周期定时器在 PENDING/RUNNING 时再次到期，最多一位</td></tr>
+<tr><td>[31:29]</td><td>reserved0</td><td>恒 0；写入前校验，不按旧 flags 猜测</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>active / cb_state / dirty</th><th>含义</th><th>允许外部动作</th></tr></thead><tbody>
+<tr><td>0 / IDLE / 0</td><td>STOPPED，无回调</td><td>start、set_period、delete、get_info</td></tr>
+<tr><td>1 / IDLE / 0</td><td>ARMED，等待 tick</td><td>stop、set_period、delete；start=STATE</td></tr>
+<tr><td>0或1 / PENDING / 0或1</td><td>回调已发布但未执行</td><td>stop/delete 可取消；start/set_period=STATE</td></tr>
+<tr><td>0或1 / RUNNING / 0或1</td><td>服务任务已复制 cb/arg 并锁外执行</td><td>stop 只阻止未来回调；delete=BUSY</td></tr>
+<tr><td>任意 / IDLE / 1</td><td>非法</td><td>CORRUPT/fail-stop，不尝试修复</td></tr>
+<tr><td>1 / IDLE / 0，单次已到期</td><td>非法</td><td>ONESHOT 到期必须 active=0</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>控制字段</th><th>release</th><th>debug</th><th>所有者</th></tr></thead><tbody>
+<tr><td>delay sortlink 头</td><td>12</td><td>12</td><td>SWT，关中断</td></tr>
+<tr><td>g_swt_seq</td><td>4</td><td>4</td><td>SWT，发布 PENDING 时递增、跳 0</td></tr>
+<tr><td>daemon_task_hdl</td><td>4</td><td>4</td><td>init 写一次，运行期只读</td></tr>
+<tr><td>wake_evt_hdl</td><td>4</td><td>4</td><td>init 写一次，运行期只读</td></tr>
+<tr><td>expired/coalesced/callbacks/dispatch_max</td><td>0</td><td>16</td><td>debug 饱和统计，不控制状态</td></tr>
+<tr><td><b>合计</b></td><td><b>24 B</b></td><td><b>40 B</b></td><td>无动态分配、无 worker FIFO</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>不变量</th><th>可证伪判据</th></tr></thead><tbody>
+<tr><td>节点唯一</td><td>active=1 当且仅当 link 在 delay；每个句柄至多出现一次</td></tr>
+<tr><td>差值守恒</td><td>删除中间节点把 delta 补回后继；同刻节点允许相对 delta=0</td></tr>
+<tr><td>回调唯一执行者</td><td>至多一个 RUNNING；只有 daemon 可 PENDING→RUNNING</td></tr>
+<tr><td>有界积压</td><td>每定时器至多一个 PENDING 与一个 dirty；无递增 worker 数</td></tr>
+<tr><td>删除安全</td><td>RUNNING 时 gen 不得 retire；返回后必须仍解析到同 gen</td></tr>
+<tr><td>唤醒不丢</td><td>EVT 位只作提示；服务任务最终仍以 pool8 PENDING 扫描为准</td></tr></tbody></table></div></section>
+
+<section id="s3"><h2><span class="no">03</span>依赖设计</h2>
+<p class="lead">依赖方向保持 hwi → SWT → object/struct/EVT，SWT daemon → task/应用回调；object 不反调 SWT，tick 不反调硬件。</p>
+<div class="tbl-wrap"><table><thead><tr><th>模块</th><th>SWT 使用</th><th>对方不承担的职责</th></tr></thead><tbody>
+<tr><td>object v1.0.6</td><td>reserve/publish/resolve/retire、gen 与 owner 权限</td><td>不解释 reserved 位域，不摘 delay，不执行回调</td></tr>
+<tr><td>mem v2.11.0</td><td>pool8 固定槽、守卫、位图和槽表</td><td>不分配 worker，不为回调提供堆</td></tr>
+<tr><td>struct</td><td>dlink/sortlink 的物理插入、删除和 delta 补偿</td><td>容器不拥有 active，不自行加锁</td></tr>
+<tr><td>hwi v1.1.3</td><td>唯一逻辑 tick 与 osz_tick_ms</td><td>不直接执行 SWT 回调，不重载软件周期</td></tr>
+<tr><td>EVT v1.0.1</td><td>ISR OR 写唤醒位；daemon AND+CLEAR 永久等待</td><td>不保存到期次数，不代替 PENDING 队列</td></tr>
+<tr><td>task v1.6.1</td><td>提供固定任务槽、READY/延时/调度语义</td><td>不扫描 pool8，不拥有 callback 状态</td></tr>
+<tr><td>err v1.0.1</td><td>OSZ_SS_SWT=10 返回码与 ISR/任务现场槽</td><td>不自动 panic，不把回调异常转成成功</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>路径</th><th>锁与上下文</th><th>允许动作</th><th>禁止动作</th></tr></thead><tbody>
+<tr><td>create/delete</td><td>task/BOOT；同一次关中断提交</td><td>对象事务、delay 摘插、PENDING 取消</td><td>锁外缓存裸指针、RUNNING delete</td></tr>
+<tr><td>start/stop/set_period</td><td>task/ISR；有界 O(S)</td><td>句柄解析、delay 操作、状态迁移</td><td>调用应用函数、动态分配</td></tr>
+<tr><td>swt_tick</td><td>仅 hwi tick ISR</td><td>队首减 1、到期弹出、周期重装、EVT OR</td><td>while 追赶硬件、直接 callback</td></tr>
+<tr><td>dispatch_one</td><td>仅 SWT daemon</td><td>锁内选 PENDING/复制现场，锁外 callback</td><td>多个执行者、锁内 callback</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>启动顺序</th><th>提交条件</th><th>失败处理</th></tr></thead><tbody>
+<tr><td>1. mem/object/task/sched/EVT</td><td>固定池和调度服务可用</td><td>不启动 tick，BOOT 错误</td></tr>
+<tr><td>2. swt_init</td><td>delay 头初始化、pool8 可解析</td><td>不创建半截 daemon</td></tr>
+<tr><td>3. 预留 EVT + task_2k</td><td>wake_evt 与 daemon 均 publish 成功</td><td>按逆序删除已建资源并返回 BOOT 失败</td></tr>
+<tr><td>4. daemon 进入 EVT 永久等待</td><td>服务上下文已离开启动栈</td><td>不得忙等或继续开放 API</td></tr>
+<tr><td>5. hwi timer_start</td><td>SWT 服务已可用，首拍才能进入</td><td>缺依赖时构建/init 失败</td></tr></tbody></table></div></section>
+
+<section id="s4"><h2><span class="no">04</span>资源与配置设计</h2>
+<p class="lead">pool8 仍是 16 槽、107 个内核槽总数不变；载荷从预留 16 B 调整为实际 32 B，因此对象区增加 256 B；四区之外的静态元数据仅增加控制块 24/40 B，不重复计入对象载荷。</p>
+<div class="tbl-wrap"><table><thead><tr><th>池</th><th>槽数</th><th>载荷</th><th>守卫</th><th>槽长</th><th>对象区</th></tr></thead><tbody>
+<tr><td>obj 48 + task 13 + sem/evt/mtx 各10</td><td>91</td><td>沿用现版</td><td>沿用现版</td><td>—</td><td>1536 B</td></tr>
+<tr><td>pool8 / SWT</td><td>16</td><td>32</td><td>4</td><td>36</td><td>576 B</td></tr>
+<tr><td><b>合计</b></td><td><b>107</b></td><td>—</td><td>—</td><td>—</td><td><b>2112 B</b></td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>项目</th><th>旧 typical</th><th>新 typical</th><th>增量</th></tr></thead><tbody>
+<tr><td>内核对象区</td><td>1856</td><td>2112</td><td>+256</td></tr>
+<tr><td>对象区+任务栈区+应用 slab</td><td>41392</td><td>41648</td><td>+256</td></tr>
+<tr><td>SWT 控制 release/debug</td><td>0/0</td><td>24/40</td><td>+24/+40</td></tr>
+<tr><td>单策略 release/debug 总账</td><td>5846/8816</td><td><b>5870/8856</b></td><td>+24/+40</td></tr>
+<tr><td>运行时策略 release/debug</td><td>5862/8832</td><td><b>5886/8872</b></td><td>+24/+40</td></tr>
+<tr><td>PERSIST=y</td><td colspan="3">在上述四值基础上各再增加 20 B；RETAIN=n 为 5822/8808/5838/8824 B</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>预留资源</th><th>来源</th><th>容量影响</th><th>RAM 是否新增</th></tr></thead><tbody>
+<tr><td>SWT daemon</td><td>既有 task_2k 配额预留 1 槽，2 KiB 栈</td><td>应用 task_2k 可用额度减 1</td><td>否；栈区仍 33392 B</td></tr>
+<tr><td>wake EVT</td><td>既有 pool6 预留 1 个事件对象</td><td>typical 应用 EVT 上限由 10 变为 9</td><td>否；EVT 区仍 320 B</td></tr>
+<tr><td>应用 SWT</td><td>pool8 的 16 槽全部用于定时器</td><td>OSZ_SWT_LIMIT=16</td><td>已计入 576 B</td></tr>
+<tr><td>应用回调 arg</td><td>应用静态对象或已证明生命周期的存储</td><td>不由 SWT 复制</td><td>应用自计</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>配置</th><th>约束</th><th>非法配置</th></tr></thead><tbody>
+<tr><td>OSZ_SWT_LIMIT</td><td>0..16 typical；架构上限 255，pool8 槽表同步</td><td>只改数组不改池/位图/槽表</td></tr>
+<tr><td>OSZ_TICK_HZ</td><td>沿用 hwi；1000%HZ=0，ms 转 tick 用 64 位中间值</td><td>0、分频漂移、超过 24 bit 仍截断</td></tr>
+<tr><td>OSZ_SWT_TASK_PRIORITY</td><td>0..31，默认 9 是配置初值</td><td>把默认值当实测最优</td></tr>
+<tr><td>OSZ_SWT_TASK_STACK</td><td>本版固定映射既有 task_2k 槽</td><td>动态 zalloc 栈或槽外指定长度</td></tr>
+<tr><td>OSZ_SWT</td><td>y 时启用全部服务；n 时 pool8 slot_cnt=0、无 daemon/EVT 预留</td><td>保留永远返回 0 的 tick 或伪成功 API</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>构建</th><th>对象/控制</th><th>release/debug 单策略</th><th>release/debug 运行时策略</th></tr></thead><tbody>
+<tr><td>typical SWT=y</td><td>576 + 24/40</td><td>5870/8856</td><td>5886/8872</td></tr>
+<tr><td>typical SWT=n</td><td>0 + 0</td><td>5566/8456</td><td>5582/8472</td></tr>
+<tr><td>SWT=n 算术</td><td colspan="3">相对旧预留基线：对象区 -576；元数据再减守卫64 + 槽表192/256 + 控制24/40，因此四档为5566/8456/5582/8472</td></tr>
+<tr><td>裁剪边界</td><td colspan="3">槽表按 107→91 变化；任务/EVT 预留释放；flash、栈高水位和实际 map 未测前 UNKNOWN</td></tr></tbody></table></div></section>
+
+<section id="s5"><h2><span class="no">05</span>内部接口设计</h2>
+<p class="lead">内部接口把“到期发布”“回调选择”“回调完成”拆成三个明确提交点；任何裸指针都不得跨出关中断区间。</p>
+<pre><code>uint32_t sz_swt_tick_locked(void);             /* hwi tick 唯一入口 */
+uint32_t sz_swt_offer_locked(osz_swt_t *t);    /* IDLE→PENDING，否则 dirty=1 */
+uint32_t sz_swt_dispatch_one(void);            /* 仅 daemon；锁外 callback */
+uint32_t sz_swt_finish_locked(osz_hdl_t h);    /* RUNNING→IDLE/PENDING */
+uint32_t sz_swt_remaining_locked(osz_swt_t *t, uint32_t *out);</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th>接口</th><th>提交点</th><th>复杂度</th><th>失败/恢复</th></tr></thead><tbody>
+<tr><td>offer</td><td>IDLE→PENDING 时写 expiry_seq，再置 wake EVT</td><td>O(1)+EVT</td><td>非 IDLE 只置 dirty，不创建节点</td></tr>
+<tr><td>dispatch_begin</td><td>pool8 选最老 PENDING，复制 h/gen/cb/arg，置 RUNNING</td><td>O(S)</td><td>无候选返回 EMPTY，不伪造回调</td></tr>
+<tr><td>callback</td><td>锁外执行局部 cb(arg)</td><td>应用定义</td><td>应用负责 arg；模块不持有中断锁</td></tr>
+<tr><td>finish</td><td>同 gen 仍 RUNNING；active+periodic+dirty 才重发 PENDING</td><td>O(1)</td><td>对象/gen/state 不符即 CORRUPT</td></tr>
+<tr><td>remaining</td><td>从 delay 头累加到本节点</td><td>O(S)</td><td>STOPPED 返回 0，不读取 obj.reserved 冒充剩余</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>daemon 状态</th><th>动作</th><th>下一步</th></tr></thead><tbody>
+<tr><td>WAIT</td><td>EVT AND+CLEAR 永久等待 wake 位</td><td>获得事件后进入 DRAIN</td></tr>
+<tr><td>DRAIN</td><td>反复 dispatch_one，直到无 PENDING</td><td>回到 WAIT</td></tr>
+<tr><td>CALLBACK</td><td>锁外执行一次 cb(arg)</td><td>finish 后继续 DRAIN</td></tr>
+<tr><td>ERROR</td><td>对象/gen/state 不变量破坏</td><td>写 SWT/CORRUPT，服务 fail-stop，不继续随机写</td></tr></tbody></table></div>
+<div class="svgbox"><svg viewBox="0 0 920 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="软件定时器唤醒协议"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif">
+<rect x="35" y="35" width="250" height="85" rx="9" fill="#eef4fa" stroke="#145c9e"/><text x="160" y="66" text-anchor="middle" font-size="14" font-weight="700">tick / finish</text><text x="160" y="91" text-anchor="middle" font-size="11">新 PENDING → wake_evt OR</text>
+<rect x="335" y="35" width="250" height="85" rx="9" fill="#fff7e8" stroke="#a05a00"/><text x="460" y="66" text-anchor="middle" font-size="14" font-weight="700">daemon WAIT</text><text x="460" y="91" text-anchor="middle" font-size="11">AND+CLEAR；清位在扫描前</text>
+<rect x="635" y="35" width="250" height="85" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="760" y="66" text-anchor="middle" font-size="14" font-weight="700">DRAIN pool8</text><text x="760" y="91" text-anchor="middle" font-size="11">直到没有 PENDING</text>
+<path d="M285 77h40" stroke="#145c9e" stroke-width="2"/><path d="M585 77h40" stroke="#1d7a54" stroke-width="2"/>
+<rect x="100" y="180" width="720" height="92" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="460" y="211" text-anchor="middle" font-size="13" font-weight="700">扫描结束后、重新 WAIT 前发生 tick 也不会丢唤醒</text><text x="460" y="238" text-anchor="middle" font-size="11">新 PENDING 同时置 EVT 位；下一次 read 立即成功，再按 pool8 实际状态对账</text><text x="460" y="260" text-anchor="middle" font-size="10.5">事件位可能被合并或重复，但 PENDING 不会仅因清事件而消失</text></g></svg><figcaption>图 2　EVT 是提示，不是计数队列；丢失唤醒由“清位后扫描”的顺序关闭。</figcaption></div>
+<div class="tbl-wrap"><table><thead><tr><th>窗口</th><th>EVT 位</th><th>pool8 PENDING</th><th>结果</th></tr></thead><tbody>
+<tr><td>多次 tick、daemon 尚未醒</td><td>多次 OR 仍为 1</td><td>按对象与 dirty 合并</td><td>一次唤醒可 drain 全部</td></tr>
+<tr><td>DRAIN 中新增到期</td><td>重新置 1</td><td>本轮或下轮扫描可见</td><td>下一次 WAIT 不阻塞</td></tr>
+<tr><td>stop/delete 取消 PENDING</td><td>可能仍残留 1</td><td>已不存在</td><td>daemon 空扫描后 WAIT，允许多余唤醒</td></tr>
+<tr><td>RUNNING 再到期</td><td>不单独依赖唤醒</td><td>dirty=1</td><td>finish 重发 PENDING 并置位</td></tr></tbody></table></div></section>
+
+<section id="s6"><h2><span class="no">06</span>对外接口设计</h2>
+<p class="lead">所有公开操作以 osz_hdl_t 为身份，返回 uint32_t 结构化错误。旧 softtimer_start/stop/ctrl 的 void 静默失败不再保留。</p>
+<pre><code>uint32_t osz_swt_create(osz_hdl_t *out, const osz_swt_params_t *p);
+uint32_t osz_swt_start(osz_hdl_t h);
+uint32_t osz_swt_stop(osz_hdl_t h);
+uint32_t osz_swt_set_period(osz_hdl_t h, uint32_t period_ms);
+uint32_t osz_swt_get_info(osz_hdl_t h, osz_swt_info_t *out);
+uint32_t osz_swt_delete(osz_hdl_t h);</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th>API</th><th>上下文</th><th>成功语义</th><th>主要失败</th></tr></thead><tbody>
+<tr><td>create</td><td>task / BOOT</td><td>发布 STOPPED 或 AUTOSTART 的 ALIVE 对象</td><td>INVAL/RANGE/NOMEM/PERM/STATE</td></tr>
+<tr><td>start</td><td>task / ISR / callback task</td><td>仅从 STOPPED+IDLE 以完整周期 ARM</td><td>STALE/TYPE/STATE/CORRUPT</td></tr>
+<tr><td>stop</td><td>task / ISR / callback task</td><td>幂等停止；PENDING 可取消，RUNNING 只阻止未来</td><td>STALE/TYPE/CORRUPT</td></tr>
+<tr><td>set_period</td><td>task / ISR</td><td>仅 IDLE；ARMED 时按新完整周期重装</td><td>RANGE/STATE/STALE</td></tr>
+<tr><td>get_info</td><td>task / ISR / 诊断</td><td>同锁复制带 gen 快照</td><td>INVAL/STALE/TYPE</td></tr>
+<tr><td>delete</td><td>task，owner/system</td><td>摘 delay、取消 PENDING、retire；旧句柄失效</td><td>BUSY/PERM/BAD_CONTEXT/STALE</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>create 参数</th><th>合法值</th><th>说明</th></tr></thead><tbody>
+<tr><td>period_ms</td><td>非 0，ceil 后 1..0xFFFFFF tick</td><td>64 位中间值，超范围 RANGE</td></tr>
+<tr><td>mode</td><td>OSZ_SWT_ONESHOT / OSZ_SWT_PERIODIC</td><td>不能用两个互斥 flag 同时置位</td></tr>
+<tr><td>callback</td><td>非 NULL，void cb(void *arg)</td><td>创建后不改变，运行期不注册链</td></tr>
+<tr><td>arg</td><td>应用指针，可为 NULL</td><td>应用保证至 delete 完成后有效</td></tr>
+<tr><td>flags</td><td>仅 AUTOSTART 可选</td><td>未知位 INVAL</td></tr>
+<tr><td>owner</td><td>当前任务或显式系统创建主体</td><td>obj.owner 管删除授权，不是 callback tid</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>info 字段</th><th>快照语义</th></tr></thead><tbody>
+<tr><td>handle/gen/mode</td><td>对象身份与创建模式</td></tr>
+<tr><td>active/cb_state/dirty</td><td>位域解码后的独立字段，不要求调用方理解 reserved</td></tr>
+<tr><td>reload_ticks</td><td>完整重装周期，1..0xFFFFFF</td></tr>
+<tr><td>remaining_ticks</td><td>ARMED 时沿 delta 队列求和；STOPPED 为 0</td></tr>
+<tr><td>expiry_seq</td><td>当前/最近回调发布序号；IDLE 可为 0</td></tr>
+<tr><td>callback/arg</td><td>默认不导出，避免诊断路径扩大函数指针与数据指针暴露</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>调用状态</th><th>start</th><th>stop</th><th>set_period</th><th>delete</th></tr></thead><tbody>
+<tr><td>STOPPED + IDLE</td><td>ARM</td><td>OK 幂等</td><td>更新 reload</td><td>retire</td></tr>
+<tr><td>ARMED + IDLE</td><td>STATE，不重启相位</td><td>摘 delay</td><td>摘插，新周期全量</td><td>摘 delay 后 retire</td></tr>
+<tr><td>PENDING</td><td>STATE</td><td>取消回调</td><td>STATE</td><td>取消后 retire</td></tr>
+<tr><td>RUNNING</td><td>STATE</td><td>当前完成，未来停止</td><td>STATE</td><td>BUSY</td></tr>
+<tr><td>非本类型/旧 gen</td><td colspan="4">TYPE/STALE；不得按 slot 猜对象或复活旧回调</td></tr></tbody></table></div>
+<div class="warn"><b>兼容边界：</b>仓库内未发现 softtimer_create/start/stop/ctrl 的外部消费者，但“未发现”不等于全系统兼容证明。本版是目标 ABI 重签发；若保留旧源码入口，必须另做显式 wrapper 和错误映射，不能静默改变 void API。</div></section>
+
+<section id="s7"><h2><span class="no">07</span>算法与流程设计</h2>
+<p class="lead">定时链保存相对 tick，周期在到期点立即重装；回调是否仍在执行不影响下一次硬件相位。</p>
+<h3>7.1 毫秒换算与队列插入</h3><pre><code>ticks64 = ((uint64_t)period_ms * OSZ_TICK_HZ + 999) / 1000;
+if (ticks64 == 0 || ticks64 &gt; 0xFFFFFF) return SWT/RANGE;
+insert(delay, node, ticks):             /* 稳定同刻 FIFO */
+  while next.delta &lt;= ticks: ticks -= next.delta; advance
+  if next exists: next.delta -= ticks
+  link before next with node.delta = ticks</code></pre>
+<div class="tbl-wrap"><table><thead><tr><th>操作</th><th>delta 规则</th><th>反例判据</th></tr></thead><tbody>
+<tr><td>同刻插入</td><td>相等时继续向后，新节点相对 delta 可为 0</td><td>不得插到先到者前面</td></tr>
+<tr><td>中间删除</td><td>后继.delta += 被删.delta</td><td>其他绝对到期 tick 不变</td></tr>
+<tr><td>队首 tick</td><td>head.delta&gt;0 时只减 1</td><td>不得每拍遍历全表减所有节点</td></tr>
+<tr><td>到期弹出</td><td>连续处理队首 delta=0</td><td>同刻 FIFO；一次 tick 每对象至多到期一次</td></tr></tbody></table></div>
+<h3>7.2 tick 到期与周期重装</h3><pre><code>swt_tick_one():
+  if head.delta &gt; 0: head.delta--
+  while head exists and head.delta == 0:
+    t = pop_head(); t.active = 0; expired++
+    if t.periodic:
+      t.active = 1; insert(delay, t, t.reload_ticks)  /* 原相位 */
+    offer(t)                                       /* 无动态节点 */</code></pre>
+<div class="svgbox"><svg viewBox="0 0 920 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="软件定时器tick流程"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif">
+<rect x="35" y="35" width="185" height="78" rx="9" fill="#eef4fa" stroke="#145c9e"/><text x="127" y="65" text-anchor="middle" font-size="13" font-weight="700">g_tick_ms 提交</text><text x="127" y="90" text-anchor="middle" font-size="11">task delay_tick 完成</text>
+<rect x="265" y="35" width="185" height="78" rx="9" fill="#fff7e8" stroke="#a05a00"/><text x="357" y="65" text-anchor="middle" font-size="13" font-weight="700">SWT head--</text><text x="357" y="90" text-anchor="middle" font-size="11">弹出所有 delta=0</text>
+<rect x="495" y="35" width="185" height="78" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="587" y="65" text-anchor="middle" font-size="13" font-weight="700">按模式处理</text><text x="587" y="90" text-anchor="middle" font-size="11">单次停 / 周期重装</text>
+<rect x="725" y="35" width="160" height="78" rx="9" fill="#eef4fa" stroke="#145c9e"/><text x="805" y="65" text-anchor="middle" font-size="13" font-weight="700">offer</text><text x="805" y="90" text-anchor="middle" font-size="11">PENDING / DIRTY</text>
+<path d="M220 74h35M450 74h35M680 74h35" stroke="#4e6f91" stroke-width="2"/>
+<rect x="85" y="175" width="350" height="105" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="260" y="207" text-anchor="middle" font-size="13" font-weight="700">PERIODIC</text><text x="260" y="235" text-anchor="middle" font-size="11">下一次到期 = 本次到期 + reload</text><text x="260" y="260" text-anchor="middle" font-size="11">callback 延迟不推迟定时链相位</text>
+<rect x="485" y="175" width="350" height="105" rx="9" fill="#fdeeec" stroke="#b42318"/><text x="660" y="207" text-anchor="middle" font-size="13" font-weight="700">禁止</text><text x="660" y="235" text-anchor="middle" font-size="11">callback 返回后才计算下一相位</text><text x="660" y="260" text-anchor="middle" font-size="11">ISR func、zalloc、while 硬件追赶</text></g></svg><figcaption>图 3　时间相位与回调完成时间解耦。</figcaption></div>
+<div class="tbl-wrap"><table><thead><tr><th>到期时 cb_state</th><th>新状态</th><th>回调语义</th></tr></thead><tbody>
+<tr><td>IDLE</td><td>PENDING + 新 expiry_seq</td><td>发布一次待执行回调</td></tr>
+<tr><td>PENDING</td><td>PENDING + dirty=1</td><td>尚未开始的回调不复制，额外到期合并</td></tr>
+<tr><td>RUNNING</td><td>RUNNING + dirty=1</td><td>当前不可取消；完成后最多再发布一次</td></tr>
+<tr><td>重复到期且 dirty=1</td><td>状态不变，debug coalesced 饱和++</td><td>不增加队列、不保证逐次回调</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>场景</th><th>正确结果</th><th>禁止结果</th></tr></thead><tbody>
+<tr><td>周期 3 tick，callback 延迟 2 tick</td><td>队列仍每 3 tick 到期</td><td>变成 callback 完成后 3 tick</td></tr>
+<tr><td>单次到期</td><td>active=0，PENDING 可执行一次</td><td>仍按 reload 重装</td></tr>
+<tr><td>stop ARMED</td><td>只摘本节点并补偿后继</td><td>改变其他到期相位</td></tr>
+<tr><td>set_period ARMED</td><td>同锁摘插，剩余=new reload</td><td>保留旧 delta 或出现双节点</td></tr>
+<tr><td>同刻 A/B/C</td><td>offer 顺序 A/B/C，seq 递增</td><td>池 slot 顺序取代到期顺序</td></tr></tbody></table></div></section>
+
+<section id="s7a"><h2><span class="no">07A</span>回调与并发设计</h2>
+<p class="lead">服务任务通过 pool8 扫描找到最老 expiry_seq，而不是扫描 slot 选最小编号。回调运行时的对象身份由 h+gen+RUNNING 共同保护。</p>
+<h3>7A.1 选择与执行</h3><pre><code>dispatch_one():
+  lock:
+    t = PENDING 中按模 2^32 半周比较最老的 expiry_seq
+    if none: unlock; return EMPTY
+    local = {h, gen, t.callback, t.arg}
+    t.cb_state = RUNNING
+  unlock
+  local.callback(local.arg)       /* 唯一锁外应用调用点 */
+  lock:
+    t = resolve_same_type_and_gen(local.h)
+    if t == NULL or t.cb_state != RUNNING: CORRUPT
+    if t.active &amp;&amp; t.periodic &amp;&amp; t.dirty:
+      t.dirty = 0; publish_new_PENDING_seq(t)
+    else:
+      t.cb_state = IDLE; t.expiry_seq = 0; t.dirty = 0
+  unlock</code></pre>
+<div class="svgbox"><svg viewBox="0 0 920 350" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="软件定时器回调状态机"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif">
+<rect x="35" y="120" width="180" height="82" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="125" y="153" text-anchor="middle" font-size="14" font-weight="700">IDLE</text><text x="125" y="180" text-anchor="middle" font-size="11">无待执行回调</text>
+<rect x="370" y="40" width="180" height="82" rx="9" fill="#fff7e8" stroke="#a05a00"/><text x="460" y="73" text-anchor="middle" font-size="14" font-weight="700">PENDING</text><text x="460" y="100" text-anchor="middle" font-size="11">最老 seq 先执行</text>
+<rect x="700" y="120" width="180" height="82" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="790" y="153" text-anchor="middle" font-size="14" font-weight="700">RUNNING</text><text x="790" y="180" text-anchor="middle" font-size="11">锁外 cb(arg)</text>
+<path d="M215 145 C280 145 290 82 360 82" stroke="#a05a00" stroke-width="2" fill="none"/><text x="285" y="105" font-size="11">到期</text>
+<path d="M550 82 C620 82 625 145 690 145" stroke="#1d7a54" stroke-width="2" fill="none"/><text x="620" y="105" font-size="11">daemon</text>
+<path d="M700 175 C590 260 330 260 215 180" stroke="#4e6f91" stroke-width="2" fill="none"/><text x="460" y="255" text-anchor="middle" font-size="11">完成且无 dirty</text>
+<path d="M700 150 C625 120 610 115 560 105" stroke="#b42318" stroke-width="2" fill="none"/><text x="625" y="145" font-size="11">active+periodic+dirty</text>
+<rect x="255" y="285" width="410" height="46" rx="8" fill="#fdeeec" stroke="#b42318"/><text x="460" y="313" text-anchor="middle" font-size="12">PENDING/RUNNING 再到期只置 dirty，不创建新节点</text></g></svg><figcaption>图 4　每定时器的有界回调状态机。</figcaption></div>
+<div class="tbl-wrap"><table><thead><tr><th>顺序规则</th><th>契约</th><th>反例</th></tr></thead><tbody>
+<tr><td>普通 seq</td><td>小编号先执行；同 tick offer 顺序就是 FIFO</td><td>slot2 先到期不得因扫描先看到 slot0 而后到</td></tr>
+<tr><td>seq=0xFFFFFFFF→1</td><td>按模 2^32 半周比较，0 跳过</td><td>禁止直接有符号强转后按 slot 兜底</td></tr>
+<tr><td>同 seq</td><td>合法状态不得出现两个不同 PENDING 同 seq</td><td>出现即 CORRUPT</td></tr>
+<tr><td>多 PENDING</td><td>至多 S=16，远小于 2^31</td><td>半周比较前提不得被无限队列破坏</td></tr></tbody></table></div>
+<h3>7A.2 stop/delete 与回调竞争</h3>
+<div class="svgbox"><svg viewBox="0 0 920 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="软件定时器删除竞争"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif">
+<rect x="35" y="35" width="250" height="82" rx="9" fill="#fff7e8" stroke="#a05a00"/><text x="160" y="66" text-anchor="middle" font-size="13" font-weight="700">delete 先获得锁</text><text x="160" y="92" text-anchor="middle" font-size="11">PENDING→取消→retire</text>
+<rect x="335" y="35" width="250" height="82" rx="9" fill="#eef4fa" stroke="#145c9e"/><text x="460" y="66" text-anchor="middle" font-size="13" font-weight="700">dispatch 后扫描</text><text x="460" y="92" text-anchor="middle" font-size="11">旧 gen / PENDING 不存在</text>
+<rect x="635" y="35" width="250" height="82" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="760" y="66" text-anchor="middle" font-size="13" font-weight="700">无回调发生</text><text x="760" y="92" text-anchor="middle" font-size="11">允许一次空唤醒</text>
+<rect x="35" y="180" width="250" height="82" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="160" y="211" text-anchor="middle" font-size="13" font-weight="700">dispatch 先获得锁</text><text x="160" y="237" text-anchor="middle" font-size="11">复制 cb/arg + RUNNING</text>
+<rect x="335" y="180" width="250" height="82" rx="9" fill="#fdeeec" stroke="#b42318"/><text x="460" y="211" text-anchor="middle" font-size="13" font-weight="700">delete 看到 RUNNING</text><text x="460" y="237" text-anchor="middle" font-size="11">返回 SWT/BUSY，gen 不变</text>
+<rect x="635" y="180" width="250" height="82" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="760" y="211" text-anchor="middle" font-size="13" font-weight="700">callback 返回</text><text x="760" y="237" text-anchor="middle" font-size="11">同 gen 完成；之后才可删除</text></g></svg><figcaption>图 5　PENDING 删除与 RUNNING 删除采用不同但闭合的单赢家规则。</figcaption></div>
+<div class="tbl-wrap"><table><thead><tr><th>竞争</th><th>赢家/返回</th><th>必须保持的 oracle</th></tr></thead><tbody>
+<tr><td>stop vs dispatch，PENDING</td><td>锁先到者决定；stop 先则取消，dispatch 先则当前执行</td><td>不得既取消成功又执行同一 PENDING</td></tr>
+<tr><td>delete vs dispatch</td><td>PENDING 可删；RUNNING delete=BUSY</td><td>cb/arg 不会在对象 retire 后被调用</td></tr>
+<tr><td>callback 内 stop(self)</td><td>OK；当前返回，active=0、dirty=0</td><td>finish 不重发，IDLE</td></tr>
+<tr><td>callback 内 delete(self)</td><td>BUSY</td><td>返回后仍有对象可执行 finish，禁止 UAF</td></tr>
+<tr><td>周期到期 vs delete</td><td>同锁顺序；delete 后 tick 不可再解析</td><td>无延迟野节点、无复活</td></tr>
+<tr><td>callback arg 生命周期</td><td>delete 返回后才允许应用释放</td><td>RUNNING 时 BUSY 给应用明确等待点</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>回调规则</th><th>责任边界</th></tr></thead><tbody>
+<tr><td>上下文</td><td>SWT daemon 任务，不是 ISR；current 为 daemon tid</td></tr>
+<tr><td>允许</td><td>start/stop 其他合法定时器、非阻塞 IPC、应用有界计算</td></tr>
+<tr><td>禁止</td><td>永久阻塞、动态卸载 cb/arg、delete(self)、重入 dispatch_one</td></tr>
+<tr><td>实时预算</td><td>callback WCET 归应用；长回调会延迟所有后续回调，模块不伪称隔离</td></tr>
+<tr><td>异常</td><td>C 没有异常捕获承诺；cb 不得跨栈 longjmp/return 到已失效上下文</td></tr></tbody></table></div></section>
+
+<section id="s8"><h2><span class="no">08</span>实时性设计</h2>
+<p class="lead">时间推进有界不等于回调实时。ISR 上界受 S 和同拍到期的 k 影响，服务任务的延迟还受回调时长和优先级影响。</p>
+<div class="tbl-wrap"><table><thead><tr><th>操作</th><th>设计上界</th><th>实时边界</th></tr></thead><tbody>
+<tr><td>create STOPPED</td><td>object reserve/publish，池策略另计</td><td>无 delay 扫描</td></tr>
+<tr><td>create AUTOSTART / start</td><td>O(S)</td><td>最坏插到队尾</td></tr>
+<tr><td>stop ARMED / delete ARMED</td><td>O(S)</td><td>找节点并补偿后继</td></tr>
+<tr><td>stop/delete PENDING</td><td>O(1) 对象状态；无 worker 队列摘除</td><td>RUNNING delete=BUSY</td></tr>
+<tr><td>set_period / remaining</td><td>O(S)</td><td>同锁完成，快照后可能变化</td></tr>
+<tr><td>swt_tick</td><td>O(kS)，k≤S</td><td>每个周期到期需重新插入；无动态分配</td></tr>
+<tr><td>dispatch 选择</td><td>O(S)</td><td>每次回调前扫 pool8</td></tr>
+<tr><td>callback</td><td>应用 WCET</td><td>锁外；不可计入固定内核常数</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>阶段</th><th>顺序</th><th>测量要求</th></tr></thead><tbody>
+<tr><td>hwi tick</td><td>g_tick_ms → task delay → SWT tick → sched tick</td><td>分别测 k=0/1/S 与多拍积压</td></tr>
+<tr><td>EVT 唤醒</td><td>SWT offer 后 OR；task READY 由 EVT/task 同锁完成</td><td>测最大等待队列与调度重评估</td></tr>
+<tr><td>daemon</td><td>最老 seq → RUNNING → 锁外 cb → finish</td><td>测优先级、最长回调与队列延迟</td></tr>
+<tr><td>WCET</td><td colspan="2">S=16 只是循环上界，不是周期数；RV32、最大关中断、栈与 flash 均 UNKNOWN</td></tr></tbody></table></div>
+<div class="warn"><b>周期相位保持不等于回调逐次准时。</b>服务任务低优先级或回调过长时，到期会合并。需要每次到期都必须执行、硬实时 deadline 或并行回调的产品，应另立 ADR，不得把本版统计数字当成该保证。</div></section>
+
+<section id="s9"><h2><span class="no">09</span>小型化设计</h2>
+<p class="lead">裁剪以完整服务为单位，不能留下没有 tick 的定时器对象或没有 daemon 的 PENDING 状态。</p>
+<div class="tbl-wrap"><table><thead><tr><th>配置</th><th>保留</th><th>删除/失败</th><th>RAM 结果</th></tr></thead><tbody>
+<tr><td>OSZ_SWT=y</td><td>pool8、delay、daemon、wake EVT</td><td>依赖缺失 init 失败</td><td>5870/8856/5886/8872</td></tr>
+<tr><td>OSZ_SWT=n</td><td>无公开 SWT API</td><td>调用 NOSYS 或链接弱兜底</td><td>5566/8456/5582/8472</td></tr>
+<tr><td>DEBUG=n</td><td>24 B 控制</td><td>饱和统计移除</td><td>release 口径</td></tr>
+<tr><td>DEBUG=y</td><td>40 B 控制 + object debug 槽表</td><td>不改变状态机</td><td>debug 口径</td></tr>
+<tr><td>NEED_TICK=n</td><td>仅当 SWT=n 且其他时间消费者均关闭</td><td>SWT=y 必须构建失败</td><td>hwi 另计 -4 B</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>精简决策</th><th>原因</th></tr></thead><tbody>
+<tr><td>无 name 指针/名称拷贝</td><td>对象诊断使用 handle/gen，避免存储宽度与生命周期不清</td></tr>
+<tr><td>无动态 worker、callback FIFO 节点</td><td>pool8 自身即固定记录源</td></tr>
+<tr><td>reload 24 bit</td><td>复用 obj.reserved；超范围显式失败而非截断</td></tr>
+<tr><td>无运行时 mode/callback 修改</td><td>减少运行中消费者和删除窗口</td></tr>
+<tr><td>无通用 ctrl 命令分发</td><td>start/stop/set_period/get_info 类型明确，错误可测试</td></tr>
+<tr><td>无软件定时器堆栈</td><td>daemon 使用既有 task_2k，不引入动态栈分配器</td></tr></tbody></table></div></section>
+
+<section id="s10"><h2><span class="no">10</span>错误处理与安全性设计</h2>
+<p class="lead">SWT 使用 OSZ_SS_SWT=10；OSZ_SS_TIMER=9 保留给硬件定时器/驱动，二者不得混写。</p>
+<div class="tbl-wrap"><table><thead><tr><th>子码</th><th>名称</th><th>典型触发</th><th>副作用</th></tr></thead><tbody>
+<tr><td>1</td><td>INVAL</td><td>out/params/callback/info 为空、未知 flags/mode</td><td>无对象或状态变化</td></tr>
+<tr><td>2</td><td>RANGE</td><td>period=0、tick 超 0xFFFFFF</td><td>不截断、不重装</td></tr>
+<tr><td>3</td><td>STALE</td><td>旧 gen、已删除句柄</td><td>不访问新对象</td></tr>
+<tr><td>4</td><td>TYPE</td><td>非 pool8/type6</td><td>无</td></tr>
+<tr><td>5</td><td>PERM</td><td>非 owner/system 删除</td><td>对象保持</td></tr>
+<tr><td>6</td><td>STATE</td><td>重复 start、PENDING/RUNNING 改期</td><td>相位和回调不变</td></tr>
+<tr><td>7</td><td>BUSY</td><td>RUNNING delete，包括 delete(self)</td><td>gen 不变，允许 finish</td></tr>
+<tr><td>8</td><td>NOMEM</td><td>pool8 满、daemon/EVT 预留失败</td><td>创建事务 abort</td></tr>
+<tr><td>9</td><td>NOSYS</td><td>OSZ_SWT=n</td><td>不伪造成功</td></tr>
+<tr><td>10</td><td>BAD_CONTEXT</td><td>ISR create/delete、非 daemon dispatch</td><td>无</td></tr>
+<tr><td>11</td><td>CORRUPT</td><td>非法 cb_state、双节点、finish gen/state 不符</td><td>fail-stop，写现场槽</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>破坏</th><th>检测点</th><th>处理</th></tr></thead><tbody>
+<tr><td>active 与 delay 成员不一致</td><td>start/stop/tick/delete 不变量</td><td>CORRUPT，不重复摘插</td></tr>
+<tr><td>同刻 delta 负数/下溢</td><td>insert/remove 前后</td><td>CORRUPT，保持容器停止服务</td></tr>
+<tr><td>expiry_seq 重复或非法 cb_state=3</td><td>offer/dispatch</td><td>不执行随机函数指针</td></tr>
+<tr><td>callback 返回后 gen 改变</td><td>finish</td><td>CORRUPT；设计上 RUNNING delete=BUSY 应使其不可达</td></tr>
+<tr><td>wake EVT 失效</td><td>offer/守护任务</td><td>服务降级并写 SWT/STATE；PENDING 保留供诊断，不伪报回调完成</td></tr>
+<tr><td>daemon 异常退出</td><td>task 生命周期通知/健康检查</td><td>停止接受新创建，错误留槽；恢复策略另立 ADR</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table><thead><tr><th>安全边界</th><th>要求</th></tr></thead><tbody>
+<tr><td>函数指针</td><td>只在对象 ALIVE、类型/gen 正确且状态 RUNNING 的局部快照中调用</td></tr>
+<tr><td>arg 指针</td><td>应用拥有；delete 成功前不得释放，诊断默认不导出</td></tr>
+<tr><td>锁</td><td>callback 锁外执行，防止应用反向进入 SWT/IPC 形成死锁</td></tr>
+<tr><td>日志</td><td>tick/callback 热路径不格式化；错误使用固定码与锁外扩展日志</td></tr>
+<tr><td>持久化</td><td>SWT 不在 ISR/callback 框架内写 flash，应用行为自负责</td></tr></tbody></table></div></section>
+
+<section id="s11"><h2><span class="no">11</span>可测试性设计</h2>
+<p class="lead">主机模型可推翻状态机与顺序错误；只有 RV32/QEMU/目标板才能证明真实 tick、EVT、调度、ISR 和 WCET。</p>
+<div class="tbl-wrap"><table><thead><tr><th>层级</th><th>覆盖</th><th>不能替代</th></tr></thead><tbody>
+<tr><td>定向模型</td><td>布局、单次/周期、FIFO/回绕、合并、stop/delete/dispatch</td><td>真实 C 与编译布局</td></tr>
+<tr><td>随机模型</td><td>100 种子 × 3000 操作；每步守恒检查</td><td>中断真实交错与硬件时间</td></tr>
+<tr><td>主机 C 单测</td><td>sortlink、API、错误、池耗尽、故障注入</td><td>arch/hwi/任务切换</td></tr>
+<tr><td>QEMU</td><td>CLINT 单拍、daemon 唤醒、回调上下文、删除竞争</td><td>真实板级抖动和长稳</td></tr>
+<tr><td>目标板</td><td>WCET、最大关中断、栈/map、长期相位与回调延迟</td><td>文档或模型结论</td></tr></tbody></table></div>
+<h3>11.1 A 组：对象、布局与创建（A01～A12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:34%">场景</th><th>通过判据</th></tr></thead><tbody><tr><td>A01</td><td>sizeof/offset</td><td>obj8/link12/cb4/arg4/seq4=32 B，guard@32、slot36</td></tr><tr><td>A02</td><td>pool/type/ss</td><td>pool8、type6、OSZ_SS_SWT=10，编号只追加</td></tr><tr><td>A03</td><td>reserved 位域</td><td>reload24/active/periodic/cb_state/dirty 与高3位0互不覆盖</td></tr><tr><td>A04</td><td>STOPPED 创建</td><td>ALIVE、active=0、IDLE、link 自环、无 delay 节点</td></tr><tr><td>A05</td><td>AUTOSTART 创建</td><td>同锁 delay 挂接+publish，无半初始化可见</td></tr><tr><td>A06</td><td>period=0</td><td>RANGE，不创建、不消耗 gen</td></tr><tr><td>A07</td><td>超24 bit tick</td><td>64 位换算后 RANGE，不截断</td></tr><tr><td>A08</td><td>非法 mode/flags/callback</td><td>INVAL，创建 abort 无残留</td></tr><tr><td>A09</td><td>pool8 满</td><td>NOMEM；无跨池、无 heap</td></tr><tr><td>A10</td><td>首代与复用</td><td>gen从1、delete后递增跳0，旧句柄 STALE</td></tr><tr><td>A11</td><td>控制块布局</td><td>release24/debug40，无动态 worker</td></tr><tr><td>A12</td><td>典型 RAM</td><td>对象区2112；四档总账5870/8856/5886/8872</td></tr></tbody></table></div>
+<h3>11.2 B 组：公开 API 与状态迁移（B01～B12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:34%">场景</th><th>通过判据</th></tr></thead><tbody><tr><td>B01</td><td>STOPPED start</td><td>按完整 reload ARM，remaining=reload</td></tr><tr><td>B02</td><td>ARMED start</td><td>STATE，原相位不变</td></tr><tr><td>B03</td><td>STOPPED stop</td><td>OK 幂等，仍 IDLE</td></tr><tr><td>B04</td><td>ARMED stop</td><td>摘 delay，后继 delta 补偿</td></tr><tr><td>B05</td><td>STOPPED set_period</td><td>只更新 reload，不自动 ARM</td></tr><tr><td>B06</td><td>ARMED set_period</td><td>同锁摘插，remaining=new reload</td></tr><tr><td>B07</td><td>PENDING set_period/start</td><td>STATE，待回调不被复制</td></tr><tr><td>B08</td><td>RUNNING set_period/start</td><td>STATE，当前回调继续</td></tr><tr><td>B09</td><td>get_info ARMED</td><td>remaining 为 delta 累加和，非 reload 冒充</td></tr><tr><td>B10</td><td>get_info STOPPED</td><td>remaining=0，active=0</td></tr><tr><td>B11</td><td>ISR start/stop</td><td>有界完成，无 callback/动态分配</td></tr><tr><td>B12</td><td>ISR create/delete</td><td>BAD_CONTEXT，无对象变化</td></tr></tbody></table></div>
+<h3>11.3 C 组：tick、单次与周期（C01～C12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:34%">场景</th><th>通过判据</th></tr></thead><tbody><tr><td>C01</td><td>队首 delta>0</td><td>一次 tick 只减1，不扫全表递减</td></tr><tr><td>C02</td><td>同刻插入</td><td>相等继续向后，相对delta=0且FIFO</td></tr><tr><td>C03</td><td>中间删除</td><td>后继delta补偿，其他绝对时刻不变</td></tr><tr><td>C04</td><td>单次到期</td><td>active=0、PENDING；不再重装</td></tr><tr><td>C05</td><td>周期到期</td><td>到期点立即按reload重装，相位独立callback</td></tr><tr><td>C06</td><td>callback延迟</td><td>下一硬件相位不被finish时间推迟</td></tr><tr><td>C07</td><td>同刻A/B/C</td><td>offer与seq按A/B/C，非slot排序</td></tr><tr><td>C08</td><td>k个到期</td><td>本tick清空所有前导0后才返回</td></tr><tr><td>C09</td><td>stop与tick两序</td><td>只有一个队列赢家，无重复节点</td></tr><tr><td>C10</td><td>delete与tick两序</td><td>delete后旧句柄不可再到期</td></tr><tr><td>C11</td><td>24 bit最大周期</td><td>合法插入/重装，不溢出delta</td></tr><tr><td>C12</td><td>多拍硬件积压</td><td>沿用hwi单拍，不在SWT while追赶</td></tr></tbody></table></div>
+<h3>11.4 D 组：回调选择、合并与唤醒（D01～D12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:34%">场景</th><th>通过判据</th></tr></thead><tbody><tr><td>D01</td><td>IDLE到期</td><td>PENDING、新seq、wake位置位</td></tr><tr><td>D02</td><td>PENDING再到期</td><td>只置dirty，无新节点/新seq</td></tr><tr><td>D03</td><td>RUNNING再到期</td><td>只置dirty，当前callback继续</td></tr><tr><td>D04</td><td>dirty重复到期</td><td>仍只有一位，debug coalesced饱和</td></tr><tr><td>D05</td><td>finish无dirty</td><td>RUNNING→IDLE，seq清0</td></tr><tr><td>D06</td><td>finish有dirty</td><td>仅active+periodic时重发一个PENDING</td></tr><tr><td>D07</td><td>stop后finish</td><td>active=0使finish进入IDLE，不重发</td></tr><tr><td>D08</td><td>最老seq选择</td><td>pool扫描按seq而非slot</td></tr><tr><td>D09</td><td>seq回绕</td><td>0xFFFFFFFF后跳0到1，半周顺序正确</td></tr><tr><td>D10</td><td>事件多次OR</td><td>一次daemon唤醒可drain全部PENDING</td></tr><tr><td>D11</td><td>扫描后WAIT前到期</td><td>EVT位使下一次read立即成功，无Lost wake</td></tr><tr><td>D12</td><td>取消后残留wake</td><td>允许空调度，不得凭空执行callback</td></tr></tbody></table></div>
+<h3>11.5 E 组：delete、stop与callback竞争（E01～E12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:34%">场景</th><th>通过判据</th></tr></thead><tbody><tr><td>E01</td><td>stop PENDING先赢</td><td>callback不执行，PENDING/seq清0</td></tr><tr><td>E02</td><td>dispatch先赢</td><td>stop看到RUNNING，只阻止未来回调</td></tr><tr><td>E03</td><td>delete PENDING</td><td>取消后retire，无callback/UAF</td></tr><tr><td>E04</td><td>delete RUNNING</td><td>BUSY，gen和对象保持</td></tr><tr><td>E05</td><td>delete(self)</td><td>BUSY，finish仍有同gen对象</td></tr><tr><td>E06</td><td>stop(self)</td><td>当前完成，active=0/dirty=0，finish IDLE</td></tr><tr><td>E07</td><td>callback锁外执行</td><td>cb内可合法调用非阻塞SWT/IPC，无锁死</td></tr><tr><td>E08</td><td>唯一执行者</td><td>任意时刻至多一个RUNNING/dispatch</td></tr><tr><td>E09</td><td>cb/arg局部快照</td><td>锁内复制，返回后同gen校验</td></tr><tr><td>E10</td><td>非owner删除</td><td>PERM，状态/gen不变</td></tr><tr><td>E11</td><td>stale delete/start</td><td>STALE，不影响新incarnation</td></tr><tr><td>E12</td><td>arg释放边界</td><td>delete成功前释放属于应用违规，模型/文档不承诺保护</td></tr></tbody></table></div>
+<h3>11.6 F 组：配置、错误与故障注入（F01～F12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:34%">场景</th><th>通过判据</th></tr></thead><tbody><tr><td>F01</td><td>OSZ_SWT=n</td><td>pool8/daemon/EVT预留和控制块完整移除</td></tr><tr><td>F02</td><td>NEED_TICK=n且SWT=y</td><td>构建/init失败，无永远0 tick</td></tr><tr><td>F03</td><td>daemon预留失败</td><td>逆序回收wake EVT，不启动tick</td></tr><tr><td>F04</td><td>wake EVT预留失败</td><td>不创建daemon，BOOT失败可归因</td></tr><tr><td>F05</td><td>非法cb_state=3</td><td>CORRUPT/fail-stop，不调用函数指针</td></tr><tr><td>F06</td><td>active/节点不一致</td><td>CORRUPT，不重复摘插</td></tr><tr><td>F07</td><td>finish gen变化</td><td>CORRUPT；RUNNING delete BUSY使正常路径不可达</td></tr><tr><td>F08</td><td>wake EVT失效</td><td>写错误并降级，不伪报callback完成</td></tr><tr><td>F09</td><td>daemon异常退出</td><td>停止新服务并留证，不静默默认成功</td></tr><tr><td>F10</td><td>错误子系统</td><td>全部SS_SWT=10，不混TIMER=9</td></tr><tr><td>F11</td><td>锁内无应用回调</td><td>所有调用点静态审查，callback只在daemon锁外</td></tr><tr><td>F12</td><td>无动态分配符号</td><td>ISR和dispatch路径无zalloc/free worker</td></tr></tbody></table></div>
+<h3>11.7 G 组：模型、文档与目标证据（G01～G12）</h3>
+<div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:34%">场景</th><th>通过判据</th></tr></thead><tbody><tr><td>G01</td><td>定向模型</td><td>12/12覆盖布局、单次/周期、合并、竞争和回绕</td></tr><tr><td>G02</td><td>随机模型</td><td>100种子300000操作，每步不变量通过</td></tr><tr><td>G03</td><td>FIFO反例</td><td>比较方向错误会被同刻顺序用例击穿</td></tr><tr><td>G04</td><td>重入反例</td><td>RUNNING时再次dispatch被拒绝，无双执行者</td></tr><tr><td>G05</td><td>HTML结构</td><td>12章、锚点/标签/表格列数/重复id全通过</td></tr><tr><td>G06</td><td>跨文档一致性</td><td>pool8/32/36/576、2112对象区和四档总账一致</td></tr><tr><td>G07</td><td>390×844视口</td><td>真实CSS innerWidth=390，无页面横溢</td></tr><tr><td>G08</td><td>Git差异</td><td>diff --check通过，仅目标文档</td></tr><tr><td>G09</td><td>RV32 map/sizeof</td><td>UNKNOWN：需目标实现编译与链接证据</td></tr><tr><td>G10</td><td>QEMU/真实调度</td><td>UNKNOWN：需hwi/EVT/task/daemon联动</td></tr><tr><td>G11</td><td>故障注入/长稳</td><td>UNKNOWN：需元数据破坏、回调压力与长稳</td></tr><tr><td>G12</td><td>WCET/栈/flash</td><td>UNKNOWN：需最大k/S、回调与.map/.su测量</td></tr></tbody></table></div>
+<h3>11.8 本轮验证记录</h3><div class="tbl-wrap"><table><thead><tr><th style="width:34%">证据</th><th style="width:16%">状态</th><th>边界 / 结果</th></tr></thead><tbody>
+<tr><td>SWT 主机状态模型</td><td id="verify-model">PASS</td><td>12/12 定向；100 种子共 300000 次随机操作；曾击穿同刻 FIFO 比较方向与 dispatch 重入反例</td></tr>
+<tr><td>HTML 与跨文档契约</td><td id="verify-html">PASS</td><td>九文档标签/锚点/表格列数通过；12章、45表、5 SVG、84条验收；RAM、pool8、tick、daemon、EVT和错误号一致；git diff --check通过</td></tr>
+<tr><td>390×844 移动视口</td><td id="verify-mobile">PASS</td><td>Chrome CDP 实测 innerWidth=390，页面无横溢；窄屏 SVG 固定760px并在图框内横向滚动，桌面1440px通过</td></tr>
+<tr><td>RV32 / QEMU / 真实 hwi/EVT/task</td><td>UNKNOWN</td><td>目标 C 实现与联动测试尚未在本轮签发或执行</td></tr>
+<tr><td>WCET / 栈 / flash / 长稳 / 回调实时性</td><td>UNKNOWN</td><td>不根据模型或 HTML 检查推导目标性能</td></tr></tbody></table></div></section>
+<p class="foot">OSZ 软件定时器模块详细设计 v1.0.0-draft · 2026-12-04 · 基线 231d041 · 上游架构 v0.23.0 ADR-Z、母本 v1.16.0。SWT=pool8/type6/ss10，32 B 载荷、36 B 含守卫槽、16 槽 576 B；对象区 2112 B，典型总账 5870/8856/5886/8872 B。tick ISR 只维护 delta、单次/周期相位与 PENDING/DIRTY；唯一 daemon 通过 pool8+expiry_seq 选择回调并锁外执行，EVT 只作唤醒提示。RUNNING delete=BUSY，PENDING 可取消，周期回调允许合并。本文签发目标契约，不代表目标 C、RV32、QEMU、真实 ISR、WCET 或长稳验证已完成。</p>
+</div></body></html>

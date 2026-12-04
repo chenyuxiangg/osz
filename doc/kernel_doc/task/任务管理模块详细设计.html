@@ -35,12 +35,12 @@ ul,ol{padding-left:23px}li{margin:5px 0}
 <h1>OSZ 任务管理模块 · 详细设计</h1>
 <p class="sub">任务身份、调度状态、生命周期、固定栈池与 BRINGUP 换栈标定</p>
 <div class="meta">
-<span>版本：v1.6.0-draft</span><span>模块：kernel/task</span><span>对应架构：v0.22.0</span><span>全局约定：v1.15.0</span><span>日期：2026-12-04</span><span>基线：main @ 5464b98</span>
+<span>版本：v1.6.1-draft</span><span>模块：kernel/task</span><span>对应架构：v0.23.0</span><span>全局约定：v1.16.0</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span>
 </div>
 </div></header>
 <div class="wrap">
 <nav class="toc"><h3>目录</h3><div class="grid">
-<a href="#t1">01 设计概述</a><a href="#t2">02 数据结构</a><a href="#t3">03 依赖设计</a><a href="#t4">04 内存分配设计</a><a href="#t5">05 内部接口设计</a><a href="#t6">06 对外接口设计</a><a href="#t7">07 算法与流程设计</a><a href="#t8">08 实时性设计</a><a href="#t9">09 小型化设计</a><a href="#t10">10 错误处理与安全性设计</a><a href="#t11">11 可测试性设计</a>
+<a href="#t1">01 设计概述</a><a href="#t2">02 数据结构</a><a href="#t2a">02A SWT 服务任务</a><a href="#t3">03 依赖设计</a><a href="#t4">04 内存分配设计</a><a href="#t5">05 内部接口设计</a><a href="#t6">06 对外接口设计</a><a href="#t7">07 算法与流程设计</a><a href="#t8">08 实时性设计</a><a href="#t9">09 小型化设计</a><a href="#t10">10 错误处理与安全性设计</a><a href="#t11">11 可测试性设计</a>
 </div></nav>
 
 <section id="t1">
@@ -237,6 +237,17 @@ static uint32_t g_task_min_sp[OSZ_TASK_MAX]; /* typical 64 B，task 唯一写 */
 <div class="note"><b>ready_map 与队列头必须同事务更新。</b>某级首节点插入时置位，末节点移除时清位；选择函数只读位图，不信任队列头单独给出的“非空”。调试断言检查“位为 1 ⇔ 对应链表非空”。</div>
 </section>
 
+<section id="t2a">
+<h2><span class="no">02A</span>SWT 服务任务预留</h2>
+<p>SWT v1.0.0 从既有 task_2k 配额预留 1 个任务槽与对应 2 KiB 栈，创建唯一软件定时器 daemon。TCB44、13 个任务 TCB、33392 B 栈区和 slot_stack 槽表均不增加；应用 task_2k 可用配额相应减 1。OSZ_SWT=n 时释放该预留。</p>
+<div class="tbl-wrap"><table><thead><tr><th>接口</th><th>task 责任</th><th>SWT 责任</th></tr></thead><tbody>
+<tr><td>daemon 创建</td><td>正常 TCB/stack/READY 生命周期，不能动态分配栈</td><td>启动事务失败时逆序回收，不启动 tick</td></tr>
+<tr><td>EVT 等待</td><td>AND+CLEAR、FOREVER 阻塞与唤醒后 READY</td><td>清位后扫描 pool8 至无 PENDING，防止 Lost wake</td></tr>
+<tr><td>callback 执行</td><td>仅提供普通任务上下文，不把 callback 当 ISR</td><td>锁外 cb(arg)，唯一执行者，长回调影响后续回调</td></tr>
+<tr><td>tick 顺序</td><td>task delay 先完成</td><td>SWT tick 后执行，再进入 sched tick</td></tr>
+<tr><td>容量账目</td><td>固定栈与 TCB 总量不变</td><td>不另建任务池，不宣称应用总任务数不变</td></tr></tbody></table></div>
+</section>
+
 <section id="t3">
 <h2><span class="no">03</span>依赖设计</h2>
 <p class="lead">依赖按“必需功能、跨模块语义、观测能力”分级。任何依赖都不能把 task → mem → sched → task 变成运行期环。</p>
@@ -249,6 +260,7 @@ static uint32_t g_task_min_sp[OSZ_TASK_MAX]; /* typical 64 B，task 唯一写 */
 <tr><td>sched</td><td>候选选择、调度请求、调度锁与切换编排</td><td>A 硬依赖</td><td>task 不直接写 need_resched/sched_lock_nest，不自行调用 arch 切换</td></tr>
 <tr><td>tick</td><td>ms→tick、当前时间、队首到期推进</td><td>A/B</td><td>hwi 唯一调用 <code>sz_task_delay_tick</code>；tick 不直接改对象状态，不调用任意任务函数指针</td></tr>
 <tr><td>IPC wait 适配</td><td>等待队列挂接、事件/超时取消收口</td><td>B 语义依赖</td><td>IPC 不直接写 sched_state 或 free TCB</td></tr>
+<tr><td>SWT daemon</td><td>固定 task_2k 槽、EVT 阻塞/READY 与普通任务上下文</td><td>B 语义依赖</td><td>task 不拥有 delay、PENDING、callback 或 expiry_seq</td></tr>
 <tr><td>DFX / shell</td><td>错误槽、快照、标定报告输出</td><td>C 观测依赖</td><td>DFX 只读，不靠加 obj_list 遍历</td></tr>
 </tbody></table></div>
 
@@ -318,7 +330,7 @@ stack_top  = stack_body + tier_bytes;</code></pre>
 <tr><td>BRINGUP 换栈记录</td><td><code>32 × BRINGUP_TASK_MAX</code></td><td>另算</td><td>mem；包含 NEW 的 entry/arg</td></tr>
 <tr><td>BRINGUP 运行区/后备区</td><td><code>16+RUN_STACK_BYTES + BACKING_BYTES</code></td><td>默认 8208+32768 B</td><td>mem；Kconfig 实际值，不是算法常量</td></tr>
 </tbody></table></div>
-<p>架构 §12 的 typical 四区外对象与静态控制块合计为 release 3718 B、debug 6660 B；其中 task 控制块 320 B、arch context 256 B、arch rt 8 B、task min_sp 64 B，DFX 墓志铭环 80 B，其余归 mem。arch 三条独立栈另计 4096 B，不与任务槽/栈体重复。错误槽按全局 <code>OSZ_TASK_MAX+2</code> 口径，不因本文新增字段。</p>
+<p>架构 §12 的 typical 四区外对象与静态控制块合计为 release 3742 B、debug 6700 B；其中 task 控制块 320 B、arch context 256 B、arch rt 8 B、task min_sp 64 B，DFX 墓志铭环 80 B，其余归 mem。arch 三条独立栈另计 4096 B，不与任务槽/栈体重复。错误槽按全局 <code>OSZ_TASK_MAX+2</code> 口径，不因本文新增字段。</p>
 
 <h3>4.4 释放顺序与资源边界</h3>
 <ol>
@@ -846,7 +858,7 @@ for_each_alive_task(t) {
 </ul>
 </section>
 
-<p class="foot">OSZ 任务管理模块详细设计 · v1.6.0-draft · 2026-12-04<br>唯一上游：架构v0.22.0 / ADR-N/O/P/Q/R/S/T/U/V/W/X/Y；母本v1.15.0；object v1.0.5、sched v1.5.0、mem v2.10.4。mtx v1.1.0引入完整传递PI：TASK obj.reserved[7:0]=base_priority、[15:8]=mutex_held，高16位=0，TCB.priority=effective；创建base=effective。MTX计算期望effective，task通过sz_task_pi_apply_locked独占提交，READY旧级摘除/新级尾插并修ready_map；handoff分detach/ready两阶段，按最终effective入队。timeout/delete摘除donor后先通过唯一专用PI钩子重算owner链，再READY或retire；持锁任务删除仍TASK/BUSY。TCB44、guard@44/stack@48与typical RAM不变；PI链固定迭代，上界O(N×(M+Q))。74条用例为目标要求，本文不将文档或主机模型检查等同于目标调度算法验证通过。</p>
+<p class="foot">OSZ 任务管理模块 · 详细设计 v1.6.1-draft · 对应架构 v0.23.0 / 母本 v1.16.0 · 2026-12-04。保留 MTX 完整 PI 契约不变；新增 SWT v1.0.0 daemon：从既有 task_2k 预留 1 槽与 2 KiB 栈，TCB44、13 个 TCB、33392 B 栈区和调度算法不变，应用 task_2k 配额减 1。daemon 以 EVT AND+CLEAR 永久等待，清位后扫描 pool8 至空并锁外执行唯一 callback。hwi 顺序为时间提交→task delay→SWT tick→sched tick。OSZ_SWT=n 移除预留；目标 C、RV32、QEMU 与 WCET UNKNOWN。</p>
 </div>
 </body>
 </html>

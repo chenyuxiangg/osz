@@ -91,7 +91,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ hwi 中断管理模块 · 详细设计</h1>
 <p class="sub">静态路由、驱动动态回调、CLINT/PLIC 适配、嵌套优先级、设备 ISR 边界与毫秒 tick</p>
 <div class="meta">
-<span>版本：v1.1.2-draft</span><span>模块：kernel/drivers/hwi + board + device</span><span>对应架构：v0.16.0</span><span>全局约定：v1.9.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-03</span>
+<span>版本：v1.1.3-draft</span><span>模块：kernel/drivers/hwi + board + device</span><span>对应架构：v0.23.0</span><span>全局约定：v1.16.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -203,6 +203,14 @@ typedef struct {
 } uart0_t;</code></pre>
 <p>静态 route 仍保存 <code>uart0_isr + &amp;g_uart0</code>；动态字段仅是 g_uart0 的内部状态。注册时先写 arg 再发布 cb，注销时先清 cb 再清 arg，且整个改写窗口源已 mask、MIE=0。cb/cb_arg 合计 8 B/设备实例，由 driver 记账；可选 drop 统计和其他驱动状态另计，hwi 固定 16/32 B 不变。</p>
 <div class="warn"><b>观察者与提交点：</b>唯一观察者是静态 device ISR，读取集合为完整的 cb/cb_arg。源 mask 且任务持有关中断锁时 ISR 不可能并发读取；新 cb 写入是注册提交点，cb=NULL 是注销提交点。后续 unmask 只恢复事件送达，不是第二次注册，也不得暗中改写回调。</div>
+<h3>2.6 SWT tick 与延迟回调分层</h3>
+<p>SWT v1.0.0 在 <code>sz_task_delay_tick()</code> 后、<code>sz_sched_on_tick()</code> 前执行一次 <code>sz_swt_tick()</code>。输入仍是一逻辑 tick，不读取硬件存量追赶。SWT 只减差值队首、处理到期、按原相位重装周期定时器、发布 PENDING/DIRTY 并 OR 写 daemon 的 EVT；任意 callback 由任务上下文执行。</p>
+<div class="tbl-wrap"><table><thead><tr><th>场景</th><th>hwi/SWT 顺序</th><th>红线</th></tr></thead><tbody>
+<tr><td>无到期</td><td>时间→task delay→SWT head--→sched</td><td>不扫描应用回调</td></tr>
+<tr><td>k 个同拍到期</td><td>本 tick 处理所有前导 delta=0</td><td>O(kS)，无 zalloc，无函数指针</td></tr>
+<tr><td>周期回调仍 RUNNING</td><td>到期只置 dirty，周期仍按相位重装</td><td>不在 ISR 等待 daemon</td></tr>
+<tr><td>EVT 唤醒</td><td>offer 后 OR，task/EVT 完成 READY</td><td>事件不替代 PENDING 记录源</td></tr>
+<tr><td>OSZ_SWT=n</td><td>调用与 24/40 B 控制块移除</td><td>SWT=y 且 NEED_TICK=n 构建失败</td></tr></tbody></table></div>
 </section>
 
 <section id="a3">
@@ -253,12 +261,12 @@ typedef struct {
 </tbody></table></div>
 <h3>4.2 全局对象与静态控制块总账</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:24%">配置</th><th style="width:18%">hwi 前基线</th><th style="width:14%">hwi</th><th style="width:18%">typical log</th><th>新合计</th></tr></thead><tbody>
-<tr><td>单策略 release</td><td>3718 B</td><td>16 B</td><td>2112 B</td><td><b>5846 B</b></td></tr>
-<tr><td>单策略 debug</td><td>6660 B</td><td>32 B</td><td>2124 B</td><td><b>8816 B</b></td></tr>
-<tr><td>运行时策略 release</td><td>3734 B</td><td>16 B</td><td>2112 B</td><td><b>5862 B</b></td></tr>
-<tr><td>运行时策略 debug</td><td>6676 B</td><td>32 B</td><td>2124 B</td><td><b>8832 B</b></td></tr>
+<tr><td>单策略 release</td><td>3742 B</td><td>16 B</td><td>2112 B</td><td><b>5870 B</b></td></tr>
+<tr><td>单策略 debug</td><td>6700 B</td><td>32 B</td><td>2124 B</td><td><b>8856 B</b></td></tr>
+<tr><td>运行时策略 release</td><td>3758 B</td><td>16 B</td><td>2112 B</td><td><b>5886 B</b></td></tr>
+<tr><td>运行时策略 debug</td><td>6716 B</td><td>32 B</td><td>2124 B</td><td><b>8872 B</b></td></tr>
 </tbody></table></div>
-<p>mem 模块自身仍为 2990 / 5932 B，arch 三条独立栈仍为 4096 B，任务执行栈、BRINGUP 运行/后备区和设备 DMA/环形缓冲均另计。表中 typical log 为 RETAIN=y/PERSIST=n；PERSIST=y 再各加 20 B，RETAIN=n 回到 5798/8768/5814/8784 B，LOG=0 回到 3734/6692/3750/6708 B 基线。新合计是设计算术，不替代最终链接 map。</p>
+<p>mem 模块自身仍为 2990 / 5932 B，arch 三条独立栈仍为 4096 B，任务执行栈、BRINGUP 运行/后备区和设备 DMA/环形缓冲均另计。表中 typical log 为 RETAIN=y/PERSIST=n；PERSIST=y 再各加 20 B，RETAIN=n 为 5822/8808/5838/8824 B，LOG=0 回到 3758/6732/3774/6748 B 基线。新合计是设计算术，不替代最终链接 map。</p>
 <div class="warn"><b>32 源与 1023 源的差异在 flash，不在 hwi RAM。</b>若某产品无法承受直索引 flash 表，可另行评审分段表；不得在不改变热路径复杂度论证的情况下直接换成线性链表。</div>
 </section>
 
@@ -412,6 +420,7 @@ static void sz_tick_one(const sz_arch_trap_frame_t *frame); /* 仅 hwi 内部 */
     sz_arch_irq_mie_disable();             /* 本层余程保持 MIE=0 */
     g_tick_ms += OSZ_TICK_PERIOD_MS;   /* 时间唯一提交点 */
     sz_task_delay_tick();              /* 只扫到期项；由 task 请求切换 */
+    sz_swt_tick();                   /* delta/PENDING；不执行 callback */
     sz_sched_on_tick();                /* 更新策略时钟状态；不直接切换 */
     (void)frame;                       /* 错误归因时由上层现场槽关联 */
 }</code></pre>
@@ -607,7 +616,7 @@ OSZ_NEED_PLIC = BOARD_HAS_PLIC &amp;&amp; OSZ_EXTERNAL_DEVICE_COUNT &gt; 0;</cod
 </tbody></table></div>
 <h3>11.4 构建、性能与交付（D01～D08）</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:12%">编号</th><th style="width:34%">场景</th><th>通过条件</th></tr></thead><tbody>
-<tr><td>D01</td><td>typical RAM/flash map</td><td>hwi 16/32 B，路由 528 B flash；driver 每实例 cb pair 8 B 另计；RETAIN log 总账 5846/8816/5862/8832 B，PERSIST 再 +20 B，RETAIN=n 回到旧账，LOG=0 回到 3734/6692/3750/6708 B</td></tr>
+<tr><td>D01</td><td>typical RAM/flash map</td><td>hwi 16/32 B，路由 528 B flash；driver 每实例 cb pair 8 B 另计；RETAIN log 总账 5870/8856/5886/8872 B，PERSIST 再 +20 B，RETAIN=n为5822/8808/5838/8824 B，LOG=0 回到 3758/6732/3774/6748 B</td></tr>
 <tr><td>D02</td><td>无 PLIC 构建</td><td>路由和 threshold 12 B 消失；意外外部中断 fatal</td></tr>
 <tr><td>D03</td><td>无 tick 构建</td><td>g_tick_ms/timer/tick pipeline 消失，无消费者残留</td></tr>
 <tr><td>D04</td><td>单策略/运行时策略</td><td>hwi 路径和 16/32 B 相同，仅既有 sched 控制块不同</td></tr>
@@ -624,7 +633,7 @@ OSZ_NEED_PLIC = BOARD_HAS_PLIC &amp;&amp; OSZ_EXTERNAL_DEVICE_COUNT &gt; 0;</cod
 </ul>
 <div class="warn"><b>当前未执行：</b>RV32 实现、主机模型、QEMU、目标板寄存器图样、设备电平/边沿注入、嵌套压力、动态回调故障注入、注销生命周期、tick 长稳、<code>-fstack-usage</code> 和 WCET。本文只定义目标契约与验收方法。</div>
 <hr class="sep">
-<p class="foot">OSZ hwi 中断管理模块详细设计 v1.1.2-draft · 2026-12-03<br>上游：架构 v0.16.0、全局母本 v1.9.0；协作：arch v1.1.3、task v1.2.3、sched v1.3.3、mem v2.8.0、log v1.1.0。hwi 仍是唯一毫秒时间源，tick handler 不自动写日志或持久化；含 typical RETAIN log 的全局 RAM 总账见 §4.2。本文仅依据当前架构和已成文契约，不读取旧实现反推目标设计。</p>
+<p class="foot">OSZ 中断管理模块 · 详细设计 v1.1.3-draft · 对应架构 v0.23.0 / 母本 v1.16.0 · 2026-12-04。新增 SWT v1.0.0 tick 顺序：g_tick_ms→task delay→SWT tick→sched tick。SWT 仅维护 delta、单次/周期到期相位和 PENDING/DIRTY，并可 OR 写 daemon 的 EVT；callback 一律在唯一任务上下文锁外执行。单拍、不按硬件存量 while 追赶、ISR 无动态 worker/应用回调的红线不变。OSZ_SWT=n 移除调用；真实联动、RV32、QEMU、最大关中断和 k=S WCET 仍 UNKNOWN。</p>
 </section>
 </div>
 </body>

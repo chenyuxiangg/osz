@@ -11,9 +11,9 @@
 </style>
 </head>
 <body>
-<header class="hero"><div class="wrap"><h1>OSZ 事件管理模块 · 详细设计</h1><p class="sub">32 位事件 · AND / OR · 原子 CLEAR · 有界广播与超时竞争收口</p><div class="meta"><span>版本：v1.0.0-draft</span><span>模块：kernel/ipc/evt</span><span>对应架构：v0.20.0</span><span>全局约定：v1.13.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 5dc00af</span></div></div></header>
+<header class="hero"><div class="wrap"><h1>OSZ 事件管理模块 · 详细设计</h1><p class="sub">32 位事件 · AND / OR · 原子 CLEAR · 有界广播与超时竞争收口</p><div class="meta"><span>版本：v1.0.1-draft</span><span>模块：kernel/ipc/evt</span><span>对应架构：v0.23.0</span><span>全局约定：v1.16.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span></div></div></header>
 <div class="wrap">
-<div class="kpis"><div class="kpi"><b>28 B</b><span>evt 固定载荷，另有 4 B 槽守卫</span></div><div class="kpi"><b>32 bit</b><span>位图事件，不计数、不排队消息</span></div><div class="kpi"><b>2Q</b><span>write 最坏预检 + 提交扫描</span></div><div class="kpi"><b>0 B</b><span>量产 typical 新增常驻 RAM</span></div></div>
+<div class="kpis"><div class="kpi"><b>28 B</b><span>evt 固定载荷，另有 4 B 槽守卫</span></div><div class="kpi"><b>32 bit</b><span>位图事件，不计数、不排队消息</span></div><div class="kpi"><b>2Q</b><span>write 最坏预检 + 提交扫描</span></div><div class="kpi"><b>0 B</b><span>EVT 自身新增常驻 RAM</span></div></div>
 <div class="toc"><h3>目录</h3><div class="grid"><a href="#m1">01 设计概述</a><a href="#m2">02 数据结构</a><a href="#m3">03 依赖设计</a><a href="#m4">04 资源与配置设计</a><a href="#m5">05 内部接口设计</a><a href="#m6">06 对外接口设计</a><a href="#m7">07 算法与流程设计</a><a href="#m8">08 实时性设计</a><a href="#m9">09 小型化设计</a><a href="#m10">10 错误处理与安全性设计</a><a href="#m11">11 可测试性设计</a></div></div>
 
 <section id="m1"><h2><span class="no">01</span>设计概述</h2>
@@ -115,6 +115,7 @@ typedef struct osz_event {
 <tr><td>task</td><td>EVT block/match/grant/consume/timeout/delete 适配</td><td>同层显式接口</td><td>EVT 不写 sched_state、flags、value、ready_map 或 delay</td></tr>
 <tr><td>sched</td><td>block/wake 后请求与锁外 schedule</td><td>EVT → sched</td><td>不选择 next、不直接切栈；ISR 不特判切换</td></tr>
 <tr><td>hwi / tick</td><td>纯 ms→tick 换算；task 统一到期处理</td><td>值输入 / task 收口</td><td>hwi 不遍历 EVT，不在 tick 中解释 AND/OR</td></tr>
+<tr><td>SWT</td><td>预留 1 个 EVT；tick/finish OR 唤醒，daemon AND+CLEAR 永久等待</td><td>同层显式接口</td><td>不保存到期次数、delta、expiry_seq 或 callback 状态</td></tr>
 <tr><td>err / log / DFX</td><td>结构化错误、可选现场、弱一致信息快照</td><td>锁外记录 / 只读</td><td>锁内不格式化、不 flash、不调用未知函数指针</td></tr>
 </tbody></table></div>
 <h3>3.2 初始化、锁与锁外动作</h3>
@@ -129,7 +130,7 @@ typedef struct osz_event {
 </section>
 
 <section id="m4"><h2><span class="no">04</span>资源与配置设计</h2>
-<p class="lead">EVT 完全使用既有 pool6 和任务槽，不引入动态内存。typical 为 10 槽、320 B，与架构 §9 和 1856 B 对象区总账一致。</p>
+<p class="lead">EVT 完全使用既有 pool6 和任务槽，不引入动态内存。typical 为 10 槽、320 B，与架构 §9 和 2112 B 对象区总账一致。</p>
 <h3>4.1 配置与容量</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:27%">配置</th><th style="width:17%">typical</th><th style="width:23%">合法范围</th><th>含义</th></tr></thead><tbody>
 <tr><td><code>OSZ_CFG_EVENT</code></td><td>y</td><td>y/n</td><td>n 时 pool6 slot_cnt=0，保留编号与 NOSYS 弱入口</td></tr>
@@ -155,7 +156,7 @@ BUILD_BUG_ON(offsetof(osz_task_t, wait_ref) != 40);</code></pre>
 <tr><td>write</td><td>两遍 Q，最多 2×(OSZ_TASK_MAX-1) 节点</td><td>典型上界 30 节点</td><td>有界但非 O(1)</td></tr>
 <tr><td>delete / get_info</td><td>O(1)</td><td>固定</td><td>delete 只读 W，不强扫清空</td></tr>
 </tbody></table></div>
-<div class="note"><b>全局 typical 总账仍为 5846/8816/5862/8832 B，PERSIST=y 各加 20 B。</b>EVT 不把已有 pool6 320 B 再记成“新增”；旧母本 40 B 和 mem 裁剪表 400 B 属残留，统一校正为 32 B / 320 B。</div>
+<div class="note"><b>本版全局 typical 总账为 5870/8856/5886/8872 B，PERSIST=y 各加 20 B。</b>EVT 不把已有 pool6 320 B 再记成“新增”；旧母本 40 B 和 mem 裁剪表 400 B 属残留，统一校正为 32 B / 320 B。</div>
 </section>
 
 <section id="m5"><h2><span class="no">05</span>内部接口设计</h2>
@@ -338,7 +339,7 @@ else {
 </section>
 
 <section id="m10"><h2><span class="no">10</span>错误处理与安全性设计</h2>
-<p class="lead">错误返回给当前调用者；ISR 失败同时通过 err v1.0.0 的基本 raise 写共享 ISR 错误槽。需要 mask/site 证据时在联合锁外另写定长日志。</p>
+<p class="lead">错误返回给当前调用者；ISR 失败同时通过 err v1.0.1 的基本 raise 写共享 ISR 错误槽。需要 mask/site 证据时在联合锁外另写定长日志。</p>
 <h3>10.1 EVENT 子码注册</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:14%">子码</th><th style="width:22%">名称</th><th style="width:34%">触发</th><th>状态保证</th></tr></thead><tbody>
 <tr><td>0x0001</td><td><code>EVT_INVAL</code></td><td>out/info NULL、mask/set=0、op 冲突、tick 溢出、ISR 非零 timeout</td><td>操作前拒绝；read out=0，无 bits/队列副作用</td></tr>
@@ -374,7 +375,7 @@ else {
 <p class="lead">验收分六组共 72 条。模型与主机检查只能证明模型/文档性质；目标 sizeof/map、真实 ISR、QEMU、故障注入、WCET 与长稳仍需后续实现证据。</p>
 <h3>11.1 A 组：布局与配置 A01～A12</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
-<tr><td>A01</td><td>RV32 sizeof/offsetof 编译断言</td><td>evt=28、prefix=16、task=44；bits@24、wait_ref@40</td></tr><tr><td>A02</td><td>量产任务槽布局</td><td>guard@44、stack@48；四档槽长不变</td></tr><tr><td>A03</td><td>pool/type/ss 身份</td><td>pool=6、type=4、ss=2；编号只追加</td></tr><tr><td>A04</td><td>typical EVT 容量</td><td>10 槽、28+4=32 B/槽、320 B，不再有 40 B/400 B 残留</td></tr><tr><td>A05</td><td>首次创建</td><td>bits=0、W=G=0、head 自环，out gen=1</td></tr><tr><td>A06</td><td>EVENT_LIMIT=0</td><td>所有 API NOSYS，无数组越界或 heap 回退</td></tr><tr><td>A07</td><td>EVENT_LIMIT=255</td><td>slot 编码与位图哨兵合法</td></tr><tr><td>A08</td><td>pool6 槽表账</td><td>release/debug 120/160 B，已含在 107 槽总账</td></tr><tr><td>A09</td><td>typical 静态 RAM</td><td>1856 B 对象区与 5846/8816/5862/8832 B 不变</td></tr><tr><td>A10</td><td>BRINGUP 账本</td><td>池14槽=48 B，不新增每任务事件表</td></tr><tr><td>A11</td><td>公共 IPC 前缀</td><td>head@8、waiters@16、granted@20；object 不解释 bits</td></tr><tr><td>A12</td><td>无动态内存</td><td>create/read/write/timeout/delete 均无 heap 分配需求</td></tr>
+<tr><td>A01</td><td>RV32 sizeof/offsetof 编译断言</td><td>evt=28、prefix=16、task=44；bits@24、wait_ref@40</td></tr><tr><td>A02</td><td>量产任务槽布局</td><td>guard@44、stack@48；四档槽长不变</td></tr><tr><td>A03</td><td>pool/type/ss 身份</td><td>pool=6、type=4、ss=2；编号只追加</td></tr><tr><td>A04</td><td>typical EVT 容量</td><td>10 槽、28+4=32 B/槽、320 B，不再有 40 B/400 B 残留</td></tr><tr><td>A05</td><td>首次创建</td><td>bits=0、W=G=0、head 自环，out gen=1</td></tr><tr><td>A06</td><td>EVENT_LIMIT=0</td><td>所有 API NOSYS，无数组越界或 heap 回退</td></tr><tr><td>A07</td><td>EVENT_LIMIT=255</td><td>slot 编码与位图哨兵合法</td></tr><tr><td>A08</td><td>pool6 槽表账</td><td>release/debug 120/160 B，已含在 107 槽总账</td></tr><tr><td>A09</td><td>typical 静态 RAM</td><td>对象区2112 B；全局总账5870/8856/5886/8872 B，SWT控制24/40已计入</td></tr><tr><td>A10</td><td>BRINGUP 账本</td><td>池14槽=48 B，不新增每任务事件表</td></tr><tr><td>A11</td><td>公共 IPC 前缀</td><td>head@8、waiters@16、granted@20；object 不解释 bits</td></tr><tr><td>A12</td><td>无动态内存</td><td>create/read/write/timeout/delete 均无 heap 分配需求</td></tr>
 </tbody></table></div>
 <h3>11.2 B 组：位语义与生命周期 B01～B12</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
@@ -405,7 +406,7 @@ else {
 <tr><td>WCET / 栈 / flash / 长稳</td><td>UNKNOWN</td><td>不根据模型或 HTML 检查推导目标性能</td></tr>
 </tbody></table></div>
 </section>
-<p class="foot">OSZ 事件管理模块详细设计 v1.0.0-draft · 2026-12-04 · 基线 5dc00af · 唯一上游为架构 v0.20.0 ADR-W。EVT=pool6/type4/ss2，28 B 载荷、32 B 含守卫槽；复用 task 44 B TCB 与 16 B IPC 前缀，CLEAR 在匹配/递交同锁完成，write 两遍有界扫描，W=Q+G 静默后才允许删除。本文签发目标契约，不代表 EVT 目标实现已存在或已通过硬件验证。</p>
+<p class="foot">OSZ 事件管理模块 · 详细设计 v1.0.1-draft · 对应架构 v0.23.0 / 母本 v1.16.0 · 2026-12-04。新增 SWT v1.0.0 唤醒契约：从 typical 10 个 EVT 中预留 1 个，应用可用上限变为 9，对象区不变。tick 或 finish 发布新 PENDING 时 OR 写位；唯一 daemon 用 AND+CLEAR 永久等待，清位后持续扫描 pool8 至无 PENDING，再重新等待。扫描后/等待前的新到期会重新置位，允许取消后的多余空唤醒，但不允许 Lost wake。EVT 不保存 expiry_seq、到期次数、callback 或 dirty，PI 继续用 TRYLOCK。</p>
 </div>
 </body>
 </html>
