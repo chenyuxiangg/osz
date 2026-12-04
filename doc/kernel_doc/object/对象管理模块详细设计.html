@@ -33,7 +33,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f
 <header class="hero"><div class="wrap">
 <h1>OSZ 对象管理模块 · 详细设计</h1>
 <p class="sub">固定池槽 + 20 bit 代际：两段创建发布、先摘链后失效、可验证回收</p>
-<div class="meta"><span>版本：v1.0.3-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.20.0</span><span>全局约定：v1.13.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 5dc00af</span></div>
+<div class="meta"><span>版本：v1.0.4-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.21.0</span><span>全局约定：v1.14.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 860eb99</span></div>
 </div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -84,7 +84,7 @@ typedef struct osz_obj {
     uint8_t  type;          /* OSZ_OT_*，与槽表 type 相同 */
     uint8_t  state;         /* INIT / ALIVE / DEGRADED / DEAD */
     uint16_t owner;         /* domain(4) | id(12)，创建后不可转让 */
-    uint32_t reserved;      /* 本版恒 0，不作为隐藏状态位 */
+    uint32_t reserved;      /* 非 TASK 恒 0；TASK 由 task 用作 mutex_held，object 不解释 */
 } osz_obj_t;                /* RV32 = 8 B【算】 */
 
 BUILD_BUG_ON(sizeof(osz_obj_t) != 8);
@@ -288,6 +288,7 @@ uint32_t sz_obj_retire_locked(osz_hdl_t h, uint8_t expected_type,
 <tr><td>degrade</td><td>ALIVE→DEGRADED；普通解析从此拒绝，诊断可读取</td><td>不自动摘链、不销毁、不自动恢复</td><td>对象头先写，槽表状态后写；仍计 used。TASK/IPC 调用前须由子类停止服务或摘除运行关系，不能只改标签</td></tr>
 <tr><td>retire_locked</td><td>对象头 DEAD、gen=next(gen)、used--；debug 入 QUAR，release 直接 DEAD</td><td>不摘 ready/wait/delay/pend，不 free heap，不擦整个任务栈</td><td>调用前必须由子类完成全量摘链；仅执行一次</td></tr>
 </tbody></table></div>
+<div class="note"><b>reserved 与 MTX 删除边界：</b>非 TASK 对象的 reserved 必须为 0；TASK 的 obj.reserved 由 task 用作 mutex_held，object 不解释、不校验其业务值，MTX 只能通过 task 适配器增减。MTX 的 obj.owner 只授权对象删除，owner_tid 才表示锁 owner。MTX 在 recursion!=0 或 W!=0 时由子类返回 MUTEX/BUSY，FREE+W=0 才进入 object retire；直接 handoff 后新 owner 由 mutex_held 保护，object 不处理 GRANTED/consume，也不自动 unlock。</div>
 <h3>5.3 回收与遍历</h3>
 <div class="sig">uint32_t sz_obj_quar_expire_locked(uint8_t pool_id);
 uint32_t sz_obj_walk_one(uint16_t *cursor, sz_obj_info_t *out);
@@ -712,7 +713,7 @@ quar_expire_locked(pid):
 </ol>
 </section>
 
-<p class="foot">OSZ 对象管理模块详细设计 v1.0.3-draft · 2026-12-04 · 上游架构 v0.20.0 / ADR-D/E/J/K/N/T/U/V/W · 母本 v1.13.0 / mem v2.10.2 / err v1.0.0。对象头 8 B、池描述符 16 B、槽表 release/debug 12/16 B；首代 gen=1、回绕跳 0，INIT→ALIVE 单点发布，子类先摘链后 retire，debug 每池 D=8 隔离、release 立即回收。IPC 专用 ALIVE 身份解析不解释等待队列；sem v1.0.2 的 waiters!=0 或 GRANTED 未消费时删除返回 SEM/BUSY，evt v1.0.0 同样以 W=Q+G=0 为删除静默点，pool6/type4 只提供身份视图，object 不解释 bits/mask/matched。固定错误槽只保存 first/last/count/first_ts，对象详细现场走可选具名日志，无日志时只承诺基本槽证据。task v1.4.0 TCB44 毒化范围同步，量产总账 5846/8816/5862/8832 B 不变。RV32 sizeof/map、真实 ISR、故障注入、QEMU、长稳与 WCET 未执行前均为 UNKNOWN；主机模型不替代这些证据。</p>
+<p class="foot">OSZ 对象管理模块详细设计 v1.0.4-draft · 2026-12-04 · 上游架构 v0.21.0 / ADR-D/E/J/K/N/T/U/V/W/X · 母本 v1.14.0 / mem v2.10.3 / err v1.0.0。对象头 8 B、池描述符 16 B、槽表 release/debug 12/16 B；首代 gen=1、回绕跳 0，INIT→ALIVE 单点发布，子类先摘链后 retire，debug 每池 D=8 隔离、release 立即回收。非 TASK reserved 恒 0，TASK obj.reserved 由 task 用作 mutex_held，object 不解释。IPC 专用 ALIVE 身份解析不解释等待队列；sem v1.0.2 的 waiters!=0 或 GRANTED 未消费时删除返回 SEM/BUSY，evt v1.0.0 以 W=Q+G=0 为删除静默点；mtx v1.0.0 在 recursion!=0 或 W!=0 时 BUSY，FREE+W=0 才 retire，obj.owner 与锁 owner_tid 不混用，W=Q/G=0，无 GRANTED/consume，本版不含 PI/PCP。固定错误槽只保存 first/last/count/first_ts。task v1.5.0 TCB44 毒化范围同步，量产总账 5846/8816/5862/8832 B 不变。RV32 sizeof/map、真实 ISR、故障注入、QEMU、长稳与 WCET 未执行前均为 UNKNOWN；主机模型不替代这些证据。</p>
 </div>
 </body>
 </html>

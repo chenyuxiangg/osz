@@ -78,7 +78,7 @@ typedef struct osz_event {
 /* QUEUED EVT：blocking.value = request_mask，flags 保存 AND/CLEAR。
  * GRANTED EVT：blocking.value = matched_bits，AND/CLEAR 已清，wait_ref 保留。
  * TIMED_OUT EVT：blocking.value = OSZ_E(EVENT,TIMEOUT)，wait_ref=0。
- * SEM 的 value=wake_code 契约不变；MTX 后续另行签发。 */</code></pre>
+ * SEM 的 value=wake_code 契约不变；MTX 的专用等待/直接交接语义见 mtx v1.0.0。 */</code></pre>
 <div class="tbl-wrap"><table><thead><tr><th style="width:19%">任务阶段</th><th style="width:20%">wait_ref</th><th style="width:28%">blocking.value / flags</th><th>队列与删除规则</th></tr></thead><tbody>
 <tr><td>QUEUED · 永久</td><td>evt 句柄</td><td>value=mask；bit2/3 表达选项</td><td>在 EVT FIFO，blocking.node 自环；他删可原子摘除</td></tr>
 <tr><td>QUEUED · 有限</td><td>evt 句柄</td><td>value=mask；bit2/3 表达选项</td><td>同时在 EVT FIFO 与 delay；write/timeout 单赢家</td></tr>
