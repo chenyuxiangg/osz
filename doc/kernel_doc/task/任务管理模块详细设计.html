@@ -35,7 +35,7 @@ ul,ol{padding-left:23px}li{margin:5px 0}
 <h1>OSZ 任务管理模块 · 详细设计</h1>
 <p class="sub">任务身份、调度状态、生命周期、固定栈池与 BRINGUP 换栈标定</p>
 <div class="meta">
-<span>版本：v1.7.0-draft</span><span>模块：kernel/task</span><span>对应架构：v0.25.0</span><span>全局约定：v1.18.0</span><span>日期：2026-12-04</span><span>基线：main @ 12c383d</span>
+<span>版本：v1.8.0-draft</span><span>模块：kernel/task</span><span>对应架构：v0.26.0</span><span>全局约定：v1.19.0</span><span>日期：2026-12-04</span><span>基线：main @ e39821e</span>
 </div>
 </div></header>
 <div class="wrap">
@@ -270,7 +270,8 @@ static uint32_t g_task_min_sp[OSZ_TASK_MAX]; /* typical 64 B，task 唯一写 */
 <li>mem 建池、位图、槽表、固定栈或 BRINGUP 后备区；填毒与守卫完成。</li>
 <li>task 初始化 32 个就绪头、delay 头、tid 位图；bit0 分配给 idle，其余封闭到 OSZ_TASK_MAX。</li>
 <li>arch 将 <code>g_task_ctx[]</code> magic 初始化，task 用内部 idle 创建路径占用 tid0 与一个任务槽。</li>
-<li>系统对象初始化，随后允许应用创建任务；首次调度从 READY 集合选择。</li>
+<li>系统对象初始化，随后由 Startup 调用 <code>osz_app_init</code> 创建应用任务；应用入口不得自行 first_schedule。</li>
+<li>Startup 在 app_init 成功后唯一调用 <code>sz_sched_start</code>；idle/tid0 仍归 task，应用任务创建归 app_init，首次切换归 sched/arch。</li>
 </ol>
 <div class="redline"><b>idle 不享有隐藏内存。</b>它占用 tid0、一个池槽、一个 context 和一个统计索引。量产启动时按架构使用 1K 槽；BRINGUP 占用池 14 的一个槽和一份换栈记录。OSZ_TASK_MAX=1 只允许 idle，公开创建应返回 NOMEM。</div>
 
@@ -870,9 +871,10 @@ for_each_alive_task(t) {
 <div class="redline"><b>2 KiB 是物理槽预算，不是可执行保证。</b>Shell 实际 C 栈峰值、log 格式化与 object/task walker 调用仍须目标 map 和栈高水位验证；SWT 的 256 B 回调检查不能复用为 Shell 证据。</div>
 </section>
 
-<section id="t2c"><h2><span class="no">02C</span>DFX 服务任务：第三个既有 task_2k 预留</h2><p class="lead">DFX v1.0.0创建唯一优先级29的服务任务，使用既有2KiB栈，不占EVT。它只轮询log stats并归档FROZEN；RECOVERED仍由BOOT处理。</p><div class="tbl-wrap"><table><thead><tr><th>配置（SWT=Shell=y）</th><th>DFX task</th><th>应用task_2k</th><th>应用EVT</th></tr></thead><tbody><tr><td>DFX=y</td><td>1</td><td><b>3</b></td><td>8</td></tr><tr><td>DFX=n</td><td>0</td><td><b>4</b></td><td>8</td></tr></tbody></table></div><div class="redline"><b>任务数变化不是物理RAM增量。</b>TCB44、13个任务TCB、33392B栈区与槽表均不变；2KiB实际峰值和log persist批次栈仍须目标验证。</div></section>
+<section id="t2c"><h2><span class="no">02C</span>DFX 服务任务：第三个既有 task_2k 预留</h2><p class="lead">DFX v1.0.1创建唯一优先级29的服务任务，使用既有2KiB栈，不占EVT。它只轮询log stats并归档FROZEN；RECOVERED仍由BOOT处理。</p><div class="tbl-wrap"><table><thead><tr><th>配置（SWT=Shell=y）</th><th>DFX task</th><th>应用task_2k</th><th>应用EVT</th></tr></thead><tbody><tr><td>DFX=y</td><td>1</td><td><b>3</b></td><td>8</td></tr><tr><td>DFX=n</td><td>0</td><td><b>4</b></td><td>8</td></tr></tbody></table></div><div class="redline"><b>任务数变化不是物理RAM增量。</b>TCB44、13个任务TCB、33392B栈区与槽表均不变；2KiB实际峰值和log persist批次栈仍须目标验证。</div></section>
 
-<p class="foot">OSZ 任务管理模块 · 详细设计 v1.7.0-draft · 对应架构 v0.25.0 / 母本 v1.18.0 · 2026-12-04。SWT、Shell、DFX各从typical task_2k 6槽预留1个；三者启用时应用剩3，DFX=n时剩4。DFX优先级29、不占EVT，只轮询log；Shell优先级30、占1个EVT。均不新增TCB/栈区RAM。目标C、RV32 map、QEMU、栈高水位、WCET与长稳UNKNOWN。</p>
+<div class="note"><b>Startup v1.0.0 迁移：</b>旧 sched 初始化直接创建 app task 的路径拆分为“task/sched boot step 只建 idle”和“app_init 建应用任务”。LEGACY_MAIN 仅用于三个 QEMU 入口逐板迁移，目标 APP_INIT 模式中任何应用 main 都不得再次启动调度。Startup 的 16 B 启动信息不属于 TCB，任务数与各池槽数不变。</div>
+<p class="foot">OSZ 任务管理模块 · 详细设计 v1.8.0-draft · 对应架构 v0.26.0 / 母本 v1.19.0 · 2026-12-04。SWT、Shell、DFX各从typical task_2k 6槽预留1个；三者启用时应用剩3，DFX=n时剩4。DFX优先级29、不占EVT，只轮询log；Shell优先级30、占1个EVT。均不新增TCB/栈区RAM。目标C、RV32 map、QEMU、栈高水位、WCET与长稳UNKNOWN。</p>
 </div>
 </body>
 </html>

@@ -91,7 +91,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ arch 上下文与 Trap 模块 · 详细设计</h1>
 <p class="sub">RV32 寄存器现场、首次调度、独立栈、ISR 抢占、异常留痕与 BRINGUP 首帧</p>
 <div class="meta">
-<span>版本：v1.2.0-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.25.0</span><span>全局约定：v1.18.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span>
+<span>版本：v1.3.0-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.26.0</span><span>全局约定：v1.19.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -116,7 +116,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <li><b>普通切换与中断抢占使用不同帧，但共用 context 锚点。</b>普通调用点只保存 callee-saved；最外层 ISR 退出若发生抢占，必须把 144 B 完整帧从公共中断栈复制回 prev 任务栈。</li>
 <li><b>不增加 TCB/context 字段区分帧型。</b>16 B 对齐的 <code>ctx-&gt;sp</code> 低 4 位作为 arch 私有标签；mem 只能经 <code>sz_arch_ctx_saved_sp</code> 取得原始地址。</li>
 <li><b>最外层与嵌套 Trap 使用两个入口。</b>任务/最外层入口用 <code>mscratch</code> 换栈；ISR 重开中断前把 <code>mtvec</code> 切到嵌套入口，避免第二次 <code>csrrw sp,mscratch,sp</code> 把 SP 换回任务栈。</li>
-<li><b>首次恢复不是普通 ret 的隐式特判。</b>首帧以 <code>s0/s1/s2</code> 保存 entry/arg/self，入口 trampoline 显式开中断并调用任务；任务返回后以 self 调 <code>osz_task_delete</code>。</li>
+<li><b>首次恢复不是普通 ret 的隐式特判。</b>首帧以 <code>s0/s1/s2</code> 保存 entry/arg/self；入口 trampoline 先在 MIE=0 下调 sz_boot_post_switch，成功后才显式开中断并调用任务；任务返回后以 self 调 <code>osz_task_delete</code>。</li>
 <li><b>致命异常不做恢复性调度。</b>先在 IRQ 入口栈保留完整帧，再转异常栈；double-fault 入口不使用栈、不调用 C，不依赖任何任务或内存池状态。</li>
 </ol>
 <div class="redline"><b>不可破坏的提交顺序：</b>保存 prev → 离开 prev/公共 ISR 栈 → task post-switch → mem 换出/换入或首帧 → 提交 current/tid → 恢复 next。任何一步提前，都会把“对象已释放但 CPU 仍在旧栈”或“current 已是 next 但寄存器仍属 prev”变成真实故障窗口。</div>
@@ -219,7 +219,7 @@ static osz_rt_context_t g_rt;</code></pre>
 <li>清 <code>g_task_ctx/g_rt</code>，令 <code>mscratch=irq_stack_top</code>、<code>mtvec=outer_entry</code>，保持 MIE=0。</li>
 <li>mem/task/sched 依次初始化；创建 idle 和其他任务时绑定 ctx，量产立即构造首帧，BRINGUP 只登记 NEW entry/arg。</li>
 <li><code>sz_sched_start</code> 选 next，以 prev=NULL 进入统一切换；boot 栈不再作为任何任务的恢复目标。</li>
-<li>首帧 trampoline 开中断。此后任务运行时 <code>mscratch</code> 恒等于 IRQ 栈顶，<code>mtvec</code> 恒等于 outer。</li>
+<li>首帧 trampoline 在 current 已提交、SP 已位于任务栈后调用 Startup finalizer 归还启动栈，再开中断。此后任务运行时 <code>mscratch</code> 恒等于 IRQ 栈顶，<code>mtvec</code> 恒等于 outer。</li>
 </ol>
 </section>
 
@@ -235,7 +235,7 @@ static osz_rt_context_t g_rt;</code></pre>
 <tr><td><code>g_exc_stack</code></td><td>1024 B</td><td>.bss.arch_stack</td><td>致命异常完整帧副本与最小 fatal C 处理</td></tr>
 <tr><td>DFX异常摘要</td><td>5×16 = 80 B</td><td>.noinit</td><td>slot0..3普通seq16环，slot4 double专用；字段tag/mcause/mepc/mtval</td></tr>
 </tbody></table></div>
-<p>三条独立栈合计 <b>4096 B</b>，由链接脚本固定保留。arch 自身的 <code>g_rt</code> 8 B 与 context 256 B 不变。含hwi、DFX、task/mem、SWT与Shell的LOG=0、DFX=y四档为4270/7276/4286/7292 B；typical log v1.2.0、RETAIN=y/PERSIST=n为<b>6378/9396/6394/9412 B</b>；PERSIST再各加20 B，RETAIN=n为6330/9348/6346/9364 B。DFX=n时typical减80 B。均不含任务执行栈和4KiB arch独立栈。</p>
+<p>三条独立栈合计 <b>4096 B</b>，由链接脚本固定保留。arch 自身的 <code>g_rt</code> 8 B 与 context 256 B 不变。含hwi、DFX、task/mem、SWT与Shell的LOG=0、DFX=y四档为4286/7292/4302/7308 B；typical log v1.3.0、RETAIN=y/PERSIST=n为<b>6394/9412/6410/9428 B</b>；PERSIST再各加20 B，RETAIN=n为6346/9364/6362/9380 B。DFX=n时typical减80 B。均不含任务执行栈和4KiB arch独立栈。</p>
 <h3>4.2 三条栈的增长方向与保留区</h3>
 <div class="svgbox"><svg viewBox="0 0 960 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="arch独立栈布局"><g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
 <text x="160" y="28" text-anchor="middle" font-size="14" font-weight="700">调度栈 1 KiB</text><text x="480" y="28" text-anchor="middle" font-size="14" font-weight="700">中断栈 2 KiB</text><text x="800" y="28" text-anchor="middle" font-size="14" font-weight="700">异常栈 1 KiB</text>
@@ -354,7 +354,7 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 <h3>7.1 首次入口与任务返回</h3>
 <ol>
 <li>首帧恢复 s0=entry、s1=arg、s2=self，ret 到 <code>sz_arch_task_entry</code>；此时 SP 已是任务原始 stack_top，MIE=0。</li>
-<li>trampoline 调用 <code>sz_arch_irq_enable</code>，把 s1 移到 a0，经 s0 调任务函数。其余 s 寄存器初值为 0，gp/tp 已按 ABI 设置。</li>
+<li>trampoline 先调用 <code>sz_boot_post_switch</code>；仅在返回成功后调用 <code>sz_arch_irq_enable</code>，把 s1 移到 a0，经 s0 调任务函数。finalizer 失败不得进入任务函数。其余 s 寄存器初值为 0，gp/tp 已按 ABI 设置。</li>
 <li>任务函数若返回，把 s2 作为句柄调用 <code>osz_task_delete(self)</code>；成功路径不返回，走 sched 自删除。</li>
 <li>自删除失败或删除调用异常返回时进入 ARCH CORRUPT，禁止 ret 到首帧之前的无主地址。</li>
 </ol>
@@ -519,7 +519,7 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 <tr><td>A09</td><td>首帧栈顶未对齐</td><td>返回 INVAL，不写半帧</td></tr>
 <tr><td>A10</td><td>首次调度 prev=NULL</td><td>不读空 prev，boot 栈不作为恢复目标，switch_cnt 只记一次</td></tr>
 <tr><td>A11</td><td>任务入口参数</td><td>fn 收到原始 arg；gp 正确、tp=0、SP=stack_top</td></tr>
-<tr><td>A12</td><td>首帧中断使能</td><td>trampoline 前 MIE=0，进入 fn 前按契约开启</td></tr>
+<tr><td>A12</td><td>首帧中断使能</td><td>trampoline 前 MIE=0；post-switch 归还启动栈成功后才开启；失败不进入fn</td></tr>
 <tr><td>A13</td><td>任务正常 return</td><td>以 self 走自删除，不返回无主 RA，槽/tid/ctx 最终回收</td></tr>
 <tr><td>A14</td><td>任务使用 s0～s2</td><td>编译器保存恢复后 trampoline 仍取得正确 self</td></tr>
 <tr><td>A15</td><td>idle 首帧</td><td>tid=0 被识别为合法 idle，不与启动非任务混淆</td></tr>
@@ -586,7 +586,8 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 </ul>
 <div class="warn"><b>当前未执行：</b>RV32 汇编实现、主机模型、QEMU、目标板寄存器图样、嵌套压力、异常注入、栈水线、<code>-fstack-usage</code> 和 WCET。本文只定义验收方法，不把上一轮其他模块的文档/打印检查继承为 arch 的运行验证。</div>
 <hr class="sep">
-<p class="foot">OSZ arch上下文与Trap模块详细设计v1.2.0-draft · 2026-12-04<br>上游：架构v0.25.0、全局母本v1.18.0；协作：task v1.7.0、mem v2.13.0、log v1.2.0、DFX v1.0.0。普通fatal只写slot0..3，double固定写slot4，二者都不访问持久介质；log复用arch中断锁，arch不格式化。目标RV32/复位/WCET仍UNKNOWN。</p>
+<div class="note"><b>Startup reset 入口适配：</b>arch 提供 boot_early_trap、mhartid 选择、norelax gp、16B 对齐 boot SP 与 nonboot-hart 停放。任何 early C hook 之前 mtvec 已可用；data/BSS 之前不得访问普通全局。post-switch 是普通首帧的唯一启动收尾，不复用 task 自删除 finalizer，也不增加 64 B 首帧。</div>
+<p class="foot">OSZ arch上下文与Trap模块详细设计v1.3.0-draft · 2026-12-04<br>上游：架构v0.26.0、全局母本v1.19.0；协作：task v1.8.0、mem v2.14.0、log v1.3.0、DFX v1.0.1。普通fatal只写slot0..3，double固定写slot4，二者都不访问持久介质；log复用arch中断锁，arch不格式化。目标RV32/复位/WCET仍UNKNOWN。</p>
 </section>
 </div>
 </body>

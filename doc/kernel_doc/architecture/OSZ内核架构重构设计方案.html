@@ -98,10 +98,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.25.0 定稿 · 待复审</span>
-      <span>版本：v0.25.0</span>
+      <span>状态：v0.26.0 定稿 · 待复审</span>
+      <span>版本：v0.26.0</span>
       <span>日期：2026-12-04</span>
-      <span>基线：main @ 12c383d</span>
+      <span>基线：main @ e39821e</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
     </div>
   </div>
@@ -494,7 +494,8 @@ typedef struct osz_context_t {      /* 执行上下文，arch 独占 */
 <tr><td>每次到期动态 worker</td><td>ISR NOMEM、积压无界、delete 后 UAF</td><td>否决</td></tr>
 <tr><td>pool8 + seq + 状态合并</td><td>每次选择 O(S)，S≤16；回调积压会合并</td><td>采用；零动态节点，生命周期闭合</td></tr></tbody></table></div>
 <p><b>ADR-AB 签发 DFX 证据与恢复编排：</b>DFX 保留 5×16=80 B 摘要，其中 slot0..3 为带 seq16 的普通 fatal 环，slot4 为 double-fault 专用槽，二者互不覆盖。唯一 DFX task 从既有 task_2k 再预留1槽，不占EVT；只轮询log stats并对FROZEN同会话最多3次persist。RECOVERED由BOOT最多3次persist，成功后才可release。普通.noinit只在受支持暖复位且board声明RAM保持时认证，不承诺掉电保存。</p>
-<p><b>账目：</b>对象区2112 B，固定对象+栈+slab为41648 B；SWT控制24/40 B，Shell自有508/540 B，DFX摘要80 B。Shell=y、DFX=y时typical四档6378/9396/6394/9412 B；三服务task_2k各1槽，应用剩3，DFX不占EVT。LOG=0、DFX=y补计omitted4 B，四档4270/7276/4286/7292 B。完整契约见dfx v1.0.0、log v1.2.0与shell v1.0.1；目标C/RV32/QEMU/WCET/长稳仍UNKNOWN。</p>
+<p><b>ADR-AC 签发 Startup 启动编排、板级适配与迁移：</b>Startup 是 reset→首个任务接管的同步一次性状态机，固定自有 RAM 16 B，不新增任务、EVT 或 retained RAM。早期入口安装 mtvec、建立 gp/SP、复制 .data、清普通 .bss，并以 board port v1 获取 reset reason 与 RAM retain；NOLOAD 证据和活动启动栈不得被清零。目标路径使用完整预检的显式静态步骤表，所有初始化包装返回真实错误，首错停止且不做通用重试。应用只实现 osz_app_init，Startup 唯一调用 sz_sched_start；current 提交且 SP 离开首槽后，由首帧 trampoline 调 sz_boot_post_switch 归还 8K 启动栈，再开 MIE。LEGACY_INIT/LEGACY_MAIN 仅为整镜像互斥的迁移模式，禁止双执行器；qemu_virt 未声明的能力一律 UNKNOWN/retain=0。详见 Startup v1.0.0。</p>
+<p><b>账目：</b>对象区2112 B，固定对象+栈+slab为41648 B；SWT控制24/40 B，Shell自有508/540 B，DFX摘要80 B，Startup普通BSS 16 B。Shell=y、DFX=y时typical四档6394/9412/6410/9428 B；三服务task_2k各1槽，应用剩3，DFX不占EVT。LOG=0、DFX=y补计omitted4 B，四档4286/7292/4302/7308 B。完整契约见dfx v1.0.0、log v1.2.1与shell v1.0.1；目标C/RV32/QEMU/WCET/长稳仍UNKNOWN。</p>
 
 </section>
 
@@ -1052,7 +1053,7 @@ OSZ 两者都要：<b>槽内无头（元数据健壮）+ 槽表记 type/owner/si
   <text x="460" y="206" font-size="10.5" fill="#145c9e" text-anchor="middle">栈向下生长：sp 从高地址向低地址推进</text>
 
   <rect x="40" y="228" width="840" height="58" rx="8" fill="#fbfcfd" stroke="#c5d3e2"/>
-  <text x="56" y="250" font-size="10.5" fill="#3a4454">启动栈就是 8K 档位的那唯一一个槽：启动期 state=BUSY，main 返回后走标准 pool_free 归还（重刷 canary → 进 free list）。</text>
+  <text x="56" y="250" font-size="10.5" fill="#3a4454">启动栈就是 8K 档位的那唯一一个槽：启动期 state=BUSY；首次切换提交 current、SP 已位于任务栈后，由 Startup post-switch 调 mem 归还（重刷 canary → 进 free list），再允许首帧开 MIE。</text>
   <text x="56" y="272" font-size="10.5" fill="#3a4454">不额外划块、不引入租借——归还只是一次普通出池入池，模型里没有“特殊的启动内存”。</text>
 
   <rect x="40" y="300" width="840" height="58" rx="8" fill="#fdf3e4" stroke="#c8a45a"/>
@@ -1069,7 +1070,7 @@ OSZ 两者都要：<b>槽内无头（元数据健壮）+ 槽表记 type/owner/si
 <table>
 <thead><tr><th style="width:16%">栈</th><th style="width:12%">大小</th><th style="width:22%">生命周期</th><th>放置理由</th></tr></thead>
 <tbody>
-<tr><td>启动栈</td><td>8 KB</td><td>启动期占用，<code>main</code> 返回后归还</td><td>当作 8K 档位首槽，归还即出池入池，零特殊机制</td></tr>
+<tr><td>启动栈</td><td>8 KB</td><td>启动期占用，首次切换后的 post-switch 归还</td><td>当作 8K 档位首槽，归还即出池入池，零特殊机制</td></tr>
 <tr><td>档位池</td><td>1/2/4/8 KB × N</td><td>与任务同</td><td>同档可复用，零外部碎片，O(1)</td></tr>
 <tr><td>中断栈</td><td>2 KB</td><td>永久</td><td>独立才有干净的任务栈水位；trap 入口切栈</td></tr>
 <tr><td>异常栈</td><td>1 KB</td><td>永久</td><td>异常发生时栈可能已坏，它必须是“还能用”的那一块</td></tr>
@@ -1394,7 +1395,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <b>从 2.6 / 5.9 修正到 3.1 / 5.9，每一笔差额都指得出处。</b>①<b>池描述符 72 → 256 B</b>：原按“9 内核池 × 8 B + 4 slab × 8 B”估算，漏了每池的槽表基址指针，正确口径是 16 池 × 16 B。②<b>位图 0 → 416 B</b>：架构阶段按线性扫描估 0，详细设计改为位图换 O(1) 取槽。③<b>隔离区 64 → 858 B</b>：原只按一个池的 8 条 × 8 B 估，漏了“13 个池各一份”。④三笔反向修正：栈守卫 224 → 52 B（原按 14 槽 × 16 B 估，实际每槽 4 B）、debug 槽守卫 840 → 420 B（原以为双侧 canary，实际槽尾单侧）、应用 slab 槽表 2048 → 1656 B（槽数按 6 KB 与四档尺寸联立解出 138）。⑤补记两笔早期漏项：泄漏报表工作区 192 B、堆边界哨兵 16 B。这五类就是全部差异来源，不再逐笔加总——旧表连项都没有对齐，硬加出来的数只会让下一个人更难核。内存模块自身的逐项精算见《内存管理模块详细设计》§4.6；无 log 底座与其差额 164 B 为 hwi、任务水位、DFX 摘要与 omitted 四行，v0.15.0 再单列 log 环和控制块，不把新增账目混入历史差额。
 </div>
 <div class="note"><b>历史账与本版增量分开：</b>v0.13～v0.22 的无 log 基线为3734/6692 B、运行时策略3750/6708 B；RETAIN=n为5798/8768/5814/8784 B，RETAIN=y为5846/8816/5862/8832 B。v0.23 仅新增 SWT 控制块24/40 B，因此无 log为3758/6732 B、运行时3774/6748 B；RETAIN=n为5822/8808/5838/8824 B，RETAIN=y为5870/8856/5886/8872 B，PERSIST再各加20 B。pool8对象载荷增加256 B只属于四区对象区，不在本章重复计算。</div>
-<div class="note"><b>v0.25 的 DFX 对账：</b>Shell=y、DFX=y typical四档6378/9396/6394/9412 B不变；PERSIST=y为6398/9416/6414/9432 B，RETAIN=n为6330/9348/6346/9364 B。DFX=n为6298/9316/6314/9332 B；LOG=0、DFX=y为4270/7276/4286/7292 B，DFX=n为4186/7192/4202/7208 B。SWT=n、Shell=y、DFX=y为6074/8996/6090/9012 B。DFX再预留1个既有task_2k，对象区、任务栈区与107槽不变。</div>
+<div class="note"><b>v0.25 的 DFX 对账：</b>Shell=y、DFX=y typical四档6394/9412/6410/9428 B不变；PERSIST=y为6414/9432/6430/9448 B，RETAIN=n为6346/9364/6362/9380 B。DFX=n为6314/9332/6330/9348 B；LOG=0、DFX=y为4286/7292/4302/7308 B，DFX=n为4202/7208/4218/7224 B。SWT=n、Shell=y、DFX=y为6090/9012/6106/9028 B。DFX再预留1个既有task_2k，对象区、任务栈区与107槽不变。</div>
 
 <div class="redline">
 <b>真正的开销是“档位错配”，不是这些字节。</b>零外部碎片的代价是“8K 槽装不下 2K 任务”：一个空着的 8K 槽，不能拆给两个 2K 任务用。typical 预设下若每档各空 1 槽，闲置 ≈ 1K+2K+4K+8K = 15 KB，按 32 KB 标称算占 47%（按复算的 41.4 KB 算是 36%——两个口径结论一样：闲置比元数据贵一个量级）。<br/>
@@ -1464,7 +1465,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>V</td><td>err 统一 OSZ_SS_ERR=17；固定 16 B 槽为 first/last/count/first_ts，N+2 按 tid 直索引并追加 SYSTEM/ISR；count 饱和，写/read/clear 同锁，快照 API 替代裸指针。任务删除保留旧证据，新任务 publish 成功后同创建锁清 tid 槽；site+arg 走可选锁外定长日志，基本 raise 不调 log。描述表给默认 severity，阶段表可覆盖但 raise 不自动 panic</td><td>severity 塞入错误码；旧 err/where/line/file 布局；idle 与 BOOT 共槽；16 B 结构体赋值冒充原子；创建 abort 清旧证据；每 hwi 槽；错误槽塞裸指针/完整现场；err↔log 无界递归；raise 热路径查表或自动停机</td><td>在不增加 typical 288 B RAM 的前提下保留根因、最近错误与风暴计数，闭合 idle/BOOT/ISR 归因、tid 复用、诊断一致读和扩展证据边界；未知非零码仍可留槽，fatal 处置归明确系统策略</td><td>err 定向与 100 种子 300,000 次随机状态模型、首发/饱和/复用/递归反例、HTML/跨文档/390×844 移动检查；RV32 sizeof/map、真实嵌套 ISR/QEMU、故障注入、flash/栈/WCET 与长稳仍待目标实现证据</td></tr>
 <tr><td>W</td><td>EVT=pool6/type4/ss2，obj8+wait16+bits4=28 B、含守卫槽 32 B；32 位 OR 累积，read 恰好 AND/OR 可选 CLEAR。QUEUED 复用 TCB.value=mask 与 flags bit2/3，GRANTED 固定 value=matched，TIMED_OUT 写完整错误码；write 同锁两遍扫描，先预检后递交，FIFO 仲裁 CLEAR、跳过未满足队首、非 CLEAR 广播。W=Q+G，GRANTED 他删 BUSY，W=0 才 retire</td><td>事件计数或消息语义；AND+OR 同时生效；任务恢复后才 CLEAR；只检查 FIFO 队首；扫描中 half-grant 后伪装回滚；新增 N×8 B 等待/结果数组；delete 强制唤醒/free；旧裸指针 ABI 不变</td><td>在不扩 TCB44、107 槽、1856 B 对象区和全局 typical RAM 的前提下，使多等待者匹配、破坏性消费、结果稳定、超时单赢家与删除排水可证明；write 有界 2Q，ISR 可写和 NOWAIT 读</td><td>EVT 定向 12/12 与 100 种子 300,000 次随机状态模型、CLEAR/广播/竞争/删除反例、HTML/跨文档/390×844 移动检查；RV32 sizeof/map、真实 ISR/QEMU、故障注入、2Q WCET、栈/flash 与长稳仍待目标实现证据</td></tr>
 <tr><td>X</td><td>MTX=pool7/type5/ss4，28 B 载荷、含守卫槽 32 B；递归 1..255、FIFO 直接交接，W=Q/G=0；持锁任务删除 BUSY，MTX 仅 FREE+W=0 可删</td><td>先 FREE 再竞争；GRANTED/consume；递归回绕或随交接泄漏；非 owner unlock；强制唤醒删除</td><td>保持基础递归、直接交接、超时单赢家和生命周期边界；PI 由 ADR-Y 增补</td><td>基础 MTX 模型与文档检查已由 v1.0.0 留证；目标 RV32/QEMU/ISR/WCET 仍需独立证据</td></tr>
-<tr><td>Y</td><td>MTX 增补完整传递 PI：wait_max 复用 MTX 原 reserved[0]；TASK obj.reserved[7:0]=base、[15:8]=held，TCB.priority=effective；effective=min(base,所有持锁 wait_max)，donor 变化沿 owner 链刷新，READY 旧级摘除/新级尾插；新增闭合等待边 DEADLOCK</td><td>PCP；MTX 直接写 TCB/ready；只按当前锁降权；donor timeout/delete 后残留 boost；FIFO 按优先级插队；无界 PI 链或递归 C 调用</td><td>在 TCB44、MTX28、107 槽、1856 B 对象区和全局 typical RAM 不变的前提下闭合传递继承、多锁恢复和取消降权；PI 上界 O(N×(M+Q))，环预检 O(N)</td><td>PI 定向 12/12 与 100 种子 300,000 次随机状态模型；84 条 MTX 验收；RV32 map、真实 ready/sched/QEMU/ISR、故障注入、最大链 WCET、栈/flash/长稳仍待目标证据</td></tr><tr><td>Z</td><td>SWT=pool8/type6/ss10，32 B 载荷、36 B 含守卫槽、16 槽 576 B；tick 维护 delta/相位，pool8+expiry_seq 由唯一 daemon 锁外回调，PENDING/RUNNING/DIRTY 有界合并</td><td>ISR 应用回调；动态 worker；无界 FIFO；每次到期必独立回调；RUNNING delete 强删/自删除；按 slot 替代 seq 顺序</td><td>关闭 ISR 无界执行、NOMEM 与 delete UAF；周期保持原相位，PENDING 可取消、RUNNING delete=BUSY；对象区 2112 B，typical 四档 5870/8856/5886/8872 B</td><td>12/12 定向与 100 种子 300,000 次随机状态模型、84 条验收；RV32、真实 hwi/EVT/task、QEMU、故障注入、WCET、栈/flash/长稳 UNKNOWN</td></tr><tr><td>AA</td><td>Shell=ss13，无新对象类型；7 个静态只读命令族，RX64/TX256 SPSC 环，line128/argv32，单 task+单 EVT，release/debug=508/540 B</td><td>ISR 执行命令；动态注册/worker；脚本/历史/peek/poke；持内核锁等待 UART；把提示事件当字节计数</td><td>RX 满丢新并 sticky，行长/参数有界，TX 最多3次100 ms后可 truncated；对象与内存诊断单项一致、跨项弱一致；Shell=y typical 四档6378/9396/6394/9412 B</td><td>19/19 定向与100种子200,000次随机 Python 状态模型、72条验收；C/RV32、真实UART/EVT、QEMU、flash、栈/WCET、故障注入与长稳 UNKNOWN</td></tr><tr><td>AB</td><td>DFX=ss12；4普通seq16+1double摘要80B；1个task_2k无EVT；FROZEN task与RECOVERED BOOT有界persist，release仅BOOT</td><td>panic/ISR擦flash；普通/double互盖；task release；无界重试；冷启动信任旧RAM</td><td>单条tag最后提交，普通环与double隔离；同会话最多3次；typical RAM不变，应用task_2k=3</td><td>21/21定向与100种子200,000次随机模型、72条验收；RV32/QEMU/介质/复位/WCET/长稳UNKNOWN</td></tr>
+<tr><td>Y</td><td>MTX 增补完整传递 PI：wait_max 复用 MTX 原 reserved[0]；TASK obj.reserved[7:0]=base、[15:8]=held，TCB.priority=effective；effective=min(base,所有持锁 wait_max)，donor 变化沿 owner 链刷新，READY 旧级摘除/新级尾插；新增闭合等待边 DEADLOCK</td><td>PCP；MTX 直接写 TCB/ready；只按当前锁降权；donor timeout/delete 后残留 boost；FIFO 按优先级插队；无界 PI 链或递归 C 调用</td><td>在 TCB44、MTX28、107 槽、1856 B 对象区和全局 typical RAM 不变的前提下闭合传递继承、多锁恢复和取消降权；PI 上界 O(N×(M+Q))，环预检 O(N)</td><td>PI 定向 12/12 与 100 种子 300,000 次随机状态模型；84 条 MTX 验收；RV32 map、真实 ready/sched/QEMU/ISR、故障注入、最大链 WCET、栈/flash/长稳仍待目标证据</td></tr><tr><td>Z</td><td>SWT=pool8/type6/ss10，32 B 载荷、36 B 含守卫槽、16 槽 576 B；tick 维护 delta/相位，pool8+expiry_seq 由唯一 daemon 锁外回调，PENDING/RUNNING/DIRTY 有界合并</td><td>ISR 应用回调；动态 worker；无界 FIFO；每次到期必独立回调；RUNNING delete 强删/自删除；按 slot 替代 seq 顺序</td><td>关闭 ISR 无界执行、NOMEM 与 delete UAF；周期保持原相位，PENDING 可取消、RUNNING delete=BUSY；对象区 2112 B，typical 四档 5870/8856/5886/8872 B</td><td>12/12 定向与 100 种子 300,000 次随机状态模型、84 条验收；RV32、真实 hwi/EVT/task、QEMU、故障注入、WCET、栈/flash/长稳 UNKNOWN</td></tr><tr><td>AA</td><td>Shell=ss13，无新对象类型；7 个静态只读命令族，RX64/TX256 SPSC 环，line128/argv32，单 task+单 EVT，release/debug=508/540 B</td><td>ISR 执行命令；动态注册/worker；脚本/历史/peek/poke；持内核锁等待 UART；把提示事件当字节计数</td><td>RX 满丢新并 sticky，行长/参数有界，TX 最多3次100 ms后可 truncated；对象与内存诊断单项一致、跨项弱一致；Shell=y typical 四档6394/9412/6410/9428 B</td><td>19/19 定向与100种子200,000次随机 Python 状态模型、72条验收；C/RV32、真实UART/EVT、QEMU、flash、栈/WCET、故障注入与长稳 UNKNOWN</td></tr><tr><td>AB</td><td>DFX=ss12；4普通seq16+1double摘要80B；1个task_2k无EVT；FROZEN task与RECOVERED BOOT有界persist，release仅BOOT</td><td>panic/ISR擦flash；普通/double互盖；task release；无界重试；冷启动信任旧RAM</td><td>单条tag最后提交，普通环与double隔离；同会话最多3次；typical RAM不变，应用task_2k=3</td><td>21/21定向与100种子200,000次随机模型、72条验收；RV32/QEMU/介质/复位/WCET/长稳UNKNOWN</td></tr>
 </tbody>
 </table>
 </div>
@@ -1522,7 +1523,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<p class="foot">OSZ 内核架构重构设计方案 v0.25.0 · 2026-12-04 · main @ 12c383d。新增ADR-AB与DFX v1.0.0：4条普通seq16摘要+1条double专用共80B，1个既有task_2k、无EVT，FROZEN后台与RECOVERED BOOT恢复均最多3次，RECOVERED仅BOOT成功后release。typical四档6378/9396/6394/9412 B不变，三服务后应用task_2k=3；LOG=0 omitted4B已入账。同步母本v1.18.0、log v1.2.0、arch v1.2.0、task v1.7.0、err v1.0.3、Shell v1.0.1。目标C/RV32/QEMU/真实介质/WCET/长稳UNKNOWN。</p>
+<p class="foot">OSZ 内核架构重构设计方案 v0.26.0 · 2026-12-04 · main @ e39821e。新增ADR-AB与DFX v1.0.1：4条普通seq16摘要+1条double专用共80B，1个既有task_2k、无EVT，FROZEN后台与RECOVERED BOOT恢复均最多3次，RECOVERED仅BOOT成功后release。typical四档6394/9412/6410/9428 B不变，三服务后应用task_2k=3；LOG=0 omitted4B已入账。同步母本v1.19.0、log v1.2.1、arch v1.2.0、task v1.8.0、err v1.0.4、Shell v1.0.2。目标C/RV32/QEMU/真实介质/WCET/长稳UNKNOWN。</p>
 
 </div>
 </body>

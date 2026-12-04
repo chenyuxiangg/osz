@@ -93,7 +93,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ 记录式日志模块 · 详细设计</h1>
 <p class="sub">16 B 事件环：FATAL 原子冻结、暖复位恢复、双槽快照持久化</p>
 <div class="meta">
-<span>版本：v1.2.0-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.25.0</span><span>全局约定：v1.18.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 12c383d</span>
+<span>版本：v1.2.1-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.26.0</span><span>全局约定：v1.19.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ e39821e</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -393,7 +393,7 @@ typedef struct {
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:20%">动作</th><th style="width:22%">前置条件</th><th style="width:26%">可见结果</th><th>失败/重复语义</th></tr></thead>
 <tbody>
-<tr><td><code>sz_log_init()</code></td><td>配置有效，hwi 时间可用；先读取 board reset reason</td><td>冷/无效暖复位→READY；有效冻结快照→RECOVERED</td><td>配置错误返回 LOG_CFG_ERR；旧 RAM 校验失败则显式丢弃认证</td></tr>
+<tr><td><code>sz_log_init()</code></td><td>配置有效，hwi 时间可用；从 Startup boot info 读取本次已认证的 reset/retain 快照</td><td>冷/无效暖复位→READY；有效冻结快照→RECOVERED</td><td>配置错误返回 LOG_CFG_ERR；旧 RAM 校验失败则显式丢弃认证</td></tr>
 <tr><td>重复 init</td><td>READY/FROZEN/RECOVERED</td><td>保留现有环、状态与序号</td><td>返回 OSZ_OK，幂等；不得清空证据或重复归档</td></tr>
 <tr><td>运行期 deinit/reset</td><td>本期不提供</td><td>FROZEN 是同启动只读终点</td><td>普通事件不能解锁；需要继续记录应走复位或受控 BOOT release</td></tr>
 <tr><td><code>sz_log_recovery_release(expected_seq)</code></td><td>仅 BOOT；RECOVERED；导出或归档已成功</td><td>retain.valid 先失效，再重建 READY 新会话</td><td>expected_seq 不符返回 STALE；不得由 read_next 自动触发</td></tr>
@@ -911,8 +911,9 @@ while (!err) {
 
 <hr class="sep">
 <p>DFX编排边界：task只对FROZEN调用persist，BOOT只对RECOVERED调用persist并在OK后release；同一expected_seq最多3次。任何失败保持RAM现场，同快照未知提交重试仍按本文去重规则返回OK。</p>
-<p class="foot">OSZ 记录式日志模块详细设计 · v1.2.0-draft · 2026-12-04<br>新增16B osz_log_stats副本与DFX task/BOOT调用边界；
-上游：架构v0.25.0 §7/ADR-R/S/AB、全局母本v1.18.0；协作：arch v1.2.0、mem v2.13.0、task v1.7.0、err v1.0.3、DFX v1.0.0。首条FATAL/panic同锁冻结，48B retained头与暖复位CRC认证不变；DFX task处理FROZEN，BOOT处理RECOVERED且仅成功后release。typical RETAIN=y/PERSIST=n的log RAM 2112/2124B，全局6378/9396/6394/9412B；PERSIST再加20B，双槽原始下限4192B，实际几何依board。目标介质/复位/WCET/长稳UNKNOWN。</p>
+<div class="note"><b>Startup v1.0.0 编排：</b>log 不再自行猜测复位原因；Startup board port 默认 UNKNOWN/retain=0。log BOOT init 后由 DFX recover 处理 RECOVERED；PRESERVED 表示现场保留、日志只读，应用可降级运行，只有 persist 成功后的 BOOT release 才重建 READY。Startup 不复制双槽或重试算法，其16B普通BSS已计入新总账。</div>
+<p class="foot">OSZ 记录式日志模块详细设计 · v1.2.1-draft · 2026-12-04<br>新增16B osz_log_stats副本与DFX task/BOOT调用边界；
+上游：架构v0.26.0 §7/ADR-R/S/AB、全局母本v1.19.0；协作：arch v1.2.1、mem v2.14.0、task v1.8.0、err v1.0.4、DFX v1.0.1。首条FATAL/panic同锁冻结，48B retained头与暖复位CRC认证不变；DFX task处理FROZEN，BOOT处理RECOVERED且仅成功后release。typical RETAIN=y/PERSIST=n的log RAM 2112/2124B，全局6394/9412/6410/9428B；PERSIST再加20B，双槽原始下限4192B，实际几何依board。目标介质/复位/WCET/长稳UNKNOWN。</p>
 </section>
 
 </div>
