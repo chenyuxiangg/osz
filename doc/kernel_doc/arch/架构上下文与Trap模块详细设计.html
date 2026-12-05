@@ -91,7 +91,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ arch 上下文与 Trap 模块 · 详细设计</h1>
 <p class="sub">RV32 寄存器现场、首次调度、独立栈、ISR 抢占、异常留痕与 BRINGUP 首帧</p>
 <div class="meta">
-<span>版本：v1.4.0-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.27.0</span><span>全局约定：v1.20.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span>
+<span>版本：v1.5.0-draft</span><span>模块：kernel/base/arch + trap</span><span>对应架构：v0.28.0</span><span>全局约定：v1.21.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-05</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -587,7 +587,7 @@ uint8_t sz_arch_ctx_frame_kind(const osz_context_t *ctx)
 <div class="warn"><b>当前未执行：</b>RV32 汇编实现、主机模型、QEMU、目标板寄存器图样、嵌套压力、异常注入、栈水线、<code>-fstack-usage</code> 和 WCET。本文只定义验收方法，不把上一轮其他模块的文档/打印检查继承为 arch 的运行验证。</div>
 <hr class="sep">
 <div class="note"><b>Startup reset 入口适配：</b>arch 提供 boot_early_trap、mhartid 选择、norelax gp、16B 对齐 boot SP 与 nonboot-hart 停放。任何 early C hook 之前 mtvec 已可用；data/BSS 之前不得访问普通全局。post-switch 是普通首帧的唯一启动收尾，不复用 task 自删除 finalizer，也不增加 64 B 首帧。</div>
-<div class="note"><b>Hook v1.0.0 对账：</b>arch提供preempt_disable/enable、短中断锁和BOOT/TASK/SCHED/ISR0/ISR1域标识。TASK/BOOT派发禁止任务切换但不整段关MIE；SCHED仍在独立调度栈MIE=0；ISR沿原嵌套层级进入。统计RMW/读取使用短锁，不能让ISR callback经退出路径请求切换。Hook自身不写CSR/mstatus，fatal/double不使用通用派发。</div><p class="foot">OSZ arch上下文与Trap模块详细设计v1.4.0-draft · 2026-12-04<br>上游：架构v0.27.0、母本v1.20.0；协作task v1.9.0、mem v2.15.0、DFX v1.0.2、Hook v1.0.0。新增Hook禁调度与ISR domain边界；arch不拥有回调或格式化。普通/double fatal摘要语义不变，目标RV32/嵌套ISR/复位/WCET仍UNKNOWN。</p>
+<div class="note"><b>Hook v1.0.0 对账：</b>arch提供preempt_disable/enable、短中断锁和BOOT/TASK/SCHED/ISR0/ISR1域标识。TASK/BOOT派发禁止任务切换但不整段关MIE；SCHED仍在独立调度栈MIE=0；ISR沿原嵌套层级进入。统计RMW/读取使用短锁，不能让ISR callback经退出路径请求切换。Hook自身不写CSR/mstatus，fatal/double不使用通用派发。</div><div class="note"><b>Driver v1.0.0 对账：</b>中断框架新增regist_ex(source,fn,arg)，真实handler以已登记arg调用，不再固定NULL；Driver只提供静态device上下文。arch/HWI拥有local/external编码、claim/complete和IRQ enable/disable返回值，驱动禁止自行±16。MTIMER/MSOFT是local来源，不走PLIC claim/complete；UART等external源才走PLIC。MMIO屏障与stable-read原语由arch/board提供，Timer now不得改变MTIE。fatal/double仍禁止通用Driver；ISR domain沿用Hook约定。</div><p class="foot">OSZ arch上下文与Trap模块详细设计v1.5.0-draft · 2026-12-05<br>上游：架构v0.28.0、母本v1.21.0；协作task v1.9.0、mem v2.15.0、DFX v1.0.2、Hook v1.0.0。新增Hook禁调度与ISR domain边界；arch不拥有回调或格式化。普通/double fatal摘要语义不变，目标RV32/嵌套ISR/复位/WCET仍UNKNOWN。</p>
 </section>
 </div>
 </body>

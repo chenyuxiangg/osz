@@ -92,9 +92,9 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核详细设计说明</h1>
     <p class="sub">从架构决策落到可编码的字段、函数、算法与顺序</p>
     <div class="meta">
-      <span>版本：v1.20.0-draft</span>
+      <span>版本：v1.21.0-draft</span>
       <span>对应架构：v0.27.0</span>
-      <span>日期：2026-12-04</span>
+      <span>日期：2026-12-05</span>
       <span>基线：main @ 231d041</span>
       <span>范围：kernel 全部子系统</span>
     </div>
@@ -1769,7 +1769,7 @@ uint32_t osz_event_create(osz_hdl_t *out, osz_id_t owner)
 </div>
 
 <hr class="sep">
-<div class="note"><b>Hook v1.0.0 全局约定：</b>Hook是可选观察能力而非内核服务提供者。所有事件必须由业务提交后发出，回调只读值快照且无返回通道；关闭Hook不得改变创建、删除、调度或错误处理结果。统一HOOK=n、STATS/TRACE/TEXT裁剪口径；典型四档6394/9412/6410/9428B不变，启用无统计/带统计分别加20/32B。运行时omission不递归raise/log。</div><p class="foot">OSZ内核详细设计说明 · v1.20.0-draft · 对应架构v0.27.0 · 2026-12-04<br>新增Hook v1.0.0：默认n、静态强类型manifest、提交后void回调、共享4帧；无运行时注册/注销与printf扩张。Startup 0x005、SS_HOOK=19，默认典型四档6394/9412/6410/9428B不变，启用20/32B另计。目标C/RV32/QEMU/真实ISR/WCET/长稳UNKNOWN。</p>
+<div class="note"><b>Hook v1.0.0 全局约定：</b>Hook是可选观察能力而非内核服务提供者。所有事件必须由业务提交后发出，回调只读值快照且无返回通道；关闭Hook不得改变创建、删除、调度或错误处理结果。统一HOOK=n、STATS/TRACE/TEXT裁剪口径；典型四档6394/9412/6410/9428B不变，启用无统计/带统计分别加20/32B。运行时omission不递归raise/log。</div><div class="note"><b>Driver v1.0.0 全局约定：</b>设备身份使用板内稳定16 bit ID，不复用对象池gen句柄；静态manifest拥有MMIO/IRQ/依赖和required策略。所有驱动轮询有预算，空ops不得返回成功，IRQ回调使用regist_ex(fn,arg)。UART字节按值交付，TIMER now只读且tick传elapsed，WDG feed不等于健康证明。fatal/double不得进入通用Driver；ISR不普通格式化/log。新框架无堆、新任务、新EVT和新pool，RAM模型88/112B，目标sizeof/map仍UNKNOWN。</div><p class="foot">OSZ内核详细设计说明 · v1.21.0-draft · 对应架构v0.28.0 · 2026-12-05<br>新增Hook v1.0.0：默认n、静态强类型manifest、提交后void回调、共享4帧；无运行时注册/注销与printf扩张。Startup 0x005、SS_HOOK=19，默认典型四档6394/9412/6410/9428B不变，启用20/32B另计。新增Driver v1.0.0：静态设备manifest、分类强类型API、READY后开IRQ，SS_DRIVER=20，UART+TIMER/加WDG RAM模型88/112B。目标C/RV32/QEMU/真实ISR/WDG/WCET/长稳UNKNOWN。</p>
 </section>
 
 </div>

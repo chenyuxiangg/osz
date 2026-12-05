@@ -93,11 +93,11 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内存管理模块 · 详细设计</h1>
     <p class="sub">四区模型：每块内存从哪来、归谁、活了多久、怎么回收</p>
     <div class="meta">
-      <span>版本：v2.15.0-draft</span>
+      <span>版本：v2.16.0-draft</span>
       <span>模块：kernel/base/mem</span>
-      <span>对应架构：v0.27.0</span>
-      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.20.0 §4 / §5</span>
-      <span>日期：2026-12-04</span>
+      <span>对应架构：v0.28.0</span>
+      <span>全局约定：<code>doc/kernel_doc/OSZ内核详细设计说明.html</code> v1.21.0 §4 / §5</span>
+      <span>日期：2026-12-05</span>
       <span>基线：main @ 231d041</span>
     </div>
   </div>
@@ -2106,7 +2106,7 @@ uint8_t *__osz_stk_end    = &amp;g_ram[40960];</code></pre>
 
 <div class="note"><b>启动栈 post-switch 归还契约：</b>mem 初始化时把 8K 首槽标为 BOOT_BUSY，不对活动启动栈填毒。只有 arch 已提交 current、当前 SP 完全位于首任务栈、MIE=0 且 Startup stage=HANDOVER 时，sz_boot_post_switch 才调用 sz_mem_boot_stack_release。mem 再次校验 SP 不在 __startup_stack_bottom/top，随后填毒、重刷 canary、提交 FREE；重复调用不得 double free。任何校验失败都保持 BOOT_BUSY 并返回错误，Startup 在进入任务函数前 halt。旧“main 返回后归还”口径废止。</div>
 <hr class="sep">
-<div class="note"><b>Hook v1.0.0 资源对账：</b>默认HOOK=n新增0B，现有typical四档6394/9412/6410/9428B不变；HOOK=y、STATS=n固定普通BSS 20B，对应6414/9432/6430/9448B；STATS=y固定32B，对应6426/9444/6442/9460B。迁移期LEGACY_PRINT另4B。注册表/描述符在flash，事件快照复用生产者栈；无新pool、TCB、EVT、retained或启动栈。mem算法和四区物理容量不变。</div><p class="foot">OSZ内存管理模块 · 详细设计v2.15.0-draft · 对应架构v0.27.0/母本v1.20.0 · 2026-12-04。新增Hook可选普通BSS 0/20/32B与迁移print 4B账目；默认typical不变。无新pool/TCB/EVT/retained，mem自身算法与RAM不变。目标C/RV32 map/QEMU/WCET/故障注入/长稳UNKNOWN。</p>
+<div class="note"><b>Hook v1.0.0 资源对账：</b>默认HOOK=n新增0B，现有typical四档6394/9412/6410/9428B不变；HOOK=y、STATS=n固定普通BSS 20B，对应6414/9432/6430/9448B；STATS=y固定32B，对应6426/9444/6442/9460B。迁移期LEGACY_PRINT另4B。注册表/描述符在flash，事件快照复用生产者栈；无新pool、TCB、EVT、retained或启动栈。mem算法和四区物理容量不变。</div><div class="note"><b>Driver v1.0.0 资源对账：</b>新core全局8B、每设备rt16B；UART类rt16B、TIMER类rt32B、WDG类rt8B。UART+TIMER N=2合计88B，加WDG N=3合计112B。当前源码可写全局算术为UART回调4B+TIMER六指针24B=28B，因此目标净增模型为60/84B；典型HOOK=n四档分别为6454/9472/6470/9488B和6478/9496/6494/9512B。manifest、资源和ops在flash，无新pool/TCB/EVT/retained/启动栈。以上为RV32目标布局模型，旧28B也不是完整map；最终sizeof/mapUNKNOWN。Hook可选项独立叠加，mem四区物理容量不变。</div><p class="foot">OSZ内存管理模块 · 详细设计v2.16.0-draft · 对应架构v0.28.0/母本v1.21.0 · 2026-12-05。新增Hook可选普通BSS 0/20/32B与迁移print 4B账目；默认typical不变。无新pool/TCB/EVT/retained，mem自身算法与RAM不变。目标C/RV32 map/QEMU/WCET/故障注入/长稳UNKNOWN。</p>
 </section>
 
 </div>

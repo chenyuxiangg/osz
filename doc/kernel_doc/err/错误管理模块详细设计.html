@@ -11,7 +11,7 @@
 </style>
 </head>
 <body>
-<header class="hero"><div class="wrap"><h1>OSZ 错误管理模块 · 详细设计</h1><p class="sub">结构化错误码 · 首发根因保留 · 饱和计数 · 双通道留证</p><div class="meta"><span>版本：v1.0.5-draft</span><span>模块：kernel/comm/err</span><span>对应架构：v0.27.0</span><span>全局约定：v1.20.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 25a6428</span></div></div></header>
+<header class="hero"><div class="wrap"><h1>OSZ 错误管理模块 · 详细设计</h1><p class="sub">结构化错误码 · 首发根因保留 · 饱和计数 · 双通道留证</p><div class="meta"><span>版本：v1.0.6-draft</span><span>模块：kernel/comm/err</span><span>对应架构：v0.28.0</span><span>全局约定：v1.21.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-05</span><span>基线：main @ 2aa20ed</span></div></div></header>
 <div class="wrap">
 <div class="kpis"><div class="kpi"><b>16 B</b><span>每上下文固定错误槽</span></div><div class="kpi"><b>N + 2</b><span>tid 直索引 + SYSTEM + ISR</span></div><div class="kpi"><b>O(1)</b><span>raise / read / clear</span></div><div class="kpi"><b>0 B</b><span>typical 相对既有错误槽 RAM 增量</span></div></div>
 <div class="toc"><h3>目录</h3><div class="grid"><a href="#m1">01 设计概述</a><a href="#m2">02 数据结构</a><a href="#m3">03 依赖设计</a><a href="#m4">04 资源与配置设计</a><a href="#m5">05 内部接口设计</a><a href="#m6">06 对外接口设计</a><a href="#m7">07 算法与流程设计</a><a href="#m8">08 实时性设计</a><a href="#m9">09 小型化设计</a><a href="#m10">10 错误处理与安全性设计</a><a href="#m11">11 可测试性设计</a></div></div>
@@ -54,7 +54,8 @@
 #define OSZ_E_CODE(e)   ((uint32_t)(e) &amp; 0xFFFFu)
 #define OSZ_SS_ERR      17u
 #define OSZ_SS_STARTUP  18u   /* Startup v1.0.1 */
-#define OSZ_SS_HOOK     19u   /* Hook v1.0.0；下一可用子系统号为 20 */
+#define OSZ_SS_HOOK     19u
+#define OSZ_SS_DRIVER   20u   /* Driver v1.0.0；下一可用子系统号为 21 */
 
 /* 合法可报告错误：err!=0、ss!=0、code!=0；未知非零组合仍可留槽。 */</code></pre>
 <p>1～16 的既有编号保持，ERR=17、STARTUP=18、HOOK=19 只追加。错误原因 0 保留给“无错误”，不能作为模块的第一个错误子码。描述表允许后续版本添加新原因；旧读取端遇到未知非零码仍应显示原始 ss/code，而不是误判成功。</p>
@@ -247,7 +248,7 @@ uint8_t  osz_err_severity(uint32_t err, uint8_t phase);</code></pre>
 <section id="m11"><h2><span class="no">11</span>可测试性设计</h2>
 <h3>11.1 A 组：编码、描述与策略 A01～A12</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>判定</th></tr></thead><tbody>
-<tr><td>A01</td><td>OSZ_E 打包/解码</td><td>ss/code 完整往返，severity 不占码位</td></tr><tr><td>A02</td><td>1～19 子系统表</td><td>ERR=17、STARTUP=18、HOOK=19，旧1～16不变，下一可用为20</td></tr><tr><td>A03</td><td>err=0</td><td>不是合法报告错误，归一 ERR/INVAL</td></tr><tr><td>A04</td><td>ss=0 或 code=0</td><td>归一 ERR/INVAL，不写伪成功码</td></tr><tr><td>A05</td><td>未知非零码</td><td>允许写槽，describe=UNKNOWN</td></tr><tr><td>A06</td><td>默认描述</td><td>完整 code 对应唯一 severity/text</td></tr><tr><td>A07</td><td>重复描述项</td><td>启动 debug 检查报 CORRUPT</td></tr><tr><td>A08</td><td>ERR_TEXT=n</td><td>text=NULL，码与 severity 不变</td></tr><tr><td>A09</td><td>BOOT 阶段覆盖</td><td>同 code 可从默认 DEGRADED 覆盖为 FATAL</td></tr><tr><td>A10</td><td>RUNTIME 回退</td><td>无阶段项时使用默认 severity</td></tr><tr><td>A11</td><td>未知码 severity</td><td>回退 DEGRADED，不伪称 INFO/成功</td></tr><tr><td>A12</td><td>severity 不自动控制流</td><td>查询 FATAL 不写槽、不 panic、不改返回值</td></tr>
+<tr><td>A01</td><td>OSZ_E 打包/解码</td><td>ss/code 完整往返，severity 不占码位</td></tr><tr><td>A02</td><td>1～20 子系统表</td><td>ERR=17、STARTUP=18、HOOK=19、DRIVER=20，旧1～16不变，下一可用为21</td></tr><tr><td>A03</td><td>err=0</td><td>不是合法报告错误，归一 ERR/INVAL</td></tr><tr><td>A04</td><td>ss=0 或 code=0</td><td>归一 ERR/INVAL，不写伪成功码</td></tr><tr><td>A05</td><td>未知非零码</td><td>允许写槽，describe=UNKNOWN</td></tr><tr><td>A06</td><td>默认描述</td><td>完整 code 对应唯一 severity/text</td></tr><tr><td>A07</td><td>重复描述项</td><td>启动 debug 检查报 CORRUPT</td></tr><tr><td>A08</td><td>ERR_TEXT=n</td><td>text=NULL，码与 severity 不变</td></tr><tr><td>A09</td><td>BOOT 阶段覆盖</td><td>同 code 可从默认 DEGRADED 覆盖为 FATAL</td></tr><tr><td>A10</td><td>RUNTIME 回退</td><td>无阶段项时使用默认 severity</td></tr><tr><td>A11</td><td>未知码 severity</td><td>回退 DEGRADED，不伪称 INFO/成功</td></tr><tr><td>A12</td><td>severity 不自动控制流</td><td>查询 FATAL 不写槽、不 panic、不改返回值</td></tr>
 </tbody></table></div>
 <h3>11.2 B 组：槽状态与守恒 B01～B12</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:35%">场景</th><th>判定</th></tr></thead><tbody>
@@ -279,6 +280,6 @@ uint8_t  osz_err_severity(uint32_t err, uint8_t phase);</code></pre>
 </section>
 <div class="note"><b>Shell v1.0.2 错误契约：</b><code>OSZ_SS_SHELL=13</code>。0x0101..0x0106 依次表示 RX overflow、line too long、too many args、unknown command、TX timeout、output truncated。它们只在配置了对应诊断记录策略时写现有错误槽；协议行同时返回明确文本。Shell 查询 err 不改变槽，Ctrl-C 不记内核错误，所有错误记录都不得持有 UART TX 锁或导致自动 panic。</div>
 <div class="note"><b>DFX v1.0.1错误契约：</b>OSZ_SS_DFX=12；子码1..5依次为EPITAPH_CORRUPT、RECOVERY_STUCK、PERSIST_FAILED、BAD_CONTEXT、GENERATION_AMBIGUOUS。fatal/double不写错误槽；BOOT/task可信上下文同会话最多基本raise一次，失败保持现场。</div>
-<div class="note"><b>Hook v1.0.0 对账：</b>分配SS_HOOK=19、子码1..8，下一可用子系统号20。TRACE开启时ERR_RAISE_AFTER只在基本错误槽提交并解锁后发出，先于可选RAISE_LOG扩展；回调无返回通道且不能普通raise/log。fatal/double与Hook运行时omission不写err，避免错误风暴。err固定RAM与既有策略不变。</div><p class="foot">OSZ 错误管理模块 · 详细设计 v1.0.5-draft · 对应架构 v0.27.0 / 母本 v1.20.0 · 2026-12-04。保留ERR=17、STARTUP=18；新增HOOK=19，子码1..8，下一可用20。TRACE ERR事件只在基本槽解锁后通知，fatal/double与Hook omission不递归raise/log。目标C、RV32、QEMU、故障注入与长稳UNKNOWN。</p>
+<div class="note"><b>Hook v1.0.0 对账：</b>分配SS_HOOK=19、子码1..8；Driver另占20，下一可用子系统号21。TRACE开启时ERR_RAISE_AFTER只在基本错误槽提交并解锁后发出，先于可选RAISE_LOG扩展；回调无返回通道且不能普通raise/log。fatal/double与Hook运行时omission不写err，避免错误风暴。err固定RAM与既有策略不变。</div><div class="note"><b>Driver v1.0.0 对账：</b>分配SS_DRIVER=20、子码1..16，下一可用子系统号21。ARG/STATE/CONTEXT/MANIFEST/DEP/RESOURCE/PROBE/TIMEOUT/IO/BUSY/NOT_SUPPORTED/IRQ/CONFIG/OVERRUN/WDG_WINDOW/CORRUPT均为可区分错误；NULL ops不得伪造OS_OK。ISR只写设备rt和饱和计数，不做普通raise/log风暴；Boot required错误原样交Startup。err既有RAM和首错策略不变。</div><p class="foot">OSZ 错误管理模块 · 详细设计 v1.0.6-draft · 对应架构 v0.28.0 / 母本 v1.21.0 · 2026-12-05。保留ERR=17、STARTUP=18；新增HOOK=19与DRIVER=20，子码分别1..8和1..16，下一可用21。TRACE ERR事件只在基本槽解锁后通知，fatal/double与Hook omission不递归raise/log。目标C、RV32、QEMU、故障注入与长稳UNKNOWN。</p>
 </div>
 </body></html>

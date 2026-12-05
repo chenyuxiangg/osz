@@ -98,10 +98,10 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 内核架构重构设计方案</h1>
     <p class="sub">对象化 · 异常可归因 · 错误结构化 · 日志精简 · 模块可裁剪 · 内存四区模型</p>
     <div class="meta">
-      <span>状态：v0.27.0 定稿 · 待复审</span>
-      <span>版本：v0.27.0</span>
-      <span>日期：2026-12-04</span>
-      <span>基线：main @ 25a6428</span>
+      <span>状态：v0.28.0 定稿 · 待复审</span>
+      <span>版本：v0.28.0</span>
+      <span>日期：2026-12-05</span>
+      <span>基线：main @ 2aa20ed</span>
       <span>范围：kernel / arch / platform 分层与内存模型</span>
     </div>
   </div>
@@ -1523,7 +1523,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 </div>
 </section>
 
-<div class="note"><b>ADR-AD / Hook v1.0.0：</b>新增默认关闭的静态强类型提交后通知框架。注册表不可变，回调返回void且不得否决业务；无运行时注销和通用printf服务定位。典型HOOK=n增量0B；启用无统计20B、带统计32B。Startup新增条件0x005 HOOK，err分配SS_HOOK=19。旧g_os_hook.print仅作限时独立输出适配，fatal/double不进入通用Hook。</div><p class="foot">OSZ 内核架构重构设计方案 v0.27.0 · 2026-12-04 · main @ 25a6428。新增ADR-AD与Hook v1.0.0：静态强类型、提交后通知、4帧、默认0B；启用20/32B。同步母本v1.20.0、Startup v1.0.1、mem v2.15.0、task v1.9.0、sched v1.7.0、arch v1.4.0、err v1.0.5、DFX v1.0.2、log v1.2.2、Shell v1.0.3。典型总账不变；RV32/QEMU/ISR/WCET/真实板卡UNKNOWN。</p>
+<div class="note"><b>ADR-AD / Hook v1.0.0：</b>新增默认关闭的静态强类型提交后通知框架。注册表不可变，回调返回void且不得否决业务；无运行时注销和通用printf服务定位。典型HOOK=n增量0B；启用无统计20B、带统计32B。Startup新增条件0x005 HOOK，err分配SS_HOOK=19。旧g_os_hook.print仅作限时独立输出适配，fatal/double不进入通用Hook。</div><div class="note"><b>ADR-AE / Driver v1.0.0：</b>新增静态设备驱动框架，board manifest最多8设备、每设备4资源；统一probe/start/stop/IRQ生命周期，公共API按UART/TIMER/WDG强类型拆分。回调与上下文先发布、READY后IRQ最后使能；无动态热插拔、设备树、驱动任务或新对象池。UART+TIMER自有RAM模型88B，加WDG为112B，相对旧两类可写全局28B净增60/84B。err分配SS_DRIVER=20。Startup在0x080只probe，服务owner绑定后再激活；MTIMER由arch本地分发，WDG健康策略不归Driver/DFX。</div><p class="foot">OSZ 内核架构重构设计方案 v0.28.0 · 2026-12-05 · main @ 2aa20ed。新增ADR-AD与Hook v1.0.0：静态强类型、提交后通知、4帧、默认0B；启用20/32B。新增ADR-AE与Driver v1.0.0：静态manifest、统一生命周期、UART/TIMER/WDG强类型API，RAM模型88/112B。同步母本v1.21.0、Startup v1.0.2、mem v2.16.0、task v1.10.0、sched v1.8.0、arch v1.5.0、err v1.0.6、DFX v1.0.3、log v1.2.2、Shell v1.0.4与Driver v1.0.0。典型总账不变；RV32/QEMU/ISR/WCET/真实板卡UNKNOWN。</p>
 
 </div>
 </body>

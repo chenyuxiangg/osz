@@ -91,11 +91,11 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
     <h1>OSZ 调度管理模块 · 详细设计</h1>
     <p class="sub">不可替换调度核心 · 静态策略注册 · 运行时原子切换 · FIXED / RR / COOP · 统一上下文切换编排</p>
     <div class="meta">
-      <span>版本：v1.7.0-draft</span>
+      <span>版本：v1.8.0-draft</span>
       <span>模块：kernel/sched</span>
       <span>对应架构：v0.22.0</span>
       <span>全局约定：v1.15.0</span>
-      <span>日期：2026-12-04</span>
+      <span>日期：2026-12-05</span>
       <span>基线：main @ e39821e</span>
     </div>
   </div>
@@ -857,7 +857,7 @@ static osz_task_t *sz_sched_pick_locked(const sz_sched_view_t *view)
 </ol>
 <div class="ok"><b>模块边界收口：</b>task 管任务与队列，sched 核心管请求、策略事务与切换，静态策略管选择/抢占/tick，arch 管寄存器，mem 管换栈镜像。五者通过受控接口组成一条切换链，不共享可随意写的“全局调度状态”。</div>
 <hr class="sep">
-<div class="note"><b>Hook v1.0.0 对账：</b>SCHED_SWITCH_AFTER只在TRACE=y且稳态prev!=NULL时编译/发出。顺序固定为current/current_hdl/RUNNING与switch_cnt提交后、arch恢复next前；仍在独立调度栈且MIE=0。首次Startup交接和next==current快速返回均不发switch事件。自删除TASK_DELETE_AFTER可使用SCHED域，但同样不得触发再次调度。TRACE默认关闭，策略WCET不隐含任何Hook预算。</div><p class="foot">OSZ 调度管理模块详细设计 v1.7.0-draft · 2026-12-04<br>上游：架构v0.27.0、母本v1.20.0；协作Startup v1.0.1、task v1.9.0、mem v2.15.0与Hook v1.0.0。TRACE稳态switch事件仅在current/switch_cnt提交后发出；首次prev=NULL和快速返回无事件。默认HOOK/TRACE=n不改变调度热路径、资源与PI语义。64条既有用例和Hook新增项均未执行前不代表目标板/QEMU/WCET通过。</p>
+<div class="note"><b>Hook v1.0.0 对账：</b>SCHED_SWITCH_AFTER只在TRACE=y且稳态prev!=NULL时编译/发出。顺序固定为current/current_hdl/RUNNING与switch_cnt提交后、arch恢复next前；仍在独立调度栈且MIE=0。首次Startup交接和next==current快速返回均不发switch事件。自删除TASK_DELETE_AFTER可使用SCHED域，但同样不得触发再次调度。TRACE默认关闭，策略WCET不隐含任何Hook预算。</div><div class="note"><b>Driver v1.0.0 对账：</b>系统TIMER不再include task/softtimer；sched/SWT在首切前绑定tick_cb(elapsed,arg)，并由sched启动clockevent。Driver以O(1)模64位计算推进deadline，一次ISR交付真实elapsed，禁止逐拍catch-up；sched/task/SWT必须用时间推进语义消费elapsed，不能强转1或静默丢弃。Timer必需start失败则不首切。调度策略、优先级继承和switch事件仍归sched；新增回调WCET、长延迟和栈水位UNKNOWN。</div><p class="foot">OSZ 调度管理模块详细设计 v1.8.0-draft · 2026-12-05<br>上游：架构v0.28.0、母本v1.21.0；协作Startup v1.0.1、task v1.9.0、mem v2.15.0与Hook v1.0.0。TRACE稳态switch事件仅在current/switch_cnt提交后发出；首次prev=NULL和快速返回无事件。默认HOOK/TRACE=n不改变调度热路径、资源与PI语义。64条既有用例和Hook新增项均未执行前不代表目标板/QEMU/WCET通过。</p>
 </section>
 </div>
 </body>
