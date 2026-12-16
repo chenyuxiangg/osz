@@ -538,7 +538,10 @@ typedef struct {
 #define OSZ_SS_DRV     14u
 #define OSZ_SS_STRUCT  15u   /* L1 容器：参数、满空与结构不变量错误 */
 #define OSZ_SS_HWI     16u   /* 中断路由、claim/EOI 与 tick 事件编排 */
-#define OSZ_SS_ERR     17u   /* 错误注册、固定错误槽与诊断查询；下一可用为 18 */</code></pre>
+#define OSZ_SS_ERR     17u   /* 错误注册、固定错误槽与诊断查询 */
+#define OSZ_SS_STARTUP 18u   /* 启动编排、板级适配与迁移（ADR-AC / Startup v1.0.0） */
+#define OSZ_SS_HOOK    19u   /* 提交后通知框架（ADR-AD / Hook v1.0.0） */
+#define OSZ_SS_DRIVER  20u   /* 设备驱动框架（ADR-AE / Driver v1.0.0）；下一可用为 21 */</code></pre>
 
 <h3>6.3 双通道</h3>
 <div class="tbl-wrap">
@@ -1434,7 +1437,7 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 
 <!-- ================= 14 ================= -->
 <section id="s14">
-<h2><span class="no">14</span>决策清单（ADR 二十二条）</h2>
+<h2><span class="no">14</span>决策清单（ADR A～AE，共 31 条）</h2>
 <p class="lead">以下是本次讨论锁定的内容，后续每个模块设计文档引用本节即可。</p>
 
 <div class="tbl-wrap">
@@ -1466,6 +1469,9 @@ uint32_t osz_log_write(uint32_t lvl, uint16_t id, uint32_t a0, uint32_t a1)
 <tr><td>W</td><td>EVT=pool6/type4/ss2，obj8+wait16+bits4=28 B、含守卫槽 32 B；32 位 OR 累积，read 恰好 AND/OR 可选 CLEAR。QUEUED 复用 TCB.value=mask 与 flags bit2/3，GRANTED 固定 value=matched，TIMED_OUT 写完整错误码；write 同锁两遍扫描，先预检后递交，FIFO 仲裁 CLEAR、跳过未满足队首、非 CLEAR 广播。W=Q+G，GRANTED 他删 BUSY，W=0 才 retire</td><td>事件计数或消息语义；AND+OR 同时生效；任务恢复后才 CLEAR；只检查 FIFO 队首；扫描中 half-grant 后伪装回滚；新增 N×8 B 等待/结果数组；delete 强制唤醒/free；旧裸指针 ABI 不变</td><td>在不扩 TCB44、107 槽、1856 B 对象区和全局 typical RAM 的前提下，使多等待者匹配、破坏性消费、结果稳定、超时单赢家与删除排水可证明；write 有界 2Q，ISR 可写和 NOWAIT 读</td><td>EVT 定向 12/12 与 100 种子 300,000 次随机状态模型、CLEAR/广播/竞争/删除反例、HTML/跨文档/390×844 移动检查；RV32 sizeof/map、真实 ISR/QEMU、故障注入、2Q WCET、栈/flash 与长稳仍待目标实现证据</td></tr>
 <tr><td>X</td><td>MTX=pool7/type5/ss4，28 B 载荷、含守卫槽 32 B；递归 1..255、FIFO 直接交接，W=Q/G=0；持锁任务删除 BUSY，MTX 仅 FREE+W=0 可删</td><td>先 FREE 再竞争；GRANTED/consume；递归回绕或随交接泄漏；非 owner unlock；强制唤醒删除</td><td>保持基础递归、直接交接、超时单赢家和生命周期边界；PI 由 ADR-Y 增补</td><td>基础 MTX 模型与文档检查已由 v1.0.0 留证；目标 RV32/QEMU/ISR/WCET 仍需独立证据</td></tr>
 <tr><td>Y</td><td>MTX 增补完整传递 PI：wait_max 复用 MTX 原 reserved[0]；TASK obj.reserved[7:0]=base、[15:8]=held，TCB.priority=effective；effective=min(base,所有持锁 wait_max)，donor 变化沿 owner 链刷新，READY 旧级摘除/新级尾插；新增闭合等待边 DEADLOCK</td><td>PCP；MTX 直接写 TCB/ready；只按当前锁降权；donor timeout/delete 后残留 boost；FIFO 按优先级插队；无界 PI 链或递归 C 调用</td><td>在 TCB44、MTX28、107 槽、1856 B 对象区和全局 typical RAM 不变的前提下闭合传递继承、多锁恢复和取消降权；PI 上界 O(N×(M+Q))，环预检 O(N)</td><td>PI 定向 12/12 与 100 种子 300,000 次随机状态模型；84 条 MTX 验收；RV32 map、真实 ready/sched/QEMU/ISR、故障注入、最大链 WCET、栈/flash/长稳仍待目标证据</td></tr><tr><td>Z</td><td>SWT=pool8/type6/ss10，32 B 载荷、36 B 含守卫槽、16 槽 576 B；tick 维护 delta/相位，pool8+expiry_seq 由唯一 daemon 锁外回调，PENDING/RUNNING/DIRTY 有界合并</td><td>ISR 应用回调；动态 worker；无界 FIFO；每次到期必独立回调；RUNNING delete 强删/自删除；按 slot 替代 seq 顺序</td><td>关闭 ISR 无界执行、NOMEM 与 delete UAF；周期保持原相位，PENDING 可取消、RUNNING delete=BUSY；对象区 2112 B，typical 四档 5870/8856/5886/8872 B</td><td>12/12 定向与 100 种子 300,000 次随机状态模型、84 条验收；RV32、真实 hwi/EVT/task、QEMU、故障注入、WCET、栈/flash/长稳 UNKNOWN</td></tr><tr><td>AA</td><td>Shell=ss13，无新对象类型；7 个静态只读命令族，RX64/TX256 SPSC 环，line128/argv32，单 task+单 EVT，release/debug=508/540 B</td><td>ISR 执行命令；动态注册/worker；脚本/历史/peek/poke；持内核锁等待 UART；把提示事件当字节计数</td><td>RX 满丢新并 sticky，行长/参数有界，TX 最多3次100 ms后可 truncated；对象与内存诊断单项一致、跨项弱一致；Shell=y typical 四档6394/9412/6410/9428 B</td><td>19/19 定向与100种子200,000次随机 Python 状态模型、72条验收；C/RV32、真实UART/EVT、QEMU、flash、栈/WCET、故障注入与长稳 UNKNOWN</td></tr><tr><td>AB</td><td>DFX=ss12；4普通seq16+1double摘要80B；1个task_2k无EVT；FROZEN task与RECOVERED BOOT有界persist，release仅BOOT</td><td>panic/ISR擦flash；普通/double互盖；task release；无界重试；冷启动信任旧RAM</td><td>单条tag最后提交，普通环与double隔离；同会话最多3次；typical RAM不变，应用task_2k=3</td><td>21/21定向与100种子200,000次随机模型、72条验收；RV32/QEMU/介质/复位/WCET/长稳UNKNOWN</td></tr>
+<tr><td>AC</td><td>Startup 为 reset→首任务接管的同步一次性状态机：早期入口装 mtvec、建 gp/SP、复制 .data、清普通 .bss；显式静态步骤表、所有初始化包装返回真实错误、首错停止不通用重试；应用只实现 osz_app_init，Startup 唯一调 sz_sched_start；首帧 trampoline 调 sz_boot_post_switch 归还 8K 启动栈后开 MIE；err 分配 OSZ_SS_STARTUP=18</td><td>通用后台重试/恢复线程；旧 l1/l3 与新 runner 双跑（LEGACY_INIT/LEGACY_MAIN 仅整镜像互斥迁移模式）；启动期跨区切分；把 boot 栈当恢复目标</td><td>闭合 boot 顺序、失败归因与启动栈归还，Startup 自有 RAM 仅 16 B；不新增任务/EVT/retained RAM</td><td>Startup v1.0.0 步骤表与逆序清理、reset reason/retain 认证；RV32/QEMU/真实板卡 UNKNOWN</td></tr>
+<tr><td>AD</td><td>Hook 为默认关闭的静态强类型提交后通知框架：注册表编译期不可变，回调返回 void 不否决业务，无运行时注销；HOOK=n 增量 0 B，启用无统计 20 B/带统计 32 B；err 分配 OSZ_SS_HOOK=19</td><td>运行时注册/注销；回调返回码否决业务；通用 printf 服务定位（旧 g_os_hook.print 仅限时独立输出适配）；fatal/double 进通用 Hook</td><td>在默认 0 B 前提下提供可验证的提交后观察点，回调表静态、唯一全序</td><td>Hook v1.0.0 静态校验与顺序分发；RV32/QEMU/ISR/WCET UNKNOWN</td></tr>
+<tr><td>AE</td><td>Driver 为静态设备驱动框架：board manifest 最多 8 设备/每设备 4 资源；统一 probe/start/stop/IRQ 生命周期，UART/TIMER/WDG 强类型 API；回调先发布、READY 后 IRQ 最后使能；无动态热插拔/设备树/驱动任务/新对象池；err 分配 OSZ_SS_DRIVER=20；UART+TIMER RAM 模型 88 B、加 WDG 112 B（净增 60/84 B）</td><td>设备树/ACPI 解析、运行时热插拔、动态驱动安装、万能 read/write/ioctl；驱动自建健康任务或热插拔链表；QEMU 伪造 WDG 硬件</td><td>集中资源审计、分类强类型，IRQ 与 READY 提交点分离；MTIMER 由 arch 本地分发，WDG 健康策略不归 Driver/DFX</td><td>Driver v1.0.0 manifest 预检与生命周期；RV32/QEMU/真实 WDG/ISR/WCET UNKNOWN</td></tr>
 </tbody>
 </table>
 </div>
