@@ -756,7 +756,7 @@ endif</code></pre>
 <tr><td>5</td><td><code>sem</code></td><td>10</td><td>28 + 守卫 4</td><td>32</td><td>320</td><td><code>.osz_kobj</code></td></tr>
 <tr><td>6</td><td><code>evt</code></td><td>10</td><td>28 + 守卫 4</td><td>32</td><td>320</td><td><code>.osz_kobj</code></td></tr>
 <tr><td>7</td><td><code>mtx</code></td><td>10</td><td>28 + 守卫 4</td><td>32</td><td>320</td><td><code>.osz_kobj</code></td></tr>
-<tr><td>8</td><td><code>swt</code></td><td>16</td><td>16 + 守卫 4</td><td>20</td><td>320</td><td><code>.osz_kobj</code></td></tr>
+<tr><td>8</td><td><code>swt</code></td><td>16</td><td>32 + 守卫 4</td><td>36</td><td>576</td><td><code>.osz_kobj</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -889,7 +889,7 @@ static inline int sz_heap_ptr_ok(void *p)
 </table>
 </div>
 
-<div class="note"><b>Shell v1.0.2 / DFX v1.0.1 / Startup v1.0.0 对账：</b>Startup 增加普通 .bss g_boot_info 16 B，不新增任务、EVT、pool 或 retained 段。DFX再预留1个既有task_2k，不占EVT，三服务启用时应用task_2k=3，物理四区不变。自有 RX64+TX256+line128+argv32+控制块28，release 共508 B；debug 统计再加32 B，共540 B。另预留既有 task_2k 1 槽及2 KiB栈、EVT 1对象，均不新增四区物理容量。Shell=y 时 typical 四档为6394/9412/6410/9428 B，PERSIST=y 各加20 B，RETAIN=n 为6346/9364/6362/9380 B。</div>
+<div class="note"><b>Shell v1.0.4 / DFX v1.0.3 / Startup v1.0.2 对账：</b>Startup 增加普通 .bss g_boot_info 16 B，不新增任务、EVT、pool 或 retained 段。DFX再预留1个既有task_2k，不占EVT，三服务启用时应用task_2k=3，物理四区不变。自有 RX64+TX256+line128+argv32+控制块28，release 共508 B；debug 统计再加32 B，共540 B。另预留既有 task_2k 1 槽及2 KiB栈、EVT 1对象，均不新增四区物理容量。Shell=y 时 typical 四档为6394/9412/6410/9428 B，PERSIST=y 各加20 B，RETAIN=n 为6346/9364/6362/9380 B。</div>
 <div class="warn"><b>精确合计与架构 v0.27.0 §12 对齐。</b>mem 自身2990/5932 B；task、arch、hwi、DFX 等原其他项合计744/760 B；Startup另加16 B；SWT 控制块24/40 B；Shell 自有控制与缓冲508/540 B。Shell=y、DFX=y时无log单策略4270/7276 B，运行时4286/7292 B（含omitted4B）；DFX=n再减84 B；RETAIN log为2112/2124 B，LOG=y同时移除omitted4B，因此总账6394/9412/6410/9428 B，PERSIST再各加20 B，RETAIN=n为6346/9364/6362/9380 B。对象区2112 B与任务执行栈、应用slab同属四区，不重复加入静态元数据。BRINGUP、arch独立栈、flash及实际map仍按各自口径或UNKNOWN处理。</div>
 
 <h3>4.7 链接脚本要提供的段</h3>
@@ -1033,7 +1033,7 @@ static inline void sz_bitmap_clr(uint8_t pid, int s)
 <tr><td>object</td><td>gen/state/type、owner/caller/ts、used/hwm 一致性</td><td>reserve→INIT、publish/abort、子类摘链后的 retire</td><td>取槽即 ALIVE、通用核心回调子类 detach</td></tr>
 <tr><td>task / IPC / SWT</td><td>子类载荷和外部关系</td><td>锁外准备长载荷；锁内完成关系挂接/摘除</td><td>直接写 gen_st、绕过事务清位图</td></tr>
 </tbody></table></div>
-<p>建池时必须对每个槽显式写 <code>gen=1 / type=池类型 / state=FREE</code>，并把对象头置为对应 FREE 镜像；不得依赖 .bss 全零首代。这样 pool0/slot0 的首个句柄是 <code>0x00000001</code>，不等于 OSZ_H_NULL。完整伪码、错误返回与提交点见 object v1.0.0 §7.1～§7.5。</p>
+<p>建池时必须对每个槽显式写 <code>gen=1 / type=池类型 / state=FREE</code>，并把对象头置为对应 FREE 镜像；不得依赖 .bss 全零首代。这样 pool0/slot0 的首个句柄是 <code>0x00000001</code>，不等于 OSZ_H_NULL。完整伪码、错误返回与提交点见 object v1.0.7 §7.1～§7.5。</p>
 <div class="warn"><b>caller/now_ms 都是值参数。</b>上层在关中断前调用 <code>sz_cur_id()</code> 与 <code>osz_tick_ms()</code>，再传入 reserve。reserve 先通过 pool/type 校验，至多推进一条隔离项，再查位图；INIT 只保留资源，普通 resolver 与业务 walker 不可见。</div>
 
 <h3>5.4 栈档位与耗尽</h3>
@@ -1375,7 +1375,7 @@ task:7          2    240     930  app/log.c:88
 isr:14          1    120   19840  drv/uart.c:301
 DEAD(task:5)    3    360      42  app/xfer.c:57</code></pre>
 
-<h3>6.7 Shell v1.0.0 的 mem 只读命令</h3>
+<h3>6.7 Shell v1.0.4 的 mem 只读命令</h3>
 <div class="tbl-wrap">
 <table>
 <thead><tr><th style="width:26%">子命令</th><th style="width:26%">输出</th><th>数据来源</th></tr></thead>
@@ -1385,7 +1385,7 @@ DEAD(task:5)    3    360      42  app/xfer.c:57</code></pre>
 </tbody>
 </table>
 </div>
-<div class="note"><b>首版 Shell 不导出任意槽、隔离区或 BRINGUP 控制命令。</b>slot/quar/stack-swap 仍可作为 mem 内部调试 API 和独立测试出口，不属于 Shell v1.0.0 的命令面；不得借 mem 文档恢复旧 <code>os_mem</code> ABI。</div>
+<div class="note"><b>首版 Shell 不导出任意槽、隔离区或 BRINGUP 控制命令。</b>slot/quar/stack-swap 仍可作为 mem 内部调试 API 和独立测试出口，不属于 Shell v1.0.4 的命令面；不得借 mem 文档恢复旧 <code>os_mem</code> ABI。</div>
 
 <h3>6.8 错误码</h3>
 <p>本模块占用错误码子系统 <code>OSZ_SS_MEM = 8</code>，错误码在低 16 位。完整打包规则见全局约定 §7.1，这里只列本模块用到的：</p>
@@ -1406,7 +1406,7 @@ DEAD(task:5)    3    360      42  app/xfer.c:57</code></pre>
 </div>
 
 <h3>6.9 BRINGUP 标定报告接口</h3>
-<p>§4.8 的逐任务与汇总 BRINGUP 报告由 mem 内部只读导出接口提供，统计重置接口只在系统静止或外部调度已停止时清统计并重新填毒，运行中禁止重置。接口直接读取静态记录，不分配堆内存；量产构建返回 <code>NOSYS</code>，不得输出全 0 伪报告。Shell v1.0.0 不暴露这些报告或重置入口。</p>
+<p>§4.8 的逐任务与汇总 BRINGUP 报告由 mem 内部只读导出接口提供，统计重置接口只在系统静止或外部调度已停止时清统计并重新填毒，运行中禁止重置。接口直接读取静态记录，不分配堆内存；量产构建返回 <code>NOSYS</code>，不得输出全 0 伪报告。Shell v1.0.4 不暴露这些报告或重置入口。</p>
 </section>
 
 <!-- ================= 07 ================= -->
@@ -1513,7 +1513,7 @@ DEAD(task:5)    3    360      42  app/xfer.c:57</code></pre>
 <div class="redline"><b>量产不允许“先建后扩”。</b>固定栈的执行基址不能迁移，创建前选错档只能改配置。BRINGUP_STACK_SWAP 是另一套互斥构建：它不改变执行基址，只按 §7.6 在同基址运行区与后备区之间复制有效镜像。</div>
 
 <h3>7.3 对象槽态与物理位图</h3>
-<p>完整状态图由 object v1.0.0 图 1～图 3 独占维护；mem 只从物理占用角度列出守恒关系。FREE 是首代未发布槽，DEAD 是保留非零历史 gen 的可回收槽，二者位图都为 0。</p>
+<p>完整状态图由 object v1.0.7 图 1～图 3 独占维护；mem 只从物理占用角度列出守恒关系。FREE 是首代未发布槽，DEAD 是保留非零历史 gen 的可回收槽，二者位图都为 0。</p>
 <div class="tbl-wrap"><table><thead><tr><th style="width:20%">迁移</th><th style="width:20%">gen</th><th style="width:16%">位图</th><th style="width:20%">used</th><th>提交条件</th></tr></thead><tbody>
 <tr><td>FREE/DEAD→INIT</td><td>沿用非零值</td><td>0→1</td><td>+1</td><td>reserve 保留成功，普通解析不可见</td></tr>
 <tr><td>INIT→ALIVE</td><td>不变</td><td>保持 1</td><td>不变</td><td>完整初始化后的唯一发布点</td></tr>
@@ -1877,7 +1877,7 @@ sz_leak_sort(g_leak, n);
 <tr><td>3 · 生命周期</td><td>FREE/DEAD/QUAR/gen；INIT/DEGRADED；普通仅 ALIVE 成功</td><td>STALE / STATE</td><td>旧句柄与半成品不能混为一类</td></tr>
 <tr><td>4 · 类型与镜像</td><td>pool/slot/expected/obj.type 及 state/owner 镜像</td><td>TYPE / CORRUPT</td><td>元数据损坏不得“挑一份继续用”</td></tr>
 </tbody></table></div>
-<div class="warn"><b>state 与 gen 缺一不可。</b>ALIVE 只说明当前槽已发布，不说明仍是旧句柄那一代；但 gen 检查必须在范围检查之后。完整算法见 object v1.0.0 §7.3。</div>
+<div class="warn"><b>state 与 gen 缺一不可。</b>ALIVE 只说明当前槽已发布，不说明仍是旧句柄那一代；但 gen 检查必须在范围检查之后。完整算法见 object v1.0.7 §7.3。</div>
 
 <h4>路径 3：堆结构损坏（L3）</h4>
 <pre><code>uint32_t sz = SZ_BLK_SIZE(b);
@@ -1942,7 +1942,7 @@ return osz_panic(OSZ_E(OSZ_SS_MEM, OSZ_ERR_SWAP_EXHAUST));</code></pre>
 
 <h3>10.5 错误路径的递归风险</h3>
 <div class="redline">
-<b>C4：错误路径不许分配内存。本模块自己的错误路径也不例外。</b>错误槽由 err v1.0.0 所有，通用规模为 <code>16×(OSZ_TASK_MAX+2)</code>，typical 为 18 个静态槽（288 B），不是池；<code>osz_panic</code> 用的是静态缓冲区，不是堆。一旦允许“失败时再分配”，会出现：分配失败 → 想记录 → 记录要分配 → 又失败 → 再记录……而每一次失败都会改变池的真实水位，最终报表显示“池是满的”，但你不知道是真满还是被记录动作填满的。
+<b>C4：错误路径不许分配内存。本模块自己的错误路径也不例外。</b>错误槽由 err v1.0.6 所有，通用规模为 <code>16×(OSZ_TASK_MAX+2)</code>，typical 为 18 个静态槽（288 B），不是池；<code>osz_panic</code> 用的是静态缓冲区，不是堆。一旦允许“失败时再分配”，会出现：分配失败 → 想记录 → 记录要分配 → 又失败 → 再记录……而每一次失败都会改变池的真实水位，最终报表显示“池是满的”，但你不知道是真满还是被记录动作填满的。
 </div>
 
 <div class="tbl-wrap">

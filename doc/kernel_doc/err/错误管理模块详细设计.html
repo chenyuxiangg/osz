@@ -53,7 +53,7 @@
 #define OSZ_E_SS(e)     (((uint32_t)(e) &gt;&gt; 16) &amp; 0xFFu)
 #define OSZ_E_CODE(e)   ((uint32_t)(e) &amp; 0xFFFFu)
 #define OSZ_SS_ERR      17u
-#define OSZ_SS_STARTUP  18u   /* Startup v1.0.1 */
+#define OSZ_SS_STARTUP  18u   /* Startup v1.0.2 */
 #define OSZ_SS_HOOK     19u
 #define OSZ_SS_DRIVER   20u   /* Driver v1.0.0；下一可用子系统号为 21 */
 
@@ -94,7 +94,7 @@ typedef struct {
 /* 扩展日志：event_id=site_event，arg0=err，arg1=arg；arg 禁止裸指针。 */</code></pre>
 <p>描述表回答“这个码默认是什么”，策略表回答“当前阶段如何处理”。两者都只读，不在 raise 中查找，也不借 severity 改变函数返回值。site_event 由 log 的静态事件表拥有，能够定位模块/阶段；若一个参数不足以表达完整现场，生产模块应先写自己的具名事件，而不是扩展错误槽。</p>
 <h3>2.4 SWT 错误子码映射</h3>
-<p><code>OSZ_SS_SWT=10</code> 专用于软件定时器；<code>OSZ_SS_TIMER=9</code> 保留给硬件 timer/驱动，二者不得混用。SWT 的典型错误为 INVAL=1、RANGE=2、STALE=3、TYPE=4、PERM=5、STATE=6、BUSY=7、NOMEM=8、NOSYS=9、BAD_CONTEXT=10、CORRUPT=11。</p>
+<p><code>OSZ_SS_SWT=10</code> 专用于软件定时器；<code>OSZ_SS_TIMER=9</code> 保留给硬件 timer/驱动，二者不得混用。SWT 的典型错误为 <code>SWT_INVAL</code>=1、<code>SWT_RANGE</code>=2、<code>SWT_STALE</code>=3、<code>SWT_TYPE</code>=4、<code>SWT_PERM</code>=5、<code>SWT_STATE</code>=6、<code>SWT_BUSY</code>=7、<code>SWT_NOMEM</code>=8、<code>SWT_NOSYS</code>=9、<code>SWT_BAD_CONTEXT</code>=10、<code>SWT_CORRUPT</code>=11。子码名称统一为模块短前缀加原因；SEM/EVT/MTX 各自使用 <code>SEM_</code>/<code>EVT_</code>/<code>MTX_</code> 前缀，同一原因在不同 IPC 类型下可共用编号，但名称必须带本模块前缀，不得使用裸 <code>INVAL</code> 或 <code>MUTEX_</code> 例外写法。</p>
 <div class="tbl-wrap"><table><thead><tr><th>来源</th><th>典型错误</th><th>处置</th></tr></thead><tbody>
 <tr><td>create/start/stop/set_period/get_info</td><td>INVAL/RANGE/STALE/TYPE/STATE</td><td>返回调用者，零未声明副作用</td></tr>
 <tr><td>delete</td><td>PERM/BUSY/BAD_CONTEXT</td><td>RUNNING 不 retire，包括 callback 自删除</td></tr>
@@ -278,8 +278,8 @@ uint8_t  osz_err_severity(uint32_t err, uint8_t phase);</code></pre>
 <tr><td>RV32 / QEMU / 真 ISR / 故障注入 / WCET / 长稳</td><td>UNKNOWN</td><td>后续按 F09～F12 补证，不以主机模型替代</td></tr>
 </tbody></table></div>
 </section>
-<div class="note"><b>Shell v1.0.2 错误契约：</b><code>OSZ_SS_SHELL=13</code>。0x0101..0x0106 依次表示 RX overflow、line too long、too many args、unknown command、TX timeout、output truncated。它们只在配置了对应诊断记录策略时写现有错误槽；协议行同时返回明确文本。Shell 查询 err 不改变槽，Ctrl-C 不记内核错误，所有错误记录都不得持有 UART TX 锁或导致自动 panic。</div>
-<div class="note"><b>DFX v1.0.1错误契约：</b>OSZ_SS_DFX=12；子码1..5依次为EPITAPH_CORRUPT、RECOVERY_STUCK、PERSIST_FAILED、BAD_CONTEXT、GENERATION_AMBIGUOUS。fatal/double不写错误槽；BOOT/task可信上下文同会话最多基本raise一次，失败保持现场。</div>
+<div class="note"><b>Shell v1.0.4 错误契约：</b><code>OSZ_SS_SHELL=13</code>。0x0101..0x0106 依次表示 RX overflow、line too long、too many args、unknown command、TX timeout、output truncated。它们只在配置了对应诊断记录策略时写现有错误槽；协议行同时返回明确文本。Shell 查询 err 不改变槽，Ctrl-C 不记内核错误，所有错误记录都不得持有 UART TX 锁或导致自动 panic。</div>
+<div class="note"><b>DFX v1.0.3错误契约：</b>OSZ_SS_DFX=12；子码1..5依次为EPITAPH_CORRUPT、RECOVERY_STUCK、PERSIST_FAILED、BAD_CONTEXT、GENERATION_AMBIGUOUS。fatal/double不写错误槽；BOOT/task可信上下文同会话最多基本raise一次，失败保持现场。</div>
 <div class="note"><b>Hook v1.0.0 对账：</b>分配SS_HOOK=19、子码1..8；Driver另占20，下一可用子系统号21。TRACE开启时ERR_RAISE_AFTER只在基本错误槽提交并解锁后发出，先于可选RAISE_LOG扩展；回调无返回通道且不能普通raise/log。fatal/double与Hook运行时omission不写err，避免错误风暴。err固定RAM与既有策略不变。</div><div class="note"><b>Driver v1.0.0 对账：</b>分配SS_DRIVER=20、子码1..16，下一可用子系统号21。ARG/STATE/CONTEXT/MANIFEST/DEP/RESOURCE/PROBE/TIMEOUT/IO/BUSY/NOT_SUPPORTED/IRQ/CONFIG/OVERRUN/WDG_WINDOW/CORRUPT均为可区分错误；NULL ops不得伪造OS_OK。ISR只写设备rt和饱和计数，不做普通raise/log风暴；Boot required错误原样交Startup。err既有RAM和首错策略不变。</div><p class="foot">OSZ 错误管理模块 · 详细设计 v1.0.6-draft · 对应架构 v0.28.0 / 母本 v1.21.0 · 2026-12-05。保留ERR=17、STARTUP=18；新增HOOK=19与DRIVER=20，子码分别1..8和1..16，下一可用21。TRACE ERR事件只在基本槽解锁后通知，fatal/double与Hook omission不递归raise/log。目标C、RV32、QEMU、故障注入与长稳UNKNOWN。</p>
 </div>
 </body></html>

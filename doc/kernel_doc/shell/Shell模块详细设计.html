@@ -68,12 +68,12 @@ typedef struct {
 </section>
 <section id="s3"><h2><span class="no">03</span>依赖设计</h2><p class="lead">Shell 位于 L3，向下调用公共接口；UART 通过注册回调进入，任何下层模块不得 include Shell 私有头。</p>
 <div class="tbl-wrap"><table><thead><tr><th>依赖</th><th>使用契约</th><th>禁止要求</th></tr></thead><tbody>
-<tr><td>task v1.8.0</td><td>固定task_2k 1槽/2KiB栈，低优先级</td><td>动态栈、专用调度策略</td></tr>
+<tr><td>task v1.10.0</td><td>固定task_2k 1槽/2KiB栈，低优先级</td><td>动态栈、专用调度策略</td></tr>
 <tr><td>EVT v1.0.3</td><td>预留1对象；RX/TX提示OR+CLEAR</td><td>保存字节数或命令状态</td></tr>
 <tr><td>object v1.0.7</td><td>诊断walker逐槽复制h+gen</td><td>obj_list或全局原子快照</td></tr>
-<tr><td>mem v2.14.0</td><td>pool/heap stat与debug leak</td><td>直读私有表、持锁格式化</td></tr>
+<tr><td>mem v2.16.0</td><td>pool/heap stat与debug leak</td><td>直读私有表、持锁格式化</td></tr>
 <tr><td>task public</td><td>stack_free按句柄重解析</td><td>Shell扫描私有TCB/推导SP</td></tr>
-<tr><td>err v1.0.4</td><td>read/describe快照</td><td>裸槽指针、查询自动clear</td></tr>
+<tr><td>err v1.0.6</td><td>read/describe快照</td><td>裸槽指针、查询自动clear</td></tr>
 <tr><td>log</td><td>open/next/close；批≤8；skipped</td><td>read=0冒充空环、读后自动release</td></tr>
 <tr><td>UART port</td><td>注册rx/tx回调与tx_kick</td><td>驱动反向执行命令/ISR格式化</td></tr>
 </tbody></table></div>
@@ -393,7 +393,7 @@ uint32_t osz_shell_get_stats(osz_shell_stats_t *out);  /* debug/task */</code></
 <tr><td>flash/栈/WCET/长稳</td><td><b>UNKNOWN</b></td><td>需map/.su/故障注入/压力</td></tr>
 </tbody></table></div>
 <div class="note">回滚：本轮只写文档，不改运行代码。未来实现回滚时SHELL=n必须同时撤销task/EVT预留和508/540 B，不能只隐藏命令而保留后台任务。</div>
-<div class="note"><b>Startup v1.0.0 集成：</b>Shell 以返回真实 err 的 boot wrapper 进入显式 SERVICES 步骤；内部启动事务仍按 port→task→EVT 逆序清理。旧 shelltest_main 的 UART 回调注册迁移到明确 driver/service 或 app_init 所有者，禁止重复注册；Shell 自身 RAM 不变，整系统新增 Startup16B。</div>
+<div class="note"><b>Startup v1.0.2 集成：</b>Shell 以返回真实 err 的 boot wrapper 进入显式 SERVICES 步骤；内部启动事务仍按 port→task→EVT 逆序清理。旧 shelltest_main 的 UART 回调注册迁移到明确 driver/service 或 app_init 所有者，禁止重复注册；Shell 自身 RAM 不变，整系统新增 Startup16B。</div>
 <div class="note"><b>Hook v1.0.0 对账：</b>Shell/UART仍是格式化与控制台输出owner；旧g_hook_table/printf仅在独立LEGACY_PRINT_ADAPTER中限期迁移，绝不扩张为通用事件ABI。Shell可在任务上下文通过osz_hook_stats_read读取一致副本，但不得遍历私有帧或在ISR/回调内格式化。Shell 508/540B、7命令族与task_2k预留不变，新增诊断命令另行评审。</div><div class="note"><b>Driver v1.0.0 对账：</b>既有osz_shell_port_t保持唯一控制台契约，board adapter把open/rx/tx/arg与tx_kick映射到UART class API。UART open同时发布RX/TX/arg并在READY后开IRQ；close先mask再清回调。tx_kick与THRE ISR以同一中断锁保护tx_active，允许重复kick、不得丢重启。Shell仍拥有RX64/TX256双SPSC环、编辑/解析/格式化与背压，Driver不复制第二环；三个QEMU入口的旧drv_uart_set_int_handle必须删除。Shell 508/540B及任务/EVT配额不变。</div><p class="foot">OSZ Shell模块 · 详细设计v1.0.4-draft · 对应架构v0.28.0/母本v1.21.0 · 2026-12-05。Hook不是第二个printf；旧print表由独立兼容适配限期退出。Shell自有508/540B、7命令族和任务配额不变；如需Hook stats命令须另计命令面。模型PASS不代表目标验证通过。</p>
 </section>
 </div></body></html>

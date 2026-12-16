@@ -11,7 +11,7 @@
 <div class="wrap">
 <header class="hero"><h1>OSZ 软件定时器模块 · 详细设计</h1>
 <p class="sub">单次 / 周期 · 到期相位保持 · 延迟回调 · 有界合并 · 生命周期单赢家</p>
-<div class="meta"><span>版本：v1.0.0-draft</span><span>模块：kernel/base/softtimer</span><span>对应架构：v0.23.0</span><span>全局约定：v1.16.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span></div></header>
+<div class="meta"><span>版本：v1.0.0-draft</span><span>模块：kernel/base/softtimer</span><span>对应架构：v0.28.0</span><span>全局约定：v1.21.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span></div></header>
 <div class="kpis"><div class="kpi"><b>32 B</b><span>SWT 固定载荷，另有 4 B 槽守卫</span></div><div class="kpi"><b>16 槽</b><span>pool8 / type6 / SS_SWT=10</span></div><div class="kpi"><b>0</b><span>动态 worker、堆分配与 ISR 回调</span></div><div class="kpi"><b>1+1</b><span>每定时器至多 1 运行 + 1 合并待办</span></div></div>
 <nav class="toc"><h3>目录</h3><div class="grid"><a href="#s1">01 设计概述</a><a href="#s2">02 数据结构</a><a href="#s3">03 依赖设计</a><a href="#s4">04 资源与配置</a><a href="#s5">05 内部接口</a><a href="#s6">06 对外接口</a><a href="#s7">07 算法与流程</a><a href="#s7a">07A 回调与并发</a><a href="#s8">08 实时性设计</a><a href="#s9">09 小型化设计</a><a href="#s10">10 错误与安全</a><a href="#s11">11 可测试性设计</a></div></nav>
 
@@ -43,7 +43,11 @@
 
 <section id="s2"><h2><span class="no">02</span>数据结构</h2>
 <p class="lead">对象利用现有 obj.reserved 保存 reload 与状态位域，新增的只有 expiry_seq。定时器节点、回调身份和参数都随 pool8 槽固定存储。</p>
-<pre><code>typedef struct {                    /* RV32 目标布局 */
+<pre><code>#define OSZ_OT_SWT              6u   /* 对象类型，与 object/母本一致 */
+#define OSZ_POOL_SWT            8u   /* 池编号，只追加不改 */
+#define OSZ_SS_SWT             10u   /* 错误子系统 */
+
+typedef struct {                    /* RV32 目标布局 */
     osz_obj_t       obj;            /* 0..7：reserved 为 SWT 私有位域 */
     osz_sortlink_t  link;           /* 8..19：list 8 B + delta 4 B */
     osz_swt_cb_t    callback;       /* 20..23：仅服务任务锁外调用 */
@@ -89,13 +93,13 @@
 <section id="s3"><h2><span class="no">03</span>依赖设计</h2>
 <p class="lead">依赖方向保持 hwi → SWT → object/struct/EVT，SWT daemon → task/应用回调；object 不反调 SWT，tick 不反调硬件。</p>
 <div class="tbl-wrap"><table><thead><tr><th>模块</th><th>SWT 使用</th><th>对方不承担的职责</th></tr></thead><tbody>
-<tr><td>object v1.0.6</td><td>reserve/publish/resolve/retire、gen 与 owner 权限</td><td>不解释 reserved 位域，不摘 delay，不执行回调</td></tr>
-<tr><td>mem v2.11.0</td><td>pool8 固定槽、守卫、位图和槽表</td><td>不分配 worker，不为回调提供堆</td></tr>
+<tr><td>object v1.0.7</td><td>reserve/publish/resolve/retire、gen 与 owner 权限</td><td>不解释 reserved 位域，不摘 delay，不执行回调</td></tr>
+<tr><td>mem v2.16.0</td><td>pool8 固定槽、守卫、位图和槽表</td><td>不分配 worker，不为回调提供堆</td></tr>
 <tr><td>struct</td><td>dlink/sortlink 的物理插入、删除和 delta 补偿</td><td>容器不拥有 active，不自行加锁</td></tr>
 <tr><td>hwi v1.1.3</td><td>唯一逻辑 tick 与 osz_tick_ms</td><td>不直接执行 SWT 回调，不重载软件周期</td></tr>
-<tr><td>EVT v1.0.1</td><td>ISR OR 写唤醒位；daemon AND+CLEAR 永久等待</td><td>不保存到期次数，不代替 PENDING 队列</td></tr>
-<tr><td>task v1.6.1</td><td>提供固定任务槽、READY/延时/调度语义</td><td>不扫描 pool8，不拥有 callback 状态</td></tr>
-<tr><td>err v1.0.1</td><td>OSZ_SS_SWT=10 返回码与 ISR/任务现场槽</td><td>不自动 panic，不把回调异常转成成功</td></tr></tbody></table></div>
+<tr><td>EVT v1.0.3</td><td>ISR OR 写唤醒位；daemon AND+CLEAR 永久等待</td><td>不保存到期次数，不代替 PENDING 队列</td></tr>
+<tr><td>task v1.10.0</td><td>提供固定任务槽、READY/延时/调度语义</td><td>不扫描 pool8，不拥有 callback 状态</td></tr>
+<tr><td>err v1.0.6</td><td>OSZ_SS_SWT=10 返回码与 ISR/任务现场槽</td><td>不自动 panic，不把回调异常转成成功</td></tr></tbody></table></div>
 <div class="tbl-wrap"><table><thead><tr><th>路径</th><th>锁与上下文</th><th>允许动作</th><th>禁止动作</th></tr></thead><tbody>
 <tr><td>create/delete</td><td>task/BOOT；同一次关中断提交</td><td>对象事务、delay 摘插、PENDING 取消</td><td>锁外缓存裸指针、RUNNING delete</td></tr>
 <tr><td>start/stop/set_period</td><td>task/ISR；有界 O(S)</td><td>句柄解析、delay 操作、状态迁移</td><td>调用应用函数、动态分配</td></tr>
@@ -336,17 +340,17 @@ insert(delay, node, ticks):             /* 稳定同刻 FIFO */
 <section id="s10"><h2><span class="no">10</span>错误处理与安全性设计</h2>
 <p class="lead">SWT 使用 OSZ_SS_SWT=10；OSZ_SS_TIMER=9 保留给硬件定时器/驱动，二者不得混写。</p>
 <div class="tbl-wrap"><table><thead><tr><th>子码</th><th>名称</th><th>典型触发</th><th>副作用</th></tr></thead><tbody>
-<tr><td>1</td><td>INVAL</td><td>out/params/callback/info 为空、未知 flags/mode</td><td>无对象或状态变化</td></tr>
-<tr><td>2</td><td>RANGE</td><td>period=0、tick 超 0xFFFFFF</td><td>不截断、不重装</td></tr>
-<tr><td>3</td><td>STALE</td><td>旧 gen、已删除句柄</td><td>不访问新对象</td></tr>
-<tr><td>4</td><td>TYPE</td><td>非 pool8/type6</td><td>无</td></tr>
-<tr><td>5</td><td>PERM</td><td>非 owner/system 删除</td><td>对象保持</td></tr>
-<tr><td>6</td><td>STATE</td><td>重复 start、PENDING/RUNNING 改期</td><td>相位和回调不变</td></tr>
-<tr><td>7</td><td>BUSY</td><td>RUNNING delete，包括 delete(self)</td><td>gen 不变，允许 finish</td></tr>
-<tr><td>8</td><td>NOMEM</td><td>pool8 满、daemon/EVT 预留失败</td><td>创建事务 abort</td></tr>
-<tr><td>9</td><td>NOSYS</td><td>OSZ_SWT=n</td><td>不伪造成功</td></tr>
-<tr><td>10</td><td>BAD_CONTEXT</td><td>ISR create/delete、非 daemon dispatch</td><td>无</td></tr>
-<tr><td>11</td><td>CORRUPT</td><td>非法 cb_state、双节点、finish gen/state 不符</td><td>fail-stop，写现场槽</td></tr></tbody></table></div>
+<tr><td>1</td><td><code>SWT_INVAL</code></td><td>out/params/callback/info 为空、未知 flags/mode</td><td>无对象或状态变化</td></tr>
+<tr><td>2</td><td><code>SWT_RANGE</code></td><td>period=0、tick 超 0xFFFFFF</td><td>不截断、不重装</td></tr>
+<tr><td>3</td><td><code>SWT_STALE</code></td><td>旧 gen、已删除句柄</td><td>不访问新对象</td></tr>
+<tr><td>4</td><td><code>SWT_TYPE</code></td><td>非 pool8/type6</td><td>无</td></tr>
+<tr><td>5</td><td><code>SWT_PERM</code></td><td>非 owner/system 删除</td><td>对象保持</td></tr>
+<tr><td>6</td><td><code>SWT_STATE</code></td><td>重复 start、PENDING/RUNNING 改期</td><td>相位和回调不变</td></tr>
+<tr><td>7</td><td><code>SWT_BUSY</code></td><td>RUNNING delete，包括 delete(self)</td><td>gen 不变，允许 finish</td></tr>
+<tr><td>8</td><td><code>SWT_NOMEM</code></td><td>pool8 满、daemon/EVT 预留失败</td><td>创建事务 abort</td></tr>
+<tr><td>9</td><td><code>SWT_NOSYS</code></td><td>OSZ_SWT=n</td><td>不伪造成功</td></tr>
+<tr><td>10</td><td><code>SWT_BAD_CONTEXT</code></td><td>ISR create/delete、非 daemon dispatch</td><td>无</td></tr>
+<tr><td>11</td><td><code>SWT_CORRUPT</code></td><td>非法 cb_state、双节点、finish gen/state 不符</td><td>fail-stop，写现场槽</td></tr></tbody></table></div>
 <div class="tbl-wrap"><table><thead><tr><th>破坏</th><th>检测点</th><th>处理</th></tr></thead><tbody>
 <tr><td>active 与 delay 成员不一致</td><td>start/stop/tick/delete 不变量</td><td>CORRUPT，不重复摘插</td></tr>
 <tr><td>同刻 delta 负数/下溢</td><td>insert/remove 前后</td><td>CORRUPT，保持容器停止服务</td></tr>
@@ -389,5 +393,5 @@ insert(delay, node, ticks):             /* 稳定同刻 FIFO */
 <tr><td>390×844 移动视口</td><td id="verify-mobile">PASS</td><td>Chrome CDP 实测 innerWidth=390，页面无横溢；窄屏 SVG 固定760px并在图框内横向滚动，桌面1440px通过</td></tr>
 <tr><td>RV32 / QEMU / 真实 hwi/EVT/task</td><td>UNKNOWN</td><td>目标 C 实现与联动测试尚未在本轮签发或执行</td></tr>
 <tr><td>WCET / 栈 / flash / 长稳 / 回调实时性</td><td>UNKNOWN</td><td>不根据模型或 HTML 检查推导目标性能</td></tr></tbody></table></div></section>
-<p class="foot">OSZ 软件定时器模块详细设计 v1.0.0-draft · 2026-12-04 · 基线 231d041 · 上游架构 v0.23.0 ADR-Z、母本 v1.16.0。SWT=pool8/type6/ss10，32 B 载荷、36 B 含守卫槽、16 槽 576 B；对象区 2112 B，典型总账 5870/8856/5886/8872 B。tick ISR 只维护 delta、单次/周期相位与 PENDING/DIRTY；唯一 daemon 通过 pool8+expiry_seq 选择回调并锁外执行，EVT 只作唤醒提示。RUNNING delete=BUSY，PENDING 可取消，周期回调允许合并。本文签发目标契约，不代表目标 C、RV32、QEMU、真实 ISR、WCET 或长稳验证已完成。</p>
+<p class="foot">OSZ 软件定时器模块详细设计 v1.0.0-draft · 2026-12-04 · 基线 231d041 · 上游架构 v0.28.0 ADR-Z/AD/AE、母本 v1.21.0。SWT=pool8/type6/ss10，32 B 载荷、36 B 含守卫槽、16 槽 576 B；对象区 2112 B，典型总账 5870/8856/5886/8872 B。tick ISR 只维护 delta、单次/周期相位与 PENDING/DIRTY；唯一 daemon 通过 pool8+expiry_seq 选择回调并锁外执行，EVT 只作唤醒提示。RUNNING delete=BUSY，PENDING 可取消，周期回调允许合并。本文签发目标契约，不代表目标 C、RV32、QEMU、真实 ISR、WCET 或长稳验证已完成。</p>
 </div></body></html>

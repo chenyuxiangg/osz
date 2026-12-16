@@ -93,7 +93,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ 记录式日志模块 · 详细设计</h1>
 <p class="sub">16 B 事件环：FATAL 原子冻结、暖复位恢复、双槽快照持久化</p>
 <div class="meta">
-<span>版本：v1.2.2-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.27.0</span><span>全局约定：v1.20.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 25a6428</span>
+<span>版本：v1.2.2-draft</span><span>模块：kernel/comm/log</span><span>对应架构：v0.28.0</span><span>全局约定：v1.21.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 25a6428</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -116,7 +116,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <tr><td>持久化与复位恢复</td><td>可选 .noinit 冻结快照、CRC 校验、双槽归档及代际选择</td><td>普通事件逐条写 flash、panic 中擦写介质、把 CRC 当安全认证</td><td>只有已提交快照可恢复；存储几何和保持能力必须由 board 明确提供</td></tr>
 </tbody></table></div>
 
-<div class="redline"><b>日志不是第二套错误码系统。</b><code>event_id</code> 描述“发生了什么”，<code>owner</code> 描述“谁正在执行”，两个 <code>arg</code> 保存对象、错误码或阶段等原始证据。对象生命周期仍以槽表为准，首发/最近错误仍以错误槽为准，日志不替代它们。err v1.0.0 的 RAISE_LOG 先提交基本错误槽，再在锁外调用本模块；log 失败只基本 raise 一次，不写第二条日志，因此最大报告递归深度为 1。</div>
+<div class="redline"><b>日志不是第二套错误码系统。</b><code>event_id</code> 描述“发生了什么”，<code>owner</code> 描述“谁正在执行”，两个 <code>arg</code> 保存对象、错误码或阶段等原始证据。对象生命周期仍以槽表为准，首发/最近错误仍以错误槽为准，日志不替代它们。err v1.0.6 的 RAISE_LOG 先提交基本错误槽，再在锁外调用本模块；log 失败只基本 raise 一次，不写第二条日志，因此最大报告递归深度为 1。</div>
 
 <h3>1.2 设计约束</h3>
 <div class="tbl-wrap"><table>
@@ -714,11 +714,11 @@ while (!err) {
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:28%">构建</th><th style="width:20%">既有基线</th><th style="width:18%">log 新增</th><th style="width:18%">新合计</th><th>说明</th></tr></thead>
 <tbody>
-<tr><td>单策略 release</td><td>3734 B</td><td>2112 B</td><td><b>5846 B</b></td><td>LOG=y、RETAIN=y、PERSIST=n</td></tr>
-<tr><td>单策略 debug</td><td>6692 B</td><td>2124 B</td><td><b>8816 B</b></td><td>含扩展统计与 48 B retained 头</td></tr>
-<tr><td>运行时策略 release</td><td>3750 B</td><td>2112 B</td><td><b>5862 B</b></td><td>sched 另 16 B 已含</td></tr>
-<tr><td>运行时策略 debug</td><td>6708 B</td><td>2124 B</td><td><b>8832 B</b></td><td>约 8.6 KiB</td></tr>
-<tr><td>上述构建 PERSIST=y</td><td>不变</td><td>另加 20 B</td><td><b>5866 / 8836 / 5882 / 8852 B</b></td><td>顺序同上；持久槽容量不计 RAM</td></tr>
+<tr><td>单策略 release</td><td>3758 B</td><td>2112 B</td><td><b>5870 B</b></td><td>LOG=y、RETAIN=y、PERSIST=n；基线已含 SWT 控制块 24 B</td></tr>
+<tr><td>单策略 debug</td><td>6732 B</td><td>2124 B</td><td><b>8856 B</b></td><td>含扩展统计与 48 B retained 头；基线已含 SWT 控制块 40 B</td></tr>
+<tr><td>运行时策略 release</td><td>3774 B</td><td>2112 B</td><td><b>5886 B</b></td><td>sched 另 16 B 已含</td></tr>
+<tr><td>运行时策略 debug</td><td>6748 B</td><td>2124 B</td><td><b>8872 B</b></td><td>约 8.7 KiB</td></tr>
+<tr><td>上述构建 PERSIST=y</td><td>不变</td><td>另加 20 B</td><td><b>5890 / 8876 / 5906 / 8892 B</b></td><td>顺序同上；持久槽容量不计 RAM</td></tr>
 <tr><td>RETAIN=n</td><td>对应既有基线</td><td>2064 / 2076 B</td><td>5798 / 8768 / 5814 / 8784 B</td><td>保留 v1.0.0 旧账；无暖恢复承诺</td></tr>
 <tr><td>LOG=0 任意构建</td><td>对应既有基线</td><td>0 B</td><td>不变</td><td>RETAIN/PERSIST 必须同裁，DFX omitted 4 B 条件另计</td></tr>
 </tbody></table></div>
@@ -809,7 +809,7 @@ while (!err) {
 <tr><td>A07</td><td>事件追加</td><td>旧编号与格式映射逐字节不变</td></tr>
 <tr><td>A08</td><td>格式参数约束</td><td>静态扫描无 %s/%n，最多两个整数参数</td></tr>
 <tr><td>A09</td><td>记录环 map</td><td>typical g_log=2048 B；RETAIN=n 在 .bss，RETAIN=y 在独立 .osz_log_retain(NOLOAD)</td></tr>
-<tr><td>A10</td><td>典型 RAM 总账</td><td>RETAIN=y：log=2112/2124；全局 5846/8816/5862/8832 B；PERSIST 再 +20 B</td></tr>
+<tr><td>A10</td><td>典型 RAM 总账</td><td>RETAIN=y：log=2112/2124；全局 5870/8856/5886/8872 B；PERSIST 再 +20 B</td></tr>
 <tr><td>A11</td><td>owner 编码</td><td>task、ISR、system、ID_NONE 与 local sentinel 映射正确</td></tr>
 <tr><td>A12</td><td>时间同源</td><td>mem alloc_ts 与 log ts 均只调用 hwi osz_tick_ms</td></tr>
 <tr><td>A13</td><td>快照头尺寸/偏移</td><td>snap_hdr=48；valid@4、end_seq@16、crc32@40、phys@44，store ctrl=20</td></tr>
@@ -911,7 +911,7 @@ while (!err) {
 
 <hr class="sep">
 <p>DFX编排边界：task只对FROZEN调用persist，BOOT只对RECOVERED调用persist并在OK后release；同一expected_seq最多3次。任何失败保持RAM现场，同快照未知提交重试仍按本文去重规则返回OK。</p>
-<div class="note"><b>Startup v1.0.0 编排：</b>log 不再自行猜测复位原因；Startup board port 默认 UNKNOWN/retain=0。log BOOT init 后由 DFX recover 处理 RECOVERED；PRESERVED 表示现场保留、日志只读，应用可降级运行，只有 persist 成功后的 BOOT release 才重建 READY。Startup 不复制双槽或重试算法，其16B普通BSS已计入新总账。</div>
+<div class="note"><b>Startup v1.0.2 编排：</b>log 不再自行猜测复位原因；Startup board port 默认 UNKNOWN/retain=0。log BOOT init 后由 DFX recover 处理 RECOVERED；PRESERVED 表示现场保留、日志只读，应用可降级运行，只有 persist 成功后的 BOOT release 才重建 READY。Startup 不复制双槽或重试算法，其16B普通BSS已计入新总账。</div>
 <div class="note"><b>Hook v1.0.0 对账：</b>ERR_RAISE_AFTER若启用TRACE，在err基本槽解锁后、可选RAISE_LOG前通知；Hook回调不得调用普通log，运行时recursive/depth/context omission也不得raise/log。专用trace缓冲由观察者预分配并自行处理覆盖，log不替Hook提供ISR格式化或必达传输。log控制块、环和持久化账目不变。</div><p class="foot">OSZ 记录式日志模块详细设计 · v1.2.2-draft · 2026-12-04<br>同步Hook v1.0.0：ERR通知先于可选RAISE_LOG，回调与omission禁止普通log/raise，fatal路径仍无Hook。日志环、stats、双槽和RAM不变；目标C/RV32/QEMU/介质/WCET/长稳UNKNOWN。</p>
 </section>
 
