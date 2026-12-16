@@ -123,6 +123,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <li><b>设备源未路由或处理失败时先屏蔽再返回。</b>避免电平源形成中断风暴；恢复必须由任务/初始化代码修复设备后显式 unmask，不能由 hwi 自动重试。</li>
 </ol>
 <div class="redline"><b>不可破坏的收尾顺序：</b>claim 建立源身份 → handler 清设备源或处理 tick → handler 返回 → 本层 MIE=0 → EOI/complete → 恢复 threshold → arch 才评估调度或 mret。禁止先 EOI 再清设备源，也禁止设备 handler 自己恢复中断。</div>
+<div class="note"><b>与 arch/Driver 的 regist_ex 对账：</b>arch/interrupt 曾以 <code>regist_ex(source,fn,arg)</code> 绑定 IRQ 并让 handler 收到固定 <code>arg</code>。hwi 静态路由就是该 ABI 的最终形式：<code>g_hwi_routes[hwi] = { handler=fn, arg=设备实例 }</code> 在编译期一次绑定，handler 始终以登记的 arg 调用，不再传 NULL。<b>local 与 external 路径分离</b>：MTIMER/MSOFT 是 local 源（mcause 直接映射为 0xFFFF/0xFFFE），由 arch 本地分发，<b>不走 PLIC claim/complete</b>；只有 PLIC 外部源（1..PLIC_MAX）才经 board 的 claim_external/complete_external。Driver 只提供静态 device 上下文并填充 route 表，IRQ 的 local/external 编码、enable/disable 返回值与 claim/EOI 归 arch/hwi 所有，<b>驱动禁止自行 ±16 计算 IRQ 号或自改 PLIC/CLINT 全局完成逻辑</b>。</div>
 <h3>1.3 设计状态</h3>
 <p>ID、结构、接口、RAM 与顺序均为待实现契约。1000 Hz、32 个外部源、2 级嵌套和 ISR 指令预算是设计初值，不是实测最优值。<b>本文不声称 RV32 汇编、QEMU、目标板、PLIC/CLINT 寄存器测试、嵌套压力、WCET 或长时间 tick 测试已执行。</b></p>
 </section>
