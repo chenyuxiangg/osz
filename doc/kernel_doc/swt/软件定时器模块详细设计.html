@@ -43,7 +43,11 @@
 
 <section id="s2"><h2><span class="no">02</span>数据结构</h2>
 <p class="lead">对象利用现有 obj.reserved 保存 reload 与状态位域，新增的只有 expiry_seq。定时器节点、回调身份和参数都随 pool8 槽固定存储。</p>
-<pre><code>typedef struct {                    /* RV32 目标布局 */
+<pre><code>#define OSZ_OT_SWT              6u   /* 对象类型，与 object/母本一致 */
+#define OSZ_POOL_SWT            8u   /* 池编号，只追加不改 */
+#define OSZ_SS_SWT             10u   /* 错误子系统 */
+
+typedef struct {                    /* RV32 目标布局 */
     osz_obj_t       obj;            /* 0..7：reserved 为 SWT 私有位域 */
     osz_sortlink_t  link;           /* 8..19：list 8 B + delta 4 B */
     osz_swt_cb_t    callback;       /* 20..23：仅服务任务锁外调用 */
