@@ -94,7 +94,7 @@ typedef struct {
 /* 扩展日志：event_id=site_event，arg0=err，arg1=arg；arg 禁止裸指针。 */</code></pre>
 <p>描述表回答“这个码默认是什么”，策略表回答“当前阶段如何处理”。两者都只读，不在 raise 中查找，也不借 severity 改变函数返回值。site_event 由 log 的静态事件表拥有，能够定位模块/阶段；若一个参数不足以表达完整现场，生产模块应先写自己的具名事件，而不是扩展错误槽。</p>
 <h3>2.4 SWT 错误子码映射</h3>
-<p><code>OSZ_SS_SWT=10</code> 专用于软件定时器；<code>OSZ_SS_TIMER=9</code> 保留给硬件 timer/驱动，二者不得混用。SWT 的典型错误为 INVAL=1、RANGE=2、STALE=3、TYPE=4、PERM=5、STATE=6、BUSY=7、NOMEM=8、NOSYS=9、BAD_CONTEXT=10、CORRUPT=11。</p>
+<p><code>OSZ_SS_SWT=10</code> 专用于软件定时器；<code>OSZ_SS_TIMER=9</code> 保留给硬件 timer/驱动，二者不得混用。SWT 的典型错误为 <code>SWT_INVAL</code>=1、<code>SWT_RANGE</code>=2、<code>SWT_STALE</code>=3、<code>SWT_TYPE</code>=4、<code>SWT_PERM</code>=5、<code>SWT_STATE</code>=6、<code>SWT_BUSY</code>=7、<code>SWT_NOMEM</code>=8、<code>SWT_NOSYS</code>=9、<code>SWT_BAD_CONTEXT</code>=10、<code>SWT_CORRUPT</code>=11。子码名称统一为模块短前缀加原因；SEM/EVT/MTX 各自使用 <code>SEM_</code>/<code>EVT_</code>/<code>MTX_</code> 前缀，同一原因在不同 IPC 类型下可共用编号，但名称必须带本模块前缀，不得使用裸 <code>INVAL</code> 或 <code>MUTEX_</code> 例外写法。</p>
 <div class="tbl-wrap"><table><thead><tr><th>来源</th><th>典型错误</th><th>处置</th></tr></thead><tbody>
 <tr><td>create/start/stop/set_period/get_info</td><td>INVAL/RANGE/STALE/TYPE/STATE</td><td>返回调用者，零未声明副作用</td></tr>
 <tr><td>delete</td><td>PERM/BUSY/BAD_CONTEXT</td><td>RUNNING 不 retire，包括 callback 自删除</td></tr>

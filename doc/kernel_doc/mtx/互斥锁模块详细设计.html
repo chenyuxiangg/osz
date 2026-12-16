@@ -8,7 +8,7 @@
 </style>
 </head>
 <body>
-<header class="hero"><div class="wrap"><h1>OSZ 互斥锁模块 · 详细设计</h1><p class="sub">递归所有权 · 完整传递 PI · FIFO 直接交接 · 超时/取消降权</p><div class="meta"><span>版本：v1.1.0-draft</span><span>模块：kernel/ipc/mtx</span><span>对应架构：v0.22.0</span><span>全局约定：v1.15.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 5464b98</span></div></div></header>
+<header class="hero"><div class="wrap"><h1>OSZ 互斥锁模块 · 详细设计</h1><p class="sub">递归所有权 · 完整传递 PI · FIFO 直接交接 · 超时/取消降权</p><div class="meta"><span>版本：v1.1.0-draft</span><span>模块：kernel/ipc/mtx</span><span>对应架构：v0.28.0</span><span>全局约定：v1.21.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 5464b98</span></div></div></header>
 <div class="wrap">
 <div class="kpis"><div class="kpi"><b>28 B</b><span>mtx 固定载荷，另有 4 B 槽守卫</span></div><div class="kpi"><b>255 层</b><span>递归上限，溢出不回绕</span></div><div class="kpi"><b>G = 0</b><span>直接交接，无 GRANTED 子态</span></div><div class="kpi"><b>0 B</b><span>量产 typical 新增常驻 RAM</span></div></div>
 <div class="toc"><h3>目录</h3><div class="grid"><a href="#m1">01 设计概述</a><a href="#m2">02 数据结构</a><a href="#m3">03 依赖设计</a><a href="#m4">04 资源与配置设计</a><a href="#m5">05 内部接口设计</a><a href="#m6">06 对外接口设计</a><a href="#m7">07 算法与流程设计</a><a href="#m7pi">07A 优先级继承设计</a><a href="#m8">08 实时性设计</a><a href="#m9">09 小型化设计</a><a href="#m10">10 错误处理与安全性设计</a><a href="#m11">11 可测试性设计</a></div></div>
@@ -90,7 +90,7 @@ TCB.priority = effective_priority；0 最高，31 最低。</code></pre>
 <tr><td><code>R=0 ⇒ Q=W=0</code></td><td>FREE 锁没有等待者；最终 unlock 有 Q 必须交接</td><td>拒绝删除/解锁并保留现场</td></tr>
 <tr><td><code>R&gt;0 ⇒ 1≤R≤255，T&lt;OSZ_TASK_MAX</code></td><td>锁 owner 和深度有效</td><td>不按 FREE 或任意任务处理</td></tr>
 <tr><td>owner 任务 ALIVE 且 mutex_held&gt;0</td><td>锁 owner 不会在持锁期间被删除</td><td>生命周期一致性破坏，fail-stop/域冻结</td></tr>
-<tr><td>QUEUED ⇒ wait_ref=h 且 value=MUTEX_TIMEOUT</td><td>等待任务尚未持有此锁，有限/永久等待可区分</td><td>不得直接 READY 或增加 held</td></tr>
+<tr><td>QUEUED ⇒ wait_ref=h 且 value=MTX_TIMEOUT</td><td>等待任务尚未持有此锁，有限/永久等待可区分</td><td>不得直接 READY 或增加 held</td></tr>
 <tr><td>task.mutex_held = 其持有的不同 mutex 数</td><td>递归不改变对象计数；多锁可累加</td><td>删除与交接均拒绝继续</td></tr>
 <tr><td>wait_max(M)=Q 中最高 effective；空=0xFF</td><td>入队、退出和 donor effective 改变后精确重算</td><td>不一致不得写 priority</td></tr>
 <tr><td>effective(T)=min(base,所有持锁 wait_max)</td><td>多锁释放不得直接回 base</td><td>旧新 owner 及传递链同锁刷新</td></tr>
@@ -157,7 +157,7 @@ BUILD_BUG_ON(offsetof(osz_task_t, obj.reserved) != 4);</code></pre>
 <tr><td>阻塞/handoff/timeout</td><td>O(N×(M+Q))</td><td>有界</td><td>N=TASK_MAX；含传递与 READY 重排</td></tr>
 <tr><td>delete/get_info</td><td>O(1)</td><td>固定</td><td>仅 FREE+W=0 可删；快照含 wait_max</td></tr>
 </tbody></table></div>
-<div class="note"><b>typical 全局 RAM 继续为 5846/8816/5862/8832 B，PERSIST=y 各加 20 B。</b>对象区仍为 1856 B、总槽数 107；BRINGUP 任务槽仍为 48 B，量产 guard@44/stack@48 不变。</div>
+<div class="note"><b>typical 全局 RAM 继续为 5870/8856/5886/8872 B，PERSIST=y 各加 20 B。</b>对象区仍为 2112 B（含 pool8/SWT 576 B）、总槽数 107；BRINGUP 任务槽仍为 48 B，量产 guard@44/stack@48 不变。</div>
 </section>
 
 <section id="m5"><h2><span class="no">05</span>内部接口设计</h2>
@@ -191,7 +191,7 @@ uint32_t sz_task_mutex_release_locked(osz_task_t *t);
 uint32_t sz_task_mutex_held_locked(const osz_task_t *t);
 uint32_t sz_task_handle_by_tid_locked(uint8_t tid, osz_hdl_t *out);</div>
 <div class="tbl-wrap"><table><thead><tr><th style="width:26%">适配器</th><th style="width:41%">task 独占的原子动作</th><th>不允许</th></tr></thead><tbody>
-<tr><td><code>block</code></td><td>RUNNING→BLOCKED、FIFO 尾插、W++、wait_ref=h、value=完整 MUTEX_TIMEOUT；ticks&gt;0 同锁插 delay</td><td>不增加 mutex_held，不直接切换</td></tr>
+<tr><td><code>block</code></td><td>RUNNING→BLOCKED、FIFO 尾插、W++、wait_ref=h、value=完整 MTX_TIMEOUT；ticks&gt;0 同锁插 delay</td><td>不增加 mutex_held，不直接切换</td></tr>
 <tr><td><code>handoff detach/ready</code></td><td>先校验并摘除 next wait/delay、W--、清 wait_ref/value；MTX 更新 owner 和 PI 后，再按最终 effective READY</td><td>两阶段不开联合锁、不直接切栈、不产生旧级 READY</td></tr>
 <tr><td><code>pi_apply/base</code></td><td>提交 effective；READY 旧级摘除、新级尾插并修 ready_map；读取不可变 base</td><td>MTX 不直接写 priority/ready；sched 不扫描锁图</td></tr>
 <tr><td><code>acquire/release</code></td><td>对 obj.reserved[15:8]=mutex_held 做有校验的 ++/--；0 下溢返回 CORRUPT</td><td>递归不重复，高 16 位和 base 不得被覆盖</td></tr>
@@ -262,12 +262,12 @@ uint32_t osz_mutex_get_info(osz_hdl_t h, osz_mutex_info_t *info);</code></pre>
 <tr><td>递归 lock</td><td>owner==cur 且 R&lt;255，R++</td><td>R=255 返回 OVERFLOW，不回绕</td></tr>
 </tbody></table></div>
 <h3>7.2 阻塞与最终解锁</h3>
-<ol><li>他人持锁且 timeout=0，立即 TIMEOUT；允许阻塞时检查普通任务、RUNNING、调度锁和 tick 换算。</li><li>沿 owner 的 MTX wait_ref→owner_tid 链做环预检；闭环返回 DEADLOCK，链损坏或超过 TASK_MAX 返回 CORRUPT，均不入队。</li><li>task block 同锁尾插、W++、wait_ref=h、value=MUTEX_TIMEOUT，必要时插 delay；重算 wait_max 并沿 owner 链执行 PI 刷新，READY 祖先同步重排。</li><li>owner 最终 unlock 预检旧 held&gt;0、FIFO 节点和 next 状态。先 detach next，再完成旧 held--、next held++、owner=next/R=1、剩余 Q 的 wait_max 与旧新 effective 重算，最后按最终 effective READY commit。</li><li>handoff 返回的 lock 读取 value=0 即成功；TIMEOUT/delete 摘除 donor 后先重算 owner 及祖先，再 READY 或 retire。</li></ol>
+<ol><li>他人持锁且 timeout=0，立即 TIMEOUT；允许阻塞时检查普通任务、RUNNING、调度锁和 tick 换算。</li><li>沿 owner 的 MTX wait_ref→owner_tid 链做环预检；闭环返回 DEADLOCK，链损坏或超过 TASK_MAX 返回 CORRUPT，均不入队。</li><li>task block 同锁尾插、W++、wait_ref=h、value=MTX_TIMEOUT，必要时插 delay；重算 wait_max 并沿 owner 链执行 PI 刷新，READY 祖先同步重排。</li><li>owner 最终 unlock 预检旧 held&gt;0、FIFO 节点和 next 状态。先 detach next，再完成旧 held--、next held++、owner=next/R=1、剩余 Q 的 wait_max 与旧新 effective 重算，最后按最终 effective READY commit。</li><li>handoff 返回的 lock 读取 value=0 即成功；TIMEOUT/delete 摘除 donor 后先重算 owner 及祖先，再 READY 或 retire。</li></ol>
 <div class="svgbox"><svg viewBox="0 0 920 390" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="互斥锁直接交接"><g font-family="system-ui,-apple-system,'PingFang SC',sans-serif"><rect x="40" y="30" width="235" height="85" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="157" y="59" text-anchor="middle" font-size="13" font-weight="700">旧 owner：recursion = 1</text><text x="157" y="83" text-anchor="middle" font-size="11">Q 非空，FIFO next 已预检</text><text x="157" y="102" text-anchor="middle" font-size="10.5">unlock 进入联合关中断事务</text><path d="M275 72 H355" stroke="#145c9e" stroke-width="1.8"/><rect x="355" y="30" width="510" height="85" rx="9" fill="#eef7f2" stroke="#1d7a54"/><text x="610" y="56" text-anchor="middle" font-size="13" font-weight="700">同一提交：held / wait_max / effective</text><text x="610" y="80" text-anchor="middle" font-size="11">owner/recursion/wait_max 更新；detach 等待者，W--</text><text x="610" y="101" text-anchor="middle" font-size="10.5">按最终 effective READY；G 始终为 0</text><rect x="70" y="165" width="350" height="76" rx="9" fill="#f6f8fa" stroke="#4e6f91"/><text x="245" y="194" text-anchor="middle" font-size="13" font-weight="700">旧 owner unlock 返回</text><text x="245" y="219" text-anchor="middle" font-size="11">已不再持有此锁，可删除其他无等待关系任务</text><rect x="500" y="165" width="350" height="76" rx="9" fill="#e8f0f9" stroke="#145c9e"/><text x="675" y="194" text-anchor="middle" font-size="13" font-weight="700">新 owner lock 恢复返回</text><text x="675" y="219" text-anchor="middle" font-size="11">已经持锁，不再 consume、不再竞争、不再次 held++</text><rect x="150" y="290" width="620" height="58" rx="9" fill="#fdeeec" stroke="#c0392b"/><text x="460" y="316" text-anchor="middle" font-size="13" font-weight="700" fill="#8e2a1f">禁止出现：R=0 但 Q&gt;0，或新旧 owner 的 held 同时不变</text><text x="460" y="337" text-anchor="middle" font-size="10.5">预检失败保持原状；提交后断言失败按内核一致性破坏处理</text></g></svg><figcaption>图 1　直接所有权交接。对象始终 LOCKED，新任务恢复前所有权已经成立。</figcaption></div>
 <h3>7.3 超时与解锁竞争</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:23%">获得锁顺序</th><th style="width:40%">唯一结果</th><th>第二动作观察</th></tr></thead><tbody>
 <tr><td>unlock 先于 tick</td><td>owner=next/R=1、held++，wait/delay 摘除，value=0</td><td>tick 看不到 delay 节点，不再写 TIMEOUT</td></tr>
-<tr><td>tick 先于 unlock</td><td>Q/W 同步减、wait_max 重算、owner 链降权、wait_ref=0、value=MUTEX_TIMEOUT、READY</td><td>unlock 选择新的队首或 FREE，不向旧任务交付</td></tr>
+<tr><td>tick 先于 unlock</td><td>Q/W 同步减、wait_max 重算、owner 链降权、wait_ref=0、value=MTX_TIMEOUT、READY</td><td>unlock 选择新的队首或 FREE，不向旧任务交付</td></tr>
 <tr><td>QUEUED 他删</td><td>仅在该任务 mutex_held==0 时双摘、重算 owner 链后退休</td><td>后续 unlock 不访问已删除节点，无残留 boost</td></tr>
 <tr><td>owner 他删/自删</td><td>mutex_held&gt;0，TASK/BUSY</td><td>owner/recursion/queue 全不变，释放后重试</td></tr>
 </tbody></table></div>
@@ -360,7 +360,7 @@ else {
 <div class="tbl-wrap"><table><thead><tr><th style="width:14%">子码</th><th style="width:22%">名称</th><th style="width:34%">触发</th><th>状态保证</th></tr></thead><tbody>
 <tr><td>0x0001</td><td><code>MTX_INVAL</code></td><td>out/info NULL、timeout 换算溢出、非法调用形式</td><td>操作前拒绝，无 owner/held/队列副作用</td></tr>
 <tr><td>0x0002</td><td><code>MTX_NOSYS</code></td><td>MUTEX_LIMIT=0 或未初始化</td><td>不访问空池槽体</td></tr>
-<tr><td>0x0003</td><td><code>MUTEX_TIMEOUT</code></td><td>NOWAIT 他人持锁，或有限等待到期</td><td>未获得 owner；到期 wait/delay 已双摘</td></tr>
+<tr><td>0x0003</td><td><code>MTX_TIMEOUT</code></td><td>NOWAIT 他人持锁，或有限等待到期</td><td>未获得 owner；到期 wait/delay 已双摘</td></tr>
 <tr><td>0x0004</td><td><code>MTX_OVERFLOW</code></td><td>递归深度已为 255 再 lock</td><td>R=255、owner/held/queue 不变</td></tr>
 <tr><td>0x0005</td><td><code>MTX_BUSY</code></td><td>delete 时 R&gt;0 或 W&gt;0</td><td>对象/gen/used/owner/queue 不变</td></tr>
 <tr><td>0x0006</td><td><code>MTX_PERM</code></td><td>非 owner unlock、非 owner/system 删除、ISR/idle 持锁尝试</td><td>不代解锁、不改变所有权</td></tr>
@@ -393,7 +393,7 @@ else {
 <p class="lead">验收分七组共 84 条。PI 模型与主机检查不替代 RV32、真实调度、ISR、故障注入、长稳和 WCET 证据。</p>
 <h3>11.1 A 组：布局与配置 A01～A12</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
-<tr><td>A01</td><td>RV32 sizeof/offsetof</td><td>mtx=28、prefix=16、task=44；owner_tid@24、recursion@25、wait_max@26、reserved@27</td></tr><tr><td>A02</td><td>对象身份</td><td>pool=7、type=5、ss=4，编号只追加</td></tr><tr><td>A03</td><td>pool7 typical</td><td>10 槽、28+4=32 B/槽、320 B</td></tr><tr><td>A04</td><td>首次创建</td><td>FREE、T/R/W/G/reserved=0、wait_max=0xFF、head 自环，out gen=1</td></tr><tr><td>A05</td><td>MUTEX_LIMIT=0</td><td>所有 API NOSYS，无 heap 回退</td></tr><tr><td>A06</td><td>MUTEX_LIMIT=255</td><td>slot 编码与位图哨兵合法</td></tr><tr><td>A07</td><td>TASK PI 位域</td><td>obj.reserved[7:0]=base、[15:8]=held、高16位=0，TCB44、guard@44/stack@48 不变</td></tr><tr><td>A08</td><td>pool7 槽表</td><td>release/debug 120/160 B，已含在 107 槽总账</td></tr><tr><td>A09</td><td>typical 静态 RAM</td><td>对象区 1856 B，全局 5846/8816/5862/8832 B 不变</td></tr><tr><td>A10</td><td>BRINGUP</td><td>任务槽 48 B，不新增持锁数组或换栈记录</td></tr><tr><td>A11</td><td>公共前缀</td><td>head@8、W@16、G@20；MTX G 恒 0</td></tr><tr><td>A12</td><td>无动态内存</td><td>create/lock/unlock/timeout/delete 均无 heap 分配</td></tr>
+<tr><td>A01</td><td>RV32 sizeof/offsetof</td><td>mtx=28、prefix=16、task=44；owner_tid@24、recursion@25、wait_max@26、reserved@27</td></tr><tr><td>A02</td><td>对象身份</td><td>pool=7、type=5、ss=4，编号只追加</td></tr><tr><td>A03</td><td>pool7 typical</td><td>10 槽、28+4=32 B/槽、320 B</td></tr><tr><td>A04</td><td>首次创建</td><td>FREE、T/R/W/G/reserved=0、wait_max=0xFF、head 自环，out gen=1</td></tr><tr><td>A05</td><td>MUTEX_LIMIT=0</td><td>所有 API NOSYS，无 heap 回退</td></tr><tr><td>A06</td><td>MUTEX_LIMIT=255</td><td>slot 编码与位图哨兵合法</td></tr><tr><td>A07</td><td>TASK PI 位域</td><td>obj.reserved[7:0]=base、[15:8]=held、高16位=0，TCB44、guard@44/stack@48 不变</td></tr><tr><td>A08</td><td>pool7 槽表</td><td>release/debug 120/160 B，已含在 107 槽总账</td></tr><tr><td>A09</td><td>typical 静态 RAM</td><td>对象区 2112 B，全局 5870/8856/5886/8872 B 不变</td></tr><tr><td>A10</td><td>BRINGUP</td><td>任务槽 48 B，不新增持锁数组或换栈记录</td></tr><tr><td>A11</td><td>公共前缀</td><td>head@8、W@16、G@20；MTX G 恒 0</td></tr><tr><td>A12</td><td>无动态内存</td><td>create/lock/unlock/timeout/delete 均无 heap 分配</td></tr>
 </tbody></table></div>
 <h3>11.2 B 组：所有权与递归 B01～B12</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
@@ -401,7 +401,7 @@ else {
 </tbody></table></div>
 <h3>11.3 C 组：排队与直接交接 C01～C12</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
-<tr><td>C01</td><td>他 owner 下 NOWAIT</td><td>TIMEOUT，不挂 Q、不增 held</td></tr><tr><td>C02</td><td>永久/有限等待挂接</td><td>FIFO 尾插、W=Q、value=MUTEX_TIMEOUT、wait_ref=h</td></tr><tr><td>C03</td><td>单个等待者最终 unlock</td><td>直接 handoff，R=1、Q/W=0、G=0</td></tr><tr><td>C04</td><td>两个等待者 FIFO</td><td>先队首获得，后者保持 QUEUED，对象不出现 FREE</td></tr><tr><td>C05</td><td>连续 handoff 链</td><td>每次旧 held--/新 held++，R 永远为 1</td></tr><tr><td>C06</td><td>旧递归深度 2 后交接</td><td>先减到 1，最终交接新 owner R=1，不继承 2</td></tr><tr><td>C07</td><td>handoff 后 lock 返回</td><td>wait_ref=0/value=0，已持锁，无 consume 或重复 held++</td></tr><tr><td>C08</td><td>handoff 后新 owner 他删</td><td>TASK/BUSY，最终 unlock 后可重试</td></tr><tr><td>C09</td><td>无等待者最终 unlock</td><td>R=0、owner=NULL、旧 held--，后续可立即竞争</td></tr><tr><td>C10</td><td>handoff next 损坏</td><td>CORRUPT，旧 owner/R/held/queue 保持预检前</td></tr><tr><td>C11</td><td>FIFO 与 PI 正交</td><td>仍按到达顺序交接；新 owner 可按剩余 Q 的 wait_max 被提升</td></tr><tr><td>C12</td><td>随机递归/排队/交接</td><td>任意时刻仅一个 owner，W=Q、G=0、held 对账正确</td></tr>
+<tr><td>C01</td><td>他 owner 下 NOWAIT</td><td>TIMEOUT，不挂 Q、不增 held</td></tr><tr><td>C02</td><td>永久/有限等待挂接</td><td>FIFO 尾插、W=Q、value=MTX_TIMEOUT、wait_ref=h</td></tr><tr><td>C03</td><td>单个等待者最终 unlock</td><td>直接 handoff，R=1、Q/W=0、G=0</td></tr><tr><td>C04</td><td>两个等待者 FIFO</td><td>先队首获得，后者保持 QUEUED，对象不出现 FREE</td></tr><tr><td>C05</td><td>连续 handoff 链</td><td>每次旧 held--/新 held++，R 永远为 1</td></tr><tr><td>C06</td><td>旧递归深度 2 后交接</td><td>先减到 1，最终交接新 owner R=1，不继承 2</td></tr><tr><td>C07</td><td>handoff 后 lock 返回</td><td>wait_ref=0/value=0，已持锁，无 consume 或重复 held++</td></tr><tr><td>C08</td><td>handoff 后新 owner 他删</td><td>TASK/BUSY，最终 unlock 后可重试</td></tr><tr><td>C09</td><td>无等待者最终 unlock</td><td>R=0、owner=NULL、旧 held--，后续可立即竞争</td></tr><tr><td>C10</td><td>handoff next 损坏</td><td>CORRUPT，旧 owner/R/held/queue 保持预检前</td></tr><tr><td>C11</td><td>FIFO 与 PI 正交</td><td>仍按到达顺序交接；新 owner 可按剩余 Q 的 wait_max 被提升</td></tr><tr><td>C12</td><td>随机递归/排队/交接</td><td>任意时刻仅一个 owner，W=Q、G=0、held 对账正确</td></tr>
 </tbody></table></div>
 <h3>11.4 D 组：超时、取消与删除 D01～D12</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:10%">ID</th><th style="width:36%">场景</th><th>判定</th></tr></thead><tbody>
@@ -426,6 +426,6 @@ else {
 <tr><td>WCET / 栈 / flash / 长稳 / 真实调度 PI</td><td>UNKNOWN</td><td>不根据模型或 HTML 检查推导目标性能；PCP 不在本版范围</td></tr>
 </tbody></table></div>
 </section>
-<p class="foot">OSZ 互斥锁模块详细设计 v1.1.0-draft · 2026-12-04 · 基线 5464b98 · 唯一上游为架构 v0.22.0 ADR-X/Y。MTX=pool7/type5/ss4，28 B 载荷、32 B 含守卫槽；wait_max 复用原 reserved[0]，TASK obj.reserved 拆为 base_priority+mutex_held，TCB44 和全局 typical RAM 不变。支持 1～255 层递归、完整传递 PI、多锁恢复、READY 重排、FIFO 直接交接、超时/取消降权及新增等待边 DEADLOCK 环拒绝；W=Q/G=0，无 GRANTED/consume。PI 计算上界 O(N×(M+Q))，不再声称所有锁操作 O(1)。本文签发目标契约，不代表 MTX 目标实现、RV32、QEMU、ISR、WCET 或硬件验证已完成。</p>
+<p class="foot">OSZ 互斥锁模块详细设计 v1.1.0-draft · 2026-12-04 · 基线 5464b98 · 唯一上游为架构 v0.28.0 ADR-X/Y/AD/AE。MTX=pool7/type5/ss4，28 B 载荷、32 B 含守卫槽；wait_max 复用原 reserved[0]，TASK obj.reserved 拆为 base_priority+mutex_held，TCB44 和全局 typical RAM 不变。支持 1～255 层递归、完整传递 PI、多锁恢复、READY 重排、FIFO 直接交接、超时/取消降权及新增等待边 DEADLOCK 环拒绝；W=Q/G=0，无 GRANTED/consume。PI 计算上界 O(N×(M+Q))，不再声称所有锁操作 O(1)。本文签发目标契约，不代表 MTX 目标实现、RV32、QEMU、ISR、WCET 或硬件验证已完成。</p>
 </div>
 </body></html>
