@@ -722,7 +722,7 @@ quar_expire_locked(pid):
 </ol>
 </section>
 
-<div class="note"><b>Shell v1.0.0 公共 walker：</b>新增 <code>osz_obj_walk_one</code> 作为 <code>sz_obj_walk_one</code> 的 L3 诊断包装，不改状态机。Shell 每次只取一个带 hdl/gen 的任务身份，锁外调用 <code>osz_task_stack_free</code>；STALE/DELETED 显示并跳过，任何格式化或 TX 等待都不持对象锁。walker 单项一致，不承诺整表同一全局瞬间。</div>
+<div class="note"><b>Shell v1.0.4 公共 walker：</b>新增 <code>osz_obj_walk_one</code> 作为 <code>sz_obj_walk_one</code> 的 L3 诊断包装，不改状态机。Shell 每次只取一个带 hdl/gen 的任务身份，锁外调用 <code>osz_task_stack_free</code>；STALE/DELETED 显示并跳过，任何格式化或 TX 等待都不持对象锁。walker 单项一致，不承诺整表同一全局瞬间。</div>
 <p class="foot">OSZ 对象管理模块 · 详细设计 v1.0.7-draft · 对应架构 v0.28.0 / 母本 v1.21.0 · 2026-12-04。保留 SWT=type6/pool8 契约；新增 Shell 使用的 <code>osz_obj_walk_one</code> 公共诊断包装，与内部 <code>sz_obj_walk_one</code> 同游标和句柄+gen语义，不新增对象类型、槽或 RAM。Shell 的 stk 跨项弱一致，删除/换代返回 STALE/DELETED 时不解引用旧对象；对象锁不得跨 UART 等待。目标 C、RV32、QEMU、并发压力与长稳 UNKNOWN。</p>
 </div>
 </body>

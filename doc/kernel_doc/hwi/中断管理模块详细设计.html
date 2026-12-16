@@ -394,7 +394,7 @@ uint32_t uart0_rx_cb_unregister(uart0_t *u, uart0_rx_cb_t cb, void *arg);</div>
 <div class="sig">uint32_t osz_tick_ms(void);   /* O(1)，task/ISR 均可调用，不加锁 */
 static void sz_tick_one(const sz_arch_trap_frame_t *frame); /* 仅 hwi 内部 */</div>
 <p><code>OSZ_TICK_HZ</code> 设计初值 1000，构建要求 <code>1000 % OSZ_TICK_HZ == 0</code> 且 <code>OSZ_TIMER_HZ % OSZ_TICK_HZ == 0</code>。<code>OSZ_TIMER_HZ</code> 是 board 提供的 CLINT/mtime 实际计数频率，不得用 CPU 主频代替；本版 compare 周期为 <code>OSZ_TIMER_HZ / OSZ_TICK_HZ</code>，不支持的小数分频配置直接拒绝，不能静默漂移。<code>OSZ_TICK_PERIOD_MS = 1000 / OSZ_TICK_HZ</code>，每次 tick 直接执行 <code>g_tick_ms += PERIOD</code>，不再用会提前溢出的 <code>tick_cnt * PERIOD</code>。</p>
-<div class="note"><b>回绕语义：</b>g_tick_ms 是模 2<sup>32</sup> 的毫秒时钟，约 49.7 天回绕，与 100/1000 Hz 无关。年龄使用无符号差，且只有差值小于 2<sup>31</sup> 时可作先后判断；task 延时仍按 tick 差处理，不能把 ms 值直接当绝对日历时间。mem 的 alloc_ts 与 log v1.1.0 的 ts 都必须读取本接口；hwi tick handler 本身不自动写日志，更不触发 freeze 或持久化，避免每拍制造覆盖、额外关中断或介质 I/O。</div>
+<div class="note"><b>回绕语义：</b>g_tick_ms 是模 2<sup>32</sup> 的毫秒时钟，约 49.7 天回绕，与 100/1000 Hz 无关。年龄使用无符号差，且只有差值小于 2<sup>31</sup> 时可作先后判断；task 延时仍按 tick 差处理，不能把 ms 值直接当绝对日历时间。mem 的 alloc_ts 与 log v1.2.2 的 ts 都必须读取本接口；hwi tick handler 本身不自动写日志，更不触发 freeze 或持久化，避免每拍制造覆盖、额外关中断或介质 I/O。</div>
 </section>
 
 <section id="a7">
