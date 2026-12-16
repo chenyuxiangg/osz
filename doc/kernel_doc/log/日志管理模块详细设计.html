@@ -714,11 +714,11 @@ while (!err) {
 <div class="tbl-wrap"><table>
 <thead><tr><th style="width:28%">构建</th><th style="width:20%">既有基线</th><th style="width:18%">log 新增</th><th style="width:18%">新合计</th><th>说明</th></tr></thead>
 <tbody>
-<tr><td>单策略 release</td><td>3734 B</td><td>2112 B</td><td><b>5846 B</b></td><td>LOG=y、RETAIN=y、PERSIST=n</td></tr>
-<tr><td>单策略 debug</td><td>6692 B</td><td>2124 B</td><td><b>8816 B</b></td><td>含扩展统计与 48 B retained 头</td></tr>
-<tr><td>运行时策略 release</td><td>3750 B</td><td>2112 B</td><td><b>5862 B</b></td><td>sched 另 16 B 已含</td></tr>
-<tr><td>运行时策略 debug</td><td>6708 B</td><td>2124 B</td><td><b>8832 B</b></td><td>约 8.6 KiB</td></tr>
-<tr><td>上述构建 PERSIST=y</td><td>不变</td><td>另加 20 B</td><td><b>5866 / 8836 / 5882 / 8852 B</b></td><td>顺序同上；持久槽容量不计 RAM</td></tr>
+<tr><td>单策略 release</td><td>3758 B</td><td>2112 B</td><td><b>5870 B</b></td><td>LOG=y、RETAIN=y、PERSIST=n；基线已含 SWT 控制块 24 B</td></tr>
+<tr><td>单策略 debug</td><td>6732 B</td><td>2124 B</td><td><b>8856 B</b></td><td>含扩展统计与 48 B retained 头；基线已含 SWT 控制块 40 B</td></tr>
+<tr><td>运行时策略 release</td><td>3774 B</td><td>2112 B</td><td><b>5886 B</b></td><td>sched 另 16 B 已含</td></tr>
+<tr><td>运行时策略 debug</td><td>6748 B</td><td>2124 B</td><td><b>8872 B</b></td><td>约 8.7 KiB</td></tr>
+<tr><td>上述构建 PERSIST=y</td><td>不变</td><td>另加 20 B</td><td><b>5890 / 8876 / 5906 / 8892 B</b></td><td>顺序同上；持久槽容量不计 RAM</td></tr>
 <tr><td>RETAIN=n</td><td>对应既有基线</td><td>2064 / 2076 B</td><td>5798 / 8768 / 5814 / 8784 B</td><td>保留 v1.0.0 旧账；无暖恢复承诺</td></tr>
 <tr><td>LOG=0 任意构建</td><td>对应既有基线</td><td>0 B</td><td>不变</td><td>RETAIN/PERSIST 必须同裁，DFX omitted 4 B 条件另计</td></tr>
 </tbody></table></div>
@@ -809,7 +809,7 @@ while (!err) {
 <tr><td>A07</td><td>事件追加</td><td>旧编号与格式映射逐字节不变</td></tr>
 <tr><td>A08</td><td>格式参数约束</td><td>静态扫描无 %s/%n，最多两个整数参数</td></tr>
 <tr><td>A09</td><td>记录环 map</td><td>typical g_log=2048 B；RETAIN=n 在 .bss，RETAIN=y 在独立 .osz_log_retain(NOLOAD)</td></tr>
-<tr><td>A10</td><td>典型 RAM 总账</td><td>RETAIN=y：log=2112/2124；全局 5846/8816/5862/8832 B；PERSIST 再 +20 B</td></tr>
+<tr><td>A10</td><td>典型 RAM 总账</td><td>RETAIN=y：log=2112/2124；全局 5870/8856/5886/8872 B；PERSIST 再 +20 B</td></tr>
 <tr><td>A11</td><td>owner 编码</td><td>task、ISR、system、ID_NONE 与 local sentinel 映射正确</td></tr>
 <tr><td>A12</td><td>时间同源</td><td>mem alloc_ts 与 log ts 均只调用 hwi osz_tick_ms</td></tr>
 <tr><td>A13</td><td>快照头尺寸/偏移</td><td>snap_hdr=48；valid@4、end_seq@16、crc32@40、phys@44，store ctrl=20</td></tr>

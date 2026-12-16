@@ -33,7 +33,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f
 <header class="hero"><div class="wrap">
 <h1>OSZ 对象管理模块 · 详细设计</h1>
 <p class="sub">固定池槽 + 20 bit 代际：两段创建发布、先摘链后失效、可验证回收</p>
-<div class="meta"><span>版本：v1.0.7-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.24.0</span><span>全局约定：v1.17.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span></div>
+<div class="meta"><span>版本：v1.0.7-draft</span><span>模块：kernel/comm/object</span><span>对应架构：v0.28.0</span><span>全局约定：v1.21.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span><span>基线：main @ 231d041</span></div>
 </div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -53,7 +53,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f
 </tbody></table></div>
 <div class="redline"><b>对象模块不是“万能 delete”。</b>通用 <code>osz_obj_destroy</code> 只允许无外部关系的 OBJ 叶子对象；TASK/SEM/EVT/MTX/SWT 必须经各自删除入口先解除关系。绕过子类直接 retire，会把已失效对象留在调度或等待队列里。</div>
 <h3>1.2 上游与本轮裁决</h3>
-<p>唯一上游是架构 v0.18.0 §5/§8/ADR-D/E/J/K/N/T；母本 v1.11.0 仅作跨模块索引。旧源码和母本早期伪码不能反向决定目标设计。本版把下列容易产生半新半旧状态的细节收敛为单一口径。</p>
+<p>唯一上游是架构 v0.28.0 §5/§8/ADR-D/E/J/K/N/T/AD/AE；母本 v1.21.0 仅作跨模块索引。旧源码和母本早期伪码不能反向决定目标设计。本版把下列容易产生半新半旧状态的细节收敛为单一口径。</p>
 <div class="tbl-wrap"><table><thead><tr><th style="width:24%">旧草案风险</th><th style="width:34%">本版裁决</th><th>可证伪反例</th></tr></thead><tbody>
 <tr><td>首槽首代 gen=0，pool0/slot0 句柄等于 NULL</td><td>所有槽初始化 gen=1；gen=0 永不签发；回绕跳过 0</td><td>池 0 槽 0 首次创建必须返回 0x00000001，而不是 0</td></tr>
 <tr><td>取槽即 ALLOC，载荷尚未初始化就可见</td><td>INIT 保留槽，完整初始化后由一次 gen_st 写发布 ALIVE</td><td>解析器和诊断遍历在 INIT 窗口均不得返回载荷</td></tr>
@@ -610,7 +610,7 @@ quar_expire_locked(pid):
 <tr><td>BUSY</td><td>子类仍有等待者、在途回调或不能安全摘链</td><td>先取消/唤醒/延迟销毁</td><td>object 不改；子类保持原状态</td></tr>
 </tbody></table></div>
 <h3>10.2 故障记录边界</h3>
-<p>object 返回完整错误码，由对外包装在解锁后调用 err v1.0.0 基本 raise 或可选扩展日志。固定 16 B 错误槽只保存 first/last/count/first_ts，不能声称其中同时容纳全部对象现场；需要详细证据时，由对象具名日志携带 h、期望 type、实际槽 state/type/gen、caller 和阶段，字段超过单条记录容量时拆成具名事件。不得记录裸指针作为跨复位身份；无 log、日志拒绝或环覆盖时只承诺基本错误槽证据。ISR/void 路径必须写错误槽，普通任务可由调用方处理返回值。错误路径不分配对象、不格式化和不写 flash。</p>
+<p>object 返回完整错误码，由对外包装在解锁后调用 err v1.0.6 基本 raise 或可选扩展日志。固定 16 B 错误槽只保存 first/last/count/first_ts，不能声称其中同时容纳全部对象现场；需要详细证据时，由对象具名日志携带 h、期望 type、实际槽 state/type/gen、caller 和阶段，字段超过单条记录容量时拆成具名事件。不得记录裸指针作为跨复位身份；无 log、日志拒绝或环覆盖时只承诺基本错误槽证据。ISR/void 路径必须写错误槽，普通任务可由调用方处理返回值。错误路径不分配对象、不格式化和不写 flash。</p>
 <h3>10.3 防护覆盖与盲区</h3>
 <div class="tbl-wrap"><table><thead><tr><th style="width:24%">失效模式</th><th style="width:18%">release</th><th style="width:18%">debug</th><th style="width:24%">机制</th><th>明确盲区</th></tr></thead><tbody>
 <tr><td>释放后立即用旧句柄</td><td>可拒绝</td><td>可拒绝</td><td>gen=next(gen) + 非 ALIVE</td><td>调用方绕过句柄直接使用裸指针</td></tr>
@@ -723,7 +723,7 @@ quar_expire_locked(pid):
 </section>
 
 <div class="note"><b>Shell v1.0.0 公共 walker：</b>新增 <code>osz_obj_walk_one</code> 作为 <code>sz_obj_walk_one</code> 的 L3 诊断包装，不改状态机。Shell 每次只取一个带 hdl/gen 的任务身份，锁外调用 <code>osz_task_stack_free</code>；STALE/DELETED 显示并跳过，任何格式化或 TX 等待都不持对象锁。walker 单项一致，不承诺整表同一全局瞬间。</div>
-<p class="foot">OSZ 对象管理模块 · 详细设计 v1.0.7-draft · 对应架构 v0.24.0 / 母本 v1.17.0 · 2026-12-04。保留 SWT=type6/pool8 契约；新增 Shell 使用的 <code>osz_obj_walk_one</code> 公共诊断包装，与内部 <code>sz_obj_walk_one</code> 同游标和句柄+gen语义，不新增对象类型、槽或 RAM。Shell 的 stk 跨项弱一致，删除/换代返回 STALE/DELETED 时不解引用旧对象；对象锁不得跨 UART 等待。目标 C、RV32、QEMU、并发压力与长稳 UNKNOWN。</p>
+<p class="foot">OSZ 对象管理模块 · 详细设计 v1.0.7-draft · 对应架构 v0.28.0 / 母本 v1.21.0 · 2026-12-04。保留 SWT=type6/pool8 契约；新增 Shell 使用的 <code>osz_obj_walk_one</code> 公共诊断包装，与内部 <code>sz_obj_walk_one</code> 同游标和句柄+gen语义，不新增对象类型、槽或 RAM。Shell 的 stk 跨项弱一致，删除/换代返回 STALE/DELETED 时不解引用旧对象；对象锁不得跨 UART 等待。目标 C、RV32、QEMU、并发压力与长稳 UNKNOWN。</p>
 </div>
 </body>
 </html>

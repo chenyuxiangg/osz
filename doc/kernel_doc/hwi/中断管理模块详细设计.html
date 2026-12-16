@@ -91,7 +91,7 @@ hr.sep{border:none;border-top:1px dashed var(--line);margin:22px 0}
 <h1>OSZ hwi 中断管理模块 · 详细设计</h1>
 <p class="sub">静态路由、驱动动态回调、CLINT/PLIC 适配、嵌套优先级、设备 ISR 边界与毫秒 tick</p>
 <div class="meta">
-<span>版本：v1.1.3-draft</span><span>模块：kernel/drivers/hwi + board + device</span><span>对应架构：v0.23.0</span><span>全局约定：v1.16.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span>
+<span>版本：v1.1.3-draft</span><span>模块：kernel/drivers/hwi + board + device</span><span>对应架构：v0.28.0</span><span>全局约定：v1.21.0</span><span>目标：RV32 / M-mode / 单 hart</span><span>日期：2026-12-04</span>
 </div></div></header>
 <div class="wrap">
 <div class="toc"><h3>目录</h3><div class="grid">
@@ -634,7 +634,7 @@ OSZ_NEED_PLIC = BOARD_HAS_PLIC &amp;&amp; OSZ_EXTERNAL_DEVICE_COUNT &gt; 0;</cod
 </ul>
 <div class="warn"><b>当前未执行：</b>RV32 实现、主机模型、QEMU、目标板寄存器图样、设备电平/边沿注入、嵌套压力、动态回调故障注入、注销生命周期、tick 长稳、<code>-fstack-usage</code> 和 WCET。本文只定义目标契约与验收方法。</div>
 <hr class="sep">
-<p class="foot">OSZ 中断管理模块 · 详细设计 v1.1.3-draft · 对应架构 v0.23.0 / 母本 v1.16.0 · 2026-12-04。新增 SWT v1.0.0 tick 顺序：g_tick_ms→task delay→SWT tick→sched tick。SWT 仅维护 delta、单次/周期到期相位和 PENDING/DIRTY，并可 OR 写 daemon 的 EVT；callback 一律在唯一任务上下文锁外执行。单拍、不按硬件存量 while 追赶、ISR 无动态 worker/应用回调的红线不变。OSZ_SWT=n 移除调用；真实联动、RV32、QEMU、最大关中断和 k=S WCET 仍 UNKNOWN。</p>
+<p class="foot">OSZ 中断管理模块 · 详细设计 v1.1.3-draft · 对应架构 v0.28.0 / 母本 v1.21.0 · 2026-12-04。新增 SWT v1.0.0 tick 顺序：g_tick_ms→task delay→SWT tick→sched tick。SWT 仅维护 delta、单次/周期到期相位和 PENDING/DIRTY，并可 OR 写 daemon 的 EVT；callback 一律在唯一任务上下文锁外执行。单拍、不按硬件存量 while 追赶、ISR 无动态 worker/应用回调的红线不变。OSZ_SWT=n 移除调用；真实联动、RV32、QEMU、最大关中断和 k=S WCET 仍 UNKNOWN。</p>
 </section>
 </div>
 </body>
