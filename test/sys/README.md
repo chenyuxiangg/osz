@@ -38,12 +38,22 @@ RISCV_SIM_DIR=$PWD/build-rsim python3 test/sys/runner/run_systest.py \
 
 本机验证过的结果（2026-12-29）：
 
-- `--backend sim` 与 `--backend qemu` 对同一份 `target_qemu_test` 都是
-  7/7 PASS、`sentinel OK`。`sim` 单次要 ~57s（wasm 装载 + 推到前缀），
-  `--timeout` 至少给 120 否则会被误判成超时；`qemu` 单次 ~0.2s（读流式 console）。
+- `--backend qemu` 对 `target_qemu_test` 是 **10/10 PASS**、`sentinel OK`，
+  单次 ~1s（流式读 console）。这是当前的判红基准后端。
 - 产品镜像 `target_qemu` 的 console 在 sim 与 QEMU 上**逐字节相同**：
   31 字节，`==== Enter Main ====\n\033[2K\rOSZ$ `，两侧 md5 均为
   `9ce00304bab384e08cb1d0ba2faf3982`。
+- ⚠️ **同样这 10 个用例，`--backend sim`（wasm）跑不完**：它稳定停在
+  `ipc.event_wait_forever` 之后不再吐字节。同一份 ELF 用 MCP 原生仿真器
+  （`riscv-sim` skill，非 wasm）逐批步进可以跑完，实测
+  `suite_end pass=10 fail=0 ... sentinel OK`，约 28M~35M 条指令。
+  也就是说：**用例本身没问题，是 wasm 后端这一步慢/不推进**。
+  按 2B 条指令（≈2000ms 客态，耗时 ~15min）仍未出该用例估算，
+  套件在这个后端的指令开销比预期高 2~3 个数量级，暂按「后端性能边界」
+  记账，不计为内核回归；要跑全量请用 `--backend qemu`。
+  （该用例里 writer 用 `while(1) osz_msleep(1)`，在「1 条指令 = 1ns」的
+  虚拟时钟下每个 tick 都要真走一遍调度+64 位除法，sim/wasm 上代价极高；
+  已按此把注释写进用例，避免以后再被误读成「卡死」。）
 
 > ✅ **已修的偶发卡死：`--backend qemu` 曾会卡在 `ipc.event_or_clean`。**
 > 修前绕过 runner 直接起 QEMU 也复现，25 次里 4 次卡住，每次停在
@@ -64,6 +74,29 @@ RISCV_SIM_DIR=$PWD/build-rsim python3 test/sys/runner/run_systest.py \
 > `--backend sim` 仍 7/7，宿主单测 5/5。
 >
 > 若仍见到 `[runner] 超时`，先重跑一次再判红，别直接当用例回归。
+
+> ✅ **已修的死锁：`sortlink_delete` 删尾节点把「无穷」哨兵做加法回绕。**
+> 现场是一片「1ms 超时永不唤醒」的假象：等 `ipc.event_wait_forever` 收尾时，
+> `PC` 在 `inner_task_check_timeout` 里反复出现，waiter 的 `tsk_state=0x10`
+> （BLOCKING）、sortlink 里 `timeout=1`，但它永远不到期。
+>
+> 根因：`sortlink` 是把 delta 累加在「前一个节点」上的排序链，头哨兵的
+> `timeout` 用 `0xFFFFFFFF` 当「无穷」魔数。删**尾节点**时后继就是头哨兵，
+> `sortlink_delete` 仍执行 `head.timeout += link.timeout` 想「补回差值」，
+> 于是 `0xFFFFFFFF + 1` **回绕成 0**。之后每个 tick 的
+> `inner_task_check_timeout` 看到 `head.next`（哨兵自己，永远不为 `NULL`）
+> 且 `timeout == 0`，就把它当成一个到期任务，在 `do{}while` 里
+> 「清理→重排→再看」原地打转，全程持 `TASK_INT_LOCK` ⇒ 中断再也不进，
+> 整机静默死机，现场只看到 idle 空转。
+>
+> 最小复现（宿主 gtest，秒级）：只有 1 个元素、`timeout=1`，删它之后
+> `head.timeout` 实测变成 `0`（应为 `0xFFFFFFFF`）。
+>
+> 修法：`sortlink_delete` 增加 `head` 参数，后继是头哨兵时**不折叠 delta**；
+> 调用点（`task.c` 的 `inner_task_delete_sortlink`、`softtime.c` 三处）一并传。
+> 用例：`SortLink.DeleteTailEntry`（补哨兵断言）、新增
+> `SortLink.DeleteLastEntryKeepsHeadInfinity`；先失败后通过，宿主 5/5 模块全绿。
+> 端到端：`--backend qemu` 10/10；MCP 原生仿真器 10/10。
 
 ## 三个镜像的分工
 

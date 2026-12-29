@@ -162,7 +162,7 @@ TEST(SortLink, DeleteMiddleClosesGap) {
     // Layout: head -> a(1) -> b(2) -> c(2) -> head.
     ASSERT_EQ(PSORTLINK_TIMEOUT(&b), 2u);
 
-    EXPECT_EQ(sortlink_delete(&b), OS_OK);
+    EXPECT_EQ(sortlink_delete(&head, &b), OS_OK);
 
     SORT_LINK *items[4] = {nullptr};
     int n = collect(head, items, 4);
@@ -193,7 +193,7 @@ TEST(SortLink, DeleteHeadEntry) {
     // sortlink_delete absorbs the deleted entry's delta into its
     // successor. Before delete: a.delta=1, b.delta=2, c.delta=2.
     // After: b.delta becomes 1 + 2 = 3, c.delta stays 2.
-    EXPECT_EQ(sortlink_delete(&a), OS_OK);
+    EXPECT_EQ(sortlink_delete(&head, &a), OS_OK);
 
     SORT_LINK *items[4] = {nullptr};
     int n = collect(head, items, 4);
@@ -218,7 +218,7 @@ TEST(SortLink, DeleteTailEntry) {
     sortlink_insert(&head, &a);
 
     // Delete c (the entry that fires last).
-    EXPECT_EQ(sortlink_delete(&c), OS_OK);
+    EXPECT_EQ(sortlink_delete(&head, &c), OS_OK);
 
     SORT_LINK *items[4] = {nullptr};
     int n = collect(head, items, 4);
@@ -228,6 +228,30 @@ TEST(SortLink, DeleteTailEntry) {
     // No successor exists, so nothing needs to absorb c's delta.
     EXPECT_EQ(PSORTLINK_TIMEOUT(items[0]), 1u);
     EXPECT_EQ(PSORTLINK_TIMEOUT(items[1]), 2u);
+
+    // The head sentinel must stay at "infinity". Deleting the tail makes
+    // the successor the sentinel; folding c's delta (2) into it would wrap
+    // 0xFFFFFFFF + 2 -> 1 and make the sentinel look like a due entry.
+    EXPECT_EQ(PSORTLINK_TIMEOUT(&head), 0xFFFFFFFFu);
+}
+
+// Deleting the *only* entry leaves an empty list whose head sentinel is
+// still "infinity". This is the exact shape the kernel hits on every
+// timeout wakeup: one sleeper, woken up, list becomes empty.
+TEST(SortLink, DeleteLastEntryKeepsHeadInfinity) {
+    SORT_LINK head{};
+    sortlink_init(&head);
+
+    SORT_LINK only{};
+    PSORTLINK_TIMEOUT(&only) = 1;  // e.g. osz_msleep(1)
+    sortlink_insert(&head, &only);
+
+    EXPECT_EQ(sortlink_delete(&head, &only), OS_OK);
+
+    EXPECT_EQ(DLINK_EMPTY(&PSORTLINK_LIST(&head)), 1);
+    // 0xFFFFFFFF + 1 wraps to 0 -> the tick handler would treat the
+    // sentinel as a due task and spin forever holding the interrupt lock.
+    EXPECT_EQ(PSORTLINK_TIMEOUT(&head), 0xFFFFFFFFu);
 }
 
 }  // namespace

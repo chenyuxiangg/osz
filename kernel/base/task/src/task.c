@@ -84,7 +84,7 @@ STATIC bool_t inner_task_pending_is_mounted(uint32_t task_id)
 STATIC uint32_t inner_task_delete_sortlink(osz_sortlink_t *link, uint16_t task_id)
 {
     g_task_sortlink_bitmap &= ~(1 << task_id);
-    return sortlink_delete(link);
+    return sortlink_delete(&g_task_sortlink, link);
 }
 
 STATIC uint32_t inner_check_params(osz_task_params_t *params)
@@ -190,6 +190,14 @@ STATIC void_t inner_del_task_on_pending(uint16_t task_id)
 
 STATIC void_t inner_del_task_on_blocking(uint16_t task_id)
 {
+    /* 必须在清标志之前把任务从超时链上摘掉：sortlink 的拆除是按「该任务是否
+     * 已挂载」判断的，若先清 BLOCKING 再摘，任务已被移出队列但 bitmap 位还在，
+     * 定时器到期后 inner_task_check_timeout 仍会把它当成有效任务处理（此时它的
+     * 动态栈可能已被 osz_free）。 */
+    if (inner_task_sortlink_is_mounted(task_id)) {
+        osz_sortlink_t *sl = STRUCT_ENTRY(osz_sortlink_t, list, TASK_LIST(task_id, blocking));
+        inner_task_delete_sortlink(sl, task_id);
+    }
     TASK_STATUS_CLEAN(task_id, TSK_FLAG_BLOCKING);
     g_need_preemp = FALSE;
 }
@@ -271,35 +279,36 @@ void_t osz_delete_task(uint32_t task_id)
     uint32_t intSave = 0;
     TASK_INT_LOCK(&intSave);
     if (task_id >= OSZ_CFG_TASK_LIMIT) {
+        /* 提前返回也必须解锁：ARCH_INT_UNLOCK 是把保存的 mstatus 写回去，
+         * 漏掉它等于把 MIE 永久清零，系统从此再也不响应 tick。 */
+        TASK_INT_UNLOCK(intSave);
         return;
     }
     if (TASK_STATE(task_id) == TSK_FLAG_FREE) {
+        TASK_INT_UNLOCK(intSave);
         return;
     }
-    switch (TASK_STATE(task_id))
-    {
-        case TSK_FLAG_RUNNING:
-        {
-            inner_del_task_on_running(task_id);
-            break;
+    /* 用位判断而不是 switch(TASK_STATE) 精确匹配：任务状态是标志位组合，
+     * 阻塞等待的常见状态是 PENDING|BLOCKING(0x18)，精确匹配会全部落到 default，
+     * 结果 pend_list 与 sortlink 双残留。这里按位逐个清理，且顺序固定为
+     * 「先从 sortlink 摘下 → 再从 pend/ready 队列摘下」。
+     * tsk_list_* 是 union，同一时刻任务只会挂在其中一个队列上，因此彼此互斥。 */
+    uint32_t state = TASK_STATE(task_id);
+    if ((state & TSK_FLAG_BLOCKING) == TSK_FLAG_BLOCKING) {
+        inner_del_task_on_blocking(task_id);
+    }
+    if ((state & TSK_FLAG_PENDING) == TSK_FLAG_PENDING) {
+        inner_del_task_on_pending(task_id);
+        /* dlink_del_node 假定节点已挂链（pre/next 非空），先确认再摘 */
+        if (TASK_LIST(task_id, pending)->next != NULL) {
+            dlink_del_node(TASK_LIST(task_id, pending));
         }
-        case TSK_FLAG_READY:
-        {
-            inner_del_task_on_ready(task_id);
-            break;
-        }
-        case TSK_FLAG_PENDING:
-        {
-            inner_del_task_on_pending(task_id);
-            break;
-        }
-        case TSK_FLAG_BLOCKING:
-        {
-            inner_del_task_on_blocking(task_id);
-            break;
-        }
-        default:
-            break;
+    }
+    if ((state & TSK_FLAG_READY) == TSK_FLAG_READY) {
+        inner_del_task_on_ready(task_id);
+    }
+    if ((state & TSK_FLAG_RUNNING) == TSK_FLAG_RUNNING) {
+        inner_del_task_on_running(task_id);
     }
     // free stack mem
     if (TASK_STACK_ATTR(task_id) == STACK_MEM_DYNAMIC) {
