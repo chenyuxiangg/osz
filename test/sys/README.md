@@ -45,17 +45,25 @@ RISCV_SIM_DIR=$PWD/build-rsim python3 test/sys/runner/run_systest.py \
   31 字节，`==== Enter Main ====\n\033[2K\rOSZ$ `，两侧 md5 均为
   `9ce00304bab384e08cb1d0ba2faf3982`。
 
-> ⚠️ **已知缺陷（未修）：`--backend qemu` 会偶发卡死。**
-> 绕过 runner 直接 `qemu-system-riscv32 ... -nographic` 也能复现，
-> 25 次里 4 次卡住，每次都停在 `[SZTEST] case_begin ipc.event_or_clean`
-> 之后不再吐字节。gdb/QMP 现场：tick 中断仍在正常触发（`mtime` 在走、
-> `mtimecmp` 持续重装、sortlink 里的任务反复重新挂 1ms 超时），卡住的
-> 任务是 `tsk_state=0x8`（只剩 PENDING）且不在 sortlink 上，idle 在
-> `wfi` 里空转 —— 即「1ms 超时唤醒后没被调度」。同一份 ELF 走
-> `--backend sim` 连跑 10 次全过，所以不是 wasm 平台的问题。
-> 怀疑点在 `kernel/struct/sortlink/src/sortlink.c` 的插入 delta 语义与
-> `inner_task_check_timeout` 的 `g_need_preemp` 消费时机。
-> 见到 `[runner] 超时` 先重跑一次再判红，别把它当作用例回归。
+> ✅ **已修的偶发卡死：`--backend qemu` 曾会卡在 `ipc.event_or_clean`。**
+> 修前绕过 runner 直接起 QEMU 也复现，25 次里 4 次卡住，每次停在
+> `[SZTEST] case_begin ipc.event_or_clean` 之后不再吐字节；同镜像走
+> `--backend sim` 则全过，所以不是 wasm 平台的问题。
+>
+> 根因：`event.c` / `sem.c` / `mutex.c` 的等待路径先把自己置成
+> `PENDING`、挂进 pend_list，**解锁之后**才调 `osz_task_wait`（→`osz_msleep`
+> 才挂 sortlink）。这段窗口里任务「PENDING 但不在任何队列」，若 tick 恰好
+> 落进来，`os_preemp_schedule_with_pm` 因当前任务没有 `RUNNING` 位而不把它
+> 放回 ready 队列，任务就此永久丢失，idle 在 `wfi` 里空转。
+> 现场铁证：卡住任务的 `mepc` 正是 `ARCH_INT_UNLOCK(intsave)` 那条 `csrrs`
+> 的下一条指令（`event.c:132`），`tsk_state=0x08`。
+>
+> 修法：把解锁移到 `osz_task_wait` 之后，让「挂队列 + 置 PENDING + 挂
+> sortlink + 调度」在同一临界区内完成。
+> 验证：修后 QEMU 连跑 60 次 60/60 通过（修前 20 次里 3 次卡住），
+> `--backend sim` 仍 7/7，宿主单测 5/5。
+>
+> 若仍见到 `[runner] 超时`，先重跑一次再判红，别直接当用例回归。
 
 ## 三个镜像的分工
 

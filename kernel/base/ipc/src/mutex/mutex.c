@@ -134,8 +134,10 @@ uint32_t osz_mutex_pend(osz_mutex_t *mutex, uint32_t timeout)
     TASK_STATUS_CLEAN(tid, TSK_FLAG_RUNNING);
     TASK_STATUS_SET(tid, TSK_FLAG_PENDING);
     dlink_insert_tail(&(mutex->pend_list), TASK_LIST(tid, pending));
-    ARCH_INT_UNLOCK(intsave);
+    /* 见 event.c 同名注释：解锁必须放到 osz_task_wait 之后，否则 tick 落在
+     * 「PENDING 但未挂 sortlink」的窗口里会把任务丢掉。 */
     status = osz_task_wait(timeout);
+    ARCH_INT_UNLOCK(intsave);
     return status;
 }
 
