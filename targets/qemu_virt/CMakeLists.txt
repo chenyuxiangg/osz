@@ -13,7 +13,9 @@ define_module(
         ${OSZ_KERNEL_MODULES}
     # QEMU配置
     ENABLE_QEMU_RUN ON
-    QEMU_EXECUTABLE ${OSZ_TOOLS_DIR}/qemu/bin/qemu-system-riscv32
+    # 解析顺序 tools/qemu → $QEMU_PATH → PATH（见 construct/cmake/global_var.cmake）；
+    # 留空时 define_module 会自己再 find_program 兜底。
+    QEMU_EXECUTABLE ${OSZ_QEMU_EXECUTABLE}
     QEMU_MACHINE virt
     QEMU_CPU rv32
     QEMU_OPTIONS
@@ -21,7 +23,8 @@ define_module(
         -bios none
     # GDB配置
     ENABLE_GDB_DEBUG ON
-    GDB_EXECUTABLE ${OSZ_TOOLS_DIR}/toolchain/riscv32-unknown-elf/bin/riscv32-unknown-elf-gdb
+    # tools/toolchain 兼容层 → 工具链自带 <prefix>-gdb → PATH
+    GDB_EXECUTABLE ${OSZ_GDB_EXECUTABLE}
     GDB_PORT 1234
     GDB_SCRIPT ${OSZ_BUILD_DIR}/script/gdbinit
 )

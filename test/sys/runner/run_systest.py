@@ -25,6 +25,7 @@ import argparse
 import json
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -167,14 +168,99 @@ def run_qemu(elf: Path, timeout: int, qemu: str, extra_env: dict) -> tuple[int, 
             "找不到 qemu-system-riscv32。仓库 tools/qemu 尚未解压，或本机未安装；"
             "可先用 --backend sim 跑同一份 ELF。"
         )
-    proc = subprocess.run(
+    # QEMU 不会自己退出：测试镜像打完哨兵就空转，直接 subprocess.run(capture_output)
+    # 只能等到整体超时（曾经恒超 180s）。这里改成流式读 console，见到哨兵/收尾行
+    # 就主动结束 QEMU，剩余字节不再等待。
+    proc = subprocess.Popen(
         [str(exe), "-machine", "virt", "-bios", "none", "-kernel", str(elf), "-nographic"],
         cwd=str(REPO_ROOT),
         env={**os.environ, **extra_env},
-        capture_output=True,
-        timeout=timeout,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
     )
-    return proc.returncode, proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace")
+    # 关键：不能对 proc.stdout 用阻塞 readline()。裸机镜像偶尔会「哑住」
+    # （console 出了最后一行就再也不吐字节，QEMU 进程却还活着），此时
+    # readline() 永不返回，deadline 那行检查根本执行不到 —— 这正是
+    # --backend qemu 曾经恒超时的真正原因。改成 select 多路等待 + 增量读，
+    # 让超时能真正生效，并把「哑住」变成可诊断的信息。
+    deadline = time.time() + timeout
+    buf = bytearray()
+    err_buf = bytearray()
+    grace = -1  # 见到 "[SZTEST] end fails=N" 后最多再读几行（哨兵紧随其后）
+    stopped_by = ""  # sentinel / grace / eof / timeout
+    out_fd = proc.stdout.fileno()
+    err_fd = proc.stderr.fileno()
+    open_fds = {out_fd, err_fd}
+    pending = ""  # 跨 chunk 的半行
+    try:
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                stopped_by = "timeout"
+                raise subprocess.TimeoutExpired(str(exe), timeout)
+            if not open_fds:
+                stopped_by = "eof"
+                break
+            ready, _, _ = select.select(list(open_fds), [], [], min(remaining, 0.5))
+            if not ready:
+                if proc.poll() is not None:
+                    # 子进程已退出但管道里有未清空的数据：下一轮 select 会立刻可读
+                    continue
+                continue
+            for fd in ready:
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    open_fds.discard(fd)  # 这一路 EOF
+                    continue
+                if fd == err_fd:
+                    err_buf += chunk
+                    continue
+                buf += chunk
+                pending += chunk.decode("utf-8", "replace")
+                *lines, pending = pending.split("\n")
+                for raw_line in lines:
+                    text = raw_line.replace("\r", "").strip()
+                    if SENTINEL.match(text):
+                        stopped_by = "sentinel"
+                        break
+                    if grace >= 0:
+                        grace -= 1
+                        if grace < 0:
+                            stopped_by = "grace"
+                            break
+                    elif TAIL_FAILS.match(text):
+                        grace = 2
+                if stopped_by:
+                    break
+            if stopped_by:
+                break
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        for f in (proc.stdout, proc.stderr):
+            try:
+                if f:
+                    f.close()
+            except OSError:
+                pass
+    if stopped_by == "timeout":
+        raise subprocess.TimeoutExpired(str(exe), timeout)
+    tail = buf.decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
+    if stopped_by == "eof" and not SENTINEL.match(tail[0].strip()):
+        # 进程自己退了却没打哨兵：把最后一行留在 stderr，便于判读
+        print(
+            f"[runner] QEMU 已退出但console 无 sentinel（最后一帧: {tail[0][:120]}）",
+            file=sys.stderr,
+        )
+    return proc.returncode or 0, buf.decode("utf-8", "replace"), err_buf.decode("utf-8", "replace")
 
 
 # ----------------------------- reporting ------------------------------------
