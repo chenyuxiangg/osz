@@ -144,15 +144,20 @@ def parse_console(text: str) -> Suite:
 
 # ----------------------------- backends -------------------------------------
 
-def run_sim(elf: Path, timeout: int, extra_env: dict) -> tuple[int, str, str]:
+def run_sim(elf: Path, timeout: int, extra_env: dict, budget: int) -> tuple[int, str, str]:
     runner = REPO_ROOT / "tools/sim/run_on_platform.mjs"
     if not runner.exists():
         raise RuntimeError(f"找不到仿真平台 runner: {runner}")
     env = dict(os.environ)
     env.setdefault("RISCV_PREFIX", "[SZTEST] end")
     env.update(extra_env)
+    # 第二个位置参数是指令预算。sim 的虚拟时钟按「1 条指令 = 1ns」推进
+    # （build-rsim crates/kernel/src/m12_engine: INSTRUCTION_COST_PS =
+    # TIME_QUANTUM_PS / QUANTUM_INSTR_QUOTA = 1ns），所以客态每 1ms 睡眠
+    # 就要烧掉 100 万条指令。默认 30M 条 ≈ 30ms 客态时间，套件一旦超过
+    # 这个量就会「预算耗尽」退出，表现和卡死一模一样 —— 必须能调。
     proc = subprocess.run(
-        ["node", str(runner), str(elf)],
+        ["node", str(runner), str(elf), str(budget)],
         cwd=str(REPO_ROOT),
         env=env,
         capture_output=True,
@@ -197,8 +202,11 @@ def run_qemu(elf: Path, timeout: int, qemu: str, extra_env: dict) -> tuple[int, 
         while True:
             remaining = deadline - time.time()
             if remaining <= 0:
+                # 不能在这里直接 raise：跳过 finally 之后的收尾代码，已读到的
+                # console 会全部丢失，只剩「超时」两个字无从判断。统一走 break，
+                # 由收尾段打印现场后再抛异常。
                 stopped_by = "timeout"
-                raise subprocess.TimeoutExpired(str(exe), timeout)
+                break
             if not open_fds:
                 stopped_by = "eof"
                 break
@@ -251,16 +259,31 @@ def run_qemu(elf: Path, timeout: int, qemu: str, extra_env: dict) -> tuple[int, 
                     f.close()
             except OSError:
                 pass
+    # 收尾时把最后一段「没有换行符的半行」也当作一行来判哨兵：console 里
+    # "[SZTEST] sentinel OK" 之后没有 \n 时，它只会留在 pending 里，永远进不了
+    # lines，于是明明跑完了却被判超时（曾出现 30 次里 2 次）。
+    # 注意：buf 里已经有这半行的原始字节，这里只做匹配，不要再往 buf 里追加。
+    if pending and pending.strip():
+        if not stopped_by and SENTINEL.match(pending.replace("\r", "").strip()):
+            stopped_by = "sentinel"
+        pending = ""
+    raw_text = buf.decode("utf-8", "replace")
     if stopped_by == "timeout":
-        raise subprocess.TimeoutExpired(str(exe), timeout)
-    tail = buf.decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
+        # 超时也要把现场交出去：以前这里直接抛异常，已读到的 console 全丢，
+        # 结果只能看到「超时」两个字，无法判断是跑完没被识别还是真的卡住。
+        tail = raw_text.strip().splitlines()[-3:] or [""]
+        print("[runner] 超时前的最后几行 console：", file=sys.stderr)
+        for line in tail:
+            print(f"[runner]   {line[:160]}", file=sys.stderr)
+        raise subprocess.TimeoutExpired(str(exe), timeout, output=raw_text.encode("utf-8"))
+    tail = raw_text.strip().splitlines()[-1:] or [""]
     if stopped_by == "eof" and not SENTINEL.match(tail[0].strip()):
         # 进程自己退了却没打哨兵：把最后一行留在 stderr，便于判读
         print(
             f"[runner] QEMU 已退出但console 无 sentinel（最后一帧: {tail[0][:120]}）",
             file=sys.stderr,
         )
-    return proc.returncode or 0, buf.decode("utf-8", "replace"), err_buf.decode("utf-8", "replace")
+    return proc.returncode or 0, raw_text, err_buf.decode("utf-8", "replace")
 
 
 # ----------------------------- reporting ------------------------------------
@@ -330,6 +353,15 @@ def main() -> int:
     ap.add_argument("--qemu", default="qemu-system-riscv32", help="qemu 可执行文件或绝对路径")
     ap.add_argument("--out", default="build-test/systest-out", help="结果输出目录")
     ap.add_argument("--timeout", type=int, default=180, help="整体超时（秒）")
+    ap.add_argument(
+        "--sim-budget",
+        type=int,
+        default=120_000_000,
+        help=(
+            "sim 后端的指令预算。sim 的虚拟时钟按 1 条指令 = 1ns 推进，"
+            "客态每 1ms 睡眠要烧 100 万条指令；默认 120M ≈ 120ms 客态时间。"
+        ),
+    )
     ap.add_argument("--allow-skip", action="store_true", help="SKIP 不算失败")
     args = ap.parse_args()
 
@@ -347,10 +379,28 @@ def main() -> int:
     started = time.time()
     try:
         if args.backend == "sim":
-            rc, out, err = run_sim(elf, args.timeout, {})
+            rc, out, err = run_sim(elf, args.timeout, {}, args.sim_budget)
         else:
             rc, out, err = run_qemu(elf, args.timeout, args.qemu, {})
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
+        # 超时也把已读到的 console 落盘：不落盘就只能看到「超时」，
+        # 无从判断是跑完没被识别、还是真的停在某个用例中间。
+        partial = exc.output or b""
+        if isinstance(partial, bytes):
+            partial = partial.decode("utf-8", "replace")
+        if partial:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "console.log").write_text(partial, encoding="utf-8")
+            print(f"[runner] 超时现场已写 {out_dir / 'console.log'}", file=sys.stderr)
+            # 能解析出多少个用例就报多少，便于一眼看出停在哪
+            partial_suite = parse_console(partial)
+            if partial_suite.cases:
+                last = partial_suite.cases[-1]
+                print(
+                    f"[runner] 已完成 {len(partial_suite.cases)} 个用例，"
+                    f"最后一个 {last.name} -> {last.status}",
+                    file=sys.stderr,
+                )
         print(f"[runner] 超时 {args.timeout}s", file=sys.stderr)
         return 2
     except RuntimeError as exc:
@@ -362,6 +412,19 @@ def main() -> int:
         print(err, file=sys.stderr, end="")
 
     suite = parse_console(raw)
+    # sim 后端跑完一轮却没有 sentinel，最可能是「指令预算耗尽」而不是真卡死：
+    # sim 的虚拟时钟按 1 条指令 = 1ns 推进，预算不够时进程会正常退出、console
+    # 停在半行，和第 3 节描述的真卡死长得一模一样。这里把两种情形分开。
+    if args.backend == "sim" and suite.sentinel == "":
+        m = re.search(r"执行 (\d+) 条", err or "")
+        used = int(m.group(1)) if m else None
+        if used is not None and used >= args.sim_budget:
+            print(
+                f"[runner] sim 指令预算耗尽（{used}/{args.sim_budget} 条 ≈ "
+                f"{args.sim_budget / 1e6:.0f}ms 客态时间）：这不是卡死，是预算太小。\n"
+                f"[runner] 调大预算重跑，例如 --sim-budget {args.sim_budget * 2}",
+                file=sys.stderr,
+            )
     meta = {
         "backend": args.backend,
         "elf": str(elf),

@@ -11,3 +11,8 @@ tools/qemu
 *.dts
 opensource.tar.gz
 tools/toolchain
+
+# wasm-pack / rust 工具缓存（编 riscv_sim wasm 产物时落在仓库根）
+.cache/
+.cargo/
+.rustup/

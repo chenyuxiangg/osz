@@ -138,7 +138,7 @@ STATIC void_t inner_swtmr_check_timeout(void_t)
                 worker->args = swtmr->args;
                 dlink_insert_tail(&g_swt_work_queue, &(worker->link));
             }
-            sortlink_delete(sl);
+            sortlink_delete(&g_swt_sortlink, sl);
             PSORTLINK_TIMEOUT(sl) = swtmr->load;
             sortlink_insert(&g_swt_sortlink, sl);
             sl = STRUCT_ENTRY(SORT_LINK, list, SORTLINK_LIST(g_swt_sortlink).next);
@@ -183,7 +183,7 @@ uint32_t softtimer_delete(uint32_t swt_id)
     g_softtimers[swt_id].name = NULL;
     g_softtimers[swt_id].link.timeout = 0;
     g_softtimers[swt_id].load = 0;
-    sortlink_delete(&(g_softtimers[swt_id].link));
+    sortlink_delete(&g_swt_sortlink, &(g_softtimers[swt_id].link));
     ARCH_INT_UNLOCK(intSave);
     return ret;
 }
@@ -206,7 +206,7 @@ void_t softtimer_stop(uint32_t swt_id)
         return;
     }
     ARCH_INT_LOCK(intSave);
-    sortlink_delete(&(g_softtimers[swt_id].link));
+    sortlink_delete(&g_swt_sortlink, &(g_softtimers[swt_id].link));
     ARCH_INT_UNLOCK(intSave);
 }
 
