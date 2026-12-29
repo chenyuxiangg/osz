@@ -100,3 +100,37 @@ void_t osz_msleep(uint64_t msec)
 1. [B011]idle任务第一次被抢占后直接进入task exit函数，导致系统无背景线程，调度异常。
 
 > a. g_is_positive_schechule被定义为BOOL，读取时只需要使用lb即可，使用lw会导致多读数据。
+
+## 2026.12.29
+
+> 来源：架构梳理（`doc/kernel_doc/特性进展与开发计划.md` §4.2）。均为静态阅读定位、尚未跑出失败用例，修复时需先按 TDD 补用例再改。编号顺延 B012。
+
+1. [B012]静态创建的 IPC 对象被删除后会泄漏池槽，且错误被静默吞掉。
+
+> a. `osz_sem_delete`/`osz_events_delete`/`osz_mutex_delete` 无条件 `osz_free(obj)`，但 `osz_*_init` 返回的是 `g_static_*_grp[i]` 这类静态池地址；`osz_free` 内部 `inner_validate_ptr` 判越界返回 `MEM_BOUNDARY_OVERFLOW_ERR`，而 `osz_free` 返回 `VOID` 且 `(VOID)` 显式忽略错误（`kernel/base/mem/src/mem.c`）。
+> b. 同时 `obj_list` 未从 `used_obj_list` 摘除、也未回挂 `free_obj_list`，连删 `OSZ_*_STATIC_MAX_CNT` 次后该模块 `osz_*_init` 全部返回 `ALL_USED`。
+> c. 应修于对象底座阶段：delete 只对 `IPC_DYNAMIC_CREATE` 释放堆，其余走 `object retire`。
+
+2. [B013]`osz_sem_create` 未校验出参指针本身。
+
+> a. `kernel/base/ipc/src/sem/sem.c` 用 `if (*outter_obj != NULL)` 判空，`outter_obj == NULL` 时直接解引用；同类 create 接口一致存在该问题。异常分支进入 `exception_handler` 后 `while(1)`，现场无归因信息。
+
+3. [B014]互斥锁优先级继承条件写反，"继承"分支也不真正加锁。
+
+> a. OSZ 中数值小=优先级高（`OSZ_CFG_TASK_PRI_LOWEST=31`，调度取 `pri_queue_get_bitmap_low_bit`）。`kernel/base/ipc/src/mutex/mutex.c` 中锁已被占时判 `if (origin_pri < cur_task_pri)`，成立意味着 pend 者优先级**更低**（本不需要继承），却把 owner 降级到 pend 者优先级并 `return OS_OK`，调用者并未获得锁。
+> b. 真正需要的"高优先级 pend 者提升 owner"（`cur_task_pri < origin_pri`）永远走不到，直接进入阻塞分支，优先级反转从未被消除。
+
+4. [B015]`osz_set_task_priotity_by_tid` 修改优先级后不重排就绪队列。
+
+> a. `kernel/base/task/src/task.c` 仅写 `g_tasks[tid].tsk_priority = new_pri`，未操作 `pri_queue`；任务仍留在旧优先级队列里，调度顺序与 `tsk_priority` 不一致。是 B014（优先级继承）实施的直接前置障碍。
+
+5. [B016]delete/detach 对静态与动态对象一视同仁，且 delete 不摘 `used_obj_list`。
+
+> a. `osz_sem_detach`/`osz_mutex_detach` 无条件 `dlink_insert_tail(&module->free_obj_list, ...)`，动态创建的堆对象会被塞进静态池空闲链，下次 `init` 会把堆地址当池槽发出去。
+> b. `osz_sem_delete`/`osz_events_delete`/`osz_mutex_delete` 只 `osz_free`，从不 `dlink_del_node(&obj->supper.obj_list)`，`used_obj_list` 留下指向已释放内存的悬垂节点。
+
+6. [B017]删除/分离带多个等待者的 IPC 时只唤醒第一个等待者。
+
+> a. `sem.c`/`event.c`/`mutex.c` 的 delete/detach 均用 `DLINK_FOREACH(pos, &pend_list)` 遍历，循环体内 `osz_task_wake(tid)` 会把 `pos` 从同一链表摘下，`dlink_del_node` 随即将 `pos->next` 置 NULL，循环条件读到 NULL 立即退出。
+> b. 第 2 个及之后的等待者永远停在 PENDING，既不被唤醒也不超时。
+> c. **注意**：当前是靠 `dlink_del_node` 置 NULL 的语义"意外兜住"。若先按 struct v2.0.1 把摘链改成自环而不改遍历方式，此循环会变成死循环（`pos->next == pos`）。两者必须同批修。
