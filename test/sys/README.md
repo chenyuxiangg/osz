@@ -72,6 +72,8 @@ RISCV_SIM_DIR=$PWD/build-rsim python3 test/sys/runner/run_systest.py \
 > sortlink + 调度」在同一临界区内完成。
 > 验证：修后 QEMU 连跑 60 次 60/60 通过（修前 20 次里 3 次卡住），
 > `--backend sim` 仍 7/7，宿主单测 5/5。
+> （注：这两轮验证是在套件只有 7 个用例时做的；现在套件 10 个用例，
+> wasm 后端跑不完，见上文「已验证结果」里的告警。）
 >
 > 若仍见到 `[runner] 超时`，先重跑一次再判红，别直接当用例回归。
 
