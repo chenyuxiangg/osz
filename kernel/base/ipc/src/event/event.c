@@ -129,8 +129,14 @@ uint32_t osz_events_read(osz_events_t *events, uint32_t event_set, osz_events_op
     TASK_STATUS_CLEAN(tid, TSK_FLAG_RUNNING);
     TASK_STATUS_SET(tid, TSK_FLAG_PENDING);
     dlink_insert_tail(&(events->pend_list), TASK_LIST(tid, pending));
-    ARCH_INT_UNLOCK(intsave);
+    /* 不能在调用 osz_task_wait 之前解锁：此时任务已是「PENDING 但不在 sortlink
+     * 上」的中间态，若 tick 恰好落在这个窗口里，os_preemp_schedule_with_pm 会
+     * 因当前任务没有 RUNNING 位而不把它放回 ready 队列，任务就此永久丢失
+     * （现场：mepc 停在解锁那条指令之后、tsk_state=0x08、idle 在 wfi 空转）。
+     * osz_task_wait → osz_msleep 内部自己会做 TASK_INT_LOCK（可嵌套，内层
+     * 保存/恢复的 mstatus 里 MIE 已是 0），所以这里保持锁着调用是安全的。 */
     status = osz_task_wait(timeout);
+    ARCH_INT_UNLOCK(intsave);
 
     if (status == TASK_WAIT_WAKE_UP_ERR) {
         ARCH_INT_LOCK(intsave);
