@@ -22,7 +22,40 @@ python3 test/sys/runner/run_systest.py \
 `2` 跑不完（早期 trap / 超时 / ELF 不存在 / 后端缺失）。
 
 `--backend qemu` 走 `qemu-system-riscv32 -machine virt -bios none -kernel <elf>`，
-需要仓库 `tools/qemu` 已解压或本机已装 qemu；当前机器上只有 sim 后端可用。
+需要仓库 `tools/qemu` 已解压或本机已装 qemu（PATH 上有即可）。QEMU 不会自己退出，
+runner 读到 `[SZTEST] sentinel` 就主动结束它，所以不会等满 `--timeout`。
+
+`--backend sim` 默认的 `RISCV_SIM_DIR=~/lczyzs/code/riscv_sim` 在 Portico worktree
+里通常不存在。可以自己编一份 wasm 产物（`front/assets/pkg/` 里只需
+`riscv_sim_kernel.js` + `riscv_sim_kernel_bg.wasm`），再用环境变量指过去：
+
+```bash
+(cd <riscv_sim 源码副本> && wasm-pack build --target web \
+    --out-dir "$PWD/front/assets/pkg" --out-name riscv_sim_kernel --dev crates/kernel)
+RISCV_SIM_DIR=$PWD/build-rsim python3 test/sys/runner/run_systest.py \
+    --backend sim --elf build-test/targets/qemu_virt/test/target_qemu_test
+```
+
+本机验证过的结果（2026-12-29）：
+
+- `--backend sim` 与 `--backend qemu` 对同一份 `target_qemu_test` 都是
+  7/7 PASS、`sentinel OK`。`sim` 单次要 ~57s（wasm 装载 + 推到前缀），
+  `--timeout` 至少给 120 否则会被误判成超时；`qemu` 单次 ~0.2s（读流式 console）。
+- 产品镜像 `target_qemu` 的 console 在 sim 与 QEMU 上**逐字节相同**：
+  31 字节，`==== Enter Main ====\n\033[2K\rOSZ$ `，两侧 md5 均为
+  `9ce00304bab384e08cb1d0ba2faf3982`。
+
+> ⚠️ **已知缺陷（未修）：`--backend qemu` 会偶发卡死。**
+> 绕过 runner 直接 `qemu-system-riscv32 ... -nographic` 也能复现，
+> 25 次里 4 次卡住，每次都停在 `[SZTEST] case_begin ipc.event_or_clean`
+> 之后不再吐字节。gdb/QMP 现场：tick 中断仍在正常触发（`mtime` 在走、
+> `mtimecmp` 持续重装、sortlink 里的任务反复重新挂 1ms 超时），卡住的
+> 任务是 `tsk_state=0x8`（只剩 PENDING）且不在 sortlink 上，idle 在
+> `wfi` 里空转 —— 即「1ms 超时唤醒后没被调度」。同一份 ELF 走
+> `--backend sim` 连跑 10 次全过，所以不是 wasm 平台的问题。
+> 怀疑点在 `kernel/struct/sortlink/src/sortlink.c` 的插入 delta 语义与
+> `inner_task_check_timeout` 的 `g_need_preemp` 消费时机。
+> 见到 `[runner] 超时` 先重跑一次再判红，别把它当作用例回归。
 
 ## 三个镜像的分工
 
