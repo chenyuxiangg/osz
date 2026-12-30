@@ -1,11 +1,12 @@
 #ifndef __SEM_H__
 #define __SEM_H__
+#include "err.h"
 #include "comm.h"
 #include "ipc.h"
 
 typedef osz_ipc_t osz_sem_t;
 
-#define SEM_BASE_ERR                                (0x00030000)
+#define SEM_BASE_ERR                          (OSZ_E(OSZ_SS_SEM, 0))   /* 子系统 SEM；低位基址改由编码宏生成，只剩低位空位，子码仍可直接 | */
 #define SEM_CREATE_OUTTER_NOT_NULL_ERR              (SEM_BASE_ERR | 0x1)
 #define SEM_CREATE_OUTTER_MALLOC_FAIL_ERR           (SEM_BASE_ERR | 0x2)
 #define SEM_DELETE_NULL_OBJ_ERR                     (SEM_BASE_ERR | 0x3)

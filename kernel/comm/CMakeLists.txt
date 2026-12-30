@@ -3,6 +3,7 @@ define_module(
     TYPE STATIC
     SOURCES 
         src/object.c
+        src/err.c
         src/strtoul.c
     ASM_SOURCES
         src/assert.S
@@ -12,6 +13,8 @@ define_module(
         ${COMPILER_GLOBAL_INCLUDE}
     PRIVATE_DEFINITIONS
         ${OSZ_CFG_MACRO}
+    PRIVATE_DEPENDENCIES
+        arch_riscv
     PUBLIC_DEPENDENCIES
         k_struct_dl
 )

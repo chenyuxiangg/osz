@@ -141,3 +141,33 @@ void_t osz_msleep(uint64_t msec)
 > c. **注意**：当前是靠 `dlink_del_node` 置 NULL 的语义"意外兜住"。若先按 struct v2.0.1 把摘链改成自环而不改遍历方式，此循环会变成死循环（`pos->next == pos`）。两者必须同批修。
 > d. **实际修法（S0）**：三个 delete 的遍历改为"先取 next 再摘链"（`pos = x->next; while (pos && pos != head) { next = pos->next; ...; pos = next; }`）。这个写法对"置 NULL"和"自环"两种摘链语义都成立，所以 S2 改 dlink 时这里不用再动。
 > e. **取证方式值得一提**：修复前跑 `ipc.delete_wakes_all` 不是断言失败，而是**整机挂死到 runner 180 s 超时**——第二个等待者永远不会醒，它在 `WAIT_FOREVER` 上把系统钉住了。这类缺陷用"等断言失败"的直觉去测是测不出来的，只能靠超时兜底。
+7. [B018]【S1 已修】shell 把 32 bit 错误码存进 8 bit 位域，高位静默丢失。
+
+> a. `kernel/shell/include/shell.h` 里 `shell_err_code` 是 `UINT32 shell_err_code : 8`，还与
+>    `shell_cur_char` 挤在同一个 8 bit union 里。
+> b. 旧约定下所有 `SHELL_*_ERR` 都是 `0x0 | code`（基址为 0，实际只用到低 8 位），所以这个
+>    位域**碰巧**够用，缺陷从未显形。
+> c. S1.1 把子系统基址改成 `(ss << 16)` 之后立刻暴露：`SHELL_BUFFER_FULL_ERR` 变成
+>    `0x000B0001`，存进 8 bit 后截成 `1`，编译器只给 `-Woverflow` 警告，运行期错误码彻底失真。
+>    换言之，这个位域一直是个定时炸弹，只是需要一个"错误码变宽"的契机来引爆。
+> d. **修法**：把 `shell_err_code` 从 union 里摘出来、改成独立的 `UINT32` 字段；`shell_cur_char`
+>    保持 8 bit 且位置不变。两者语义无关，代码里也**从不**同时读取，所以拆开是安全的。
+>    比"把位域加宽到 32 bit"更小，也不改变 `shell_cur_char` 的偏移。
+> e. **教训**：改错误码宽度这类"看起来只是改常量"的变更，必须全量重编译并**读警告**。
+>    `-Woverflow` 是唯一的线索，如果门禁只检查"编译成功"而不看警告，就会带着失真的
+>    错误码上线。
+
+8. [B019]【S1 已修】宿主测试框架无法为「纯头文件模块」建目标：链接必失败。
+
+> a. `test/unit/CMakeLists.txt` 的 `add_osz_test` 只在给了 OSZ 源文件时才 `add_osz_host_lib`，
+>    但 `target_link_libraries` 无条件链接 `${_lib_name}`，于是纯头文件模块（常量表、宏、
+>    只有 inline 的 API）报 `cannot find -losz_host_xxx`。
+> b. 这直接卡住了 S1.2 的测法：`OSZ_E` 编解码是纯宏，没有 .c 可测，按旧框架根本编不出用例。
+> c. 更隐蔽的一点：`add_osz_test` 的**第一个位置参数是唯一的测试源**，后面全部当 OSZ 源码。
+>    把第二个 `.cpp` 传进来会被编进静态库、却**不注册任何用例** —— gtest 照样打印
+>    `PASSED`，是彻底静默的假绿。S1.3 一开始就踩了这个坑（`ErrSlot` 全部用例凭空消失）。
+> d. **修法**：`_osz_link_libs` 仅在 `_osz_srcs` 非空时包含 `${_lib_name}`；并把这条约束
+>    写进 `err/CMakeLists.txt` 的注释，按能力边界拆成两个可执行（`test_err_code` /
+>    `test_err_slot`）。
+> e. **教训**：gtest 的 `PASSED` 只说明"已注册的用例全过了"，不说明"用例都在"。
+>    新增测试后必须核对用例数（`--gtest_list_tests` 或 `RUN` 行数），否则少跑一半也看不出来。

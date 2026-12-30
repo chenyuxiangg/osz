@@ -1,5 +1,6 @@
 #ifndef __BESTFIT_H__
 #define __BESTFIT_H__
+#include "err.h"
 
 #include "ztype.h"
 #include "dlink.h"
@@ -85,7 +86,7 @@ typedef struct {
 #define MEM_NODE_PREV(node)             ((MEM_NODE_INFO *)((UINT8 *)(node) - MEM_NODE_GET_PREV_SPAN(node)))
 
 /* ---- 错误码（仅在内部函数中使用，对外 API 仍返回指针/NULL） ---- */
-#define MEM_BASE_ERR                (0x00020000U)
+#define MEM_BASE_ERR                          (OSZ_E(OSZ_SS_MEM, 0))   /* 子系统 MEM；低位基址改由编码宏生成，只剩低位空位，子码仍可直接 | */
 #define MEM_IS_NULL_ERR             (MEM_BASE_ERR | 0x01U)
 #define MEM_SIZE_INVALID_ERR        (MEM_BASE_ERR | 0x02U)
 #define MEM_NO_FREE_BLK_ERR         (MEM_BASE_ERR | 0x03U)

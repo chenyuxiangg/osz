@@ -1,7 +1,8 @@
 #ifndef __INNER_SOFTTIMER_ERR_H__
 #define __INNER_SOFTTIMER_ERR_H__
+#include "err.h"
 
-#define SOFTTIMER_BASE_ERR                          (0x50)
+#define SOFTTIMER_BASE_ERR                          (OSZ_E(OSZ_SS_SWT, 0))   /* 子系统 SWT；低位基址改由编码宏生成，只剩低位空位，子码仍可直接 | */
 #define SOFTTIMER_CHECK_FUNC_ERR                    (SOFTTIMER_BASE_ERR | 0x1)
 #define SOFTTIMER_CHECK_NAME_ERR                    (SOFTTIMER_BASE_ERR | 0x2)
 #define SOFTTIMER_CHECK_TIMEOUT_ERR                 (SOFTTIMER_BASE_ERR | 0x3)

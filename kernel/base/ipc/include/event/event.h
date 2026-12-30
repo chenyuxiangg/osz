@@ -1,5 +1,6 @@
 #ifndef __EVENT_NEW_H__
 #define __EVENT_NEW_H__
+#include "err.h"
 #include "comm.h"
 #include "ipc.h"
 
@@ -11,7 +12,7 @@ typedef enum __osz_events_op_t{
     EVENT_FLAG_CLEAN = 4,
 } osz_events_op_t;
 
-#define EVENT_BASE_ERR                              (0x00020000)
+#define EVENT_BASE_ERR                          (OSZ_E(OSZ_SS_EVENT, 0))   /* 子系统 EVENT；低位基址改由编码宏生成，只剩低位空位，子码仍可直接 | */
 #define EVENT_READ_EVENTS_NULL_ERR                  (EVENT_BASE_ERR | 0x1)
 #define EVENT_READ_EVENTS_OBJ_NOT_IPC_ERR           (EVENT_BASE_ERR | 0x2)
 #define EVENT_READ_EVENTS_OBJ_NOT_USED_ERR          (EVENT_BASE_ERR | 0x3)

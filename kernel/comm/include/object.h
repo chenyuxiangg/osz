@@ -1,5 +1,6 @@
 #ifndef __OBJECT_H__
 #define __OBJECT_H__
+#include "err.h"
 #include "ztype.h"
 #include "dlink.h"
 #include "qualifer.h"
@@ -58,7 +59,7 @@ typedef struct __osz_obj_t {
     uint8_t name[OSZ_CFG_OBJ_NAME_MAX_LENS];
 } osz_obj_t;
 
-#define OBJECT_BASE_ERR                             (0x00010000)
+#define OBJECT_BASE_ERR                          (OSZ_E(OSZ_SS_OBJECT, 0))   /* 子系统 OBJECT；低位基址改由编码宏生成，只剩低位空位，子码仍可直接 | */
 #define OBJECT_MOD_EMPTY_ERR                        (OBJECT_BASE_ERR | 0x1)
 #define OBJECT_MOD_ID_OVER_ERR                      (OBJECT_BASE_ERR | 0x2)
 #define OBJECT_IS_NULL_ERR                          (OBJECT_BASE_ERR | 0x3)

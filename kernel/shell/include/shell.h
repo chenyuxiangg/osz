@@ -57,10 +57,16 @@ typedef struct {
     FIFO *fifo;
     UINT32 buf_cur_size : 10;
     UINT32 shell_capcity : 11;
-    union {
-        UINT32 shell_err_code : 8;
-        UINT32 shell_cur_char : 8;
-    };
+    /*
+     * shell_cur_char 与 shell_err_code 原先共用同一个 8 bit 位域 union，这是
+     * 旧约定「错误码只有低 8 位」的遗留。错误码改成 (ss << 16) | code 之后，
+     * 8 bit 装不下：SHELL_BUFFER_FULL_ERR 会被截成 1（高位静默丢失，编译器
+     * 只给 -Woverflow 警告），错误码彻底失真。两者语义无关、代码里也从不
+     * 同时读取，所以拆成独立字段 —— 比把位域加宽到 32 bit 更小，也不会
+     * 改变 shell_cur_char 的偏移。
+     */
+    UINT32 shell_cur_char : 8;
+    UINT32 shell_err_code;
     UINT32 shell_state : 3;
     CHAR *shell_buf_cursor;
     CMD_NODE *cur_cmd;

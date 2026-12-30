@@ -1,12 +1,13 @@
 #ifndef __MUTEX_H__
 #define __MUTEX_H__
+#include "err.h"
 
 #include "comm.h"
 #include "ipc.h"
 
 typedef osz_ipc_t osz_mutex_t;
 
-#define MUTEX_BASE_ERR                                (0x00040000)
+#define MUTEX_BASE_ERR                          (OSZ_E(OSZ_SS_MTX, 0))   /* 子系统 MTX；低位基址改由编码宏生成，只剩低位空位，子码仍可直接 | */
 #define MUTEX_CREATE_OUTTER_NOT_NULL_ERR              (MUTEX_BASE_ERR | 0x1)
 #define MUTEX_CREATE_OUTTER_MALLOC_FAIL_ERR           (MUTEX_BASE_ERR | 0x2)
 #define MUTEX_DELETE_NULL_OBJ_ERR                     (MUTEX_BASE_ERR | 0x3)
