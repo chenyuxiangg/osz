@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSZ 基线快照（S0.2）</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2027;--muted:#5c6675;--line:#e2e6ec;--accent:#145c9e;--accent-soft:#e8f0f9;--red:#c0392b;--red-soft:#fdeeec;--green:#1d7a54;--green-soft:#e9f5ef;--amber:#a05a00;--amber-soft:#fdf3e4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}.wrap{max-width:1080px;margin:0 auto;padding:0 22px 72px}header.hero{background:linear-gradient(135deg,#123c63 0%,#145c9e 55%,#1c7a9c 100%);color:#fff;padding:44px 0 38px;margin-bottom:26px}header.hero .wrap{padding-bottom:0}.hero h1{font-size:1.9rem;margin:0 0 10px;letter-spacing:.5px;font-weight:650}.hero .sub{font-size:1.02rem;opacity:.9;margin:0 0 18px}.meta{display:flex;flex-wrap:wrap;gap:8px 10px;font-size:.82rem;opacity:.92}.meta span{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);padding:3px 10px;border-radius:999px}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}.kpi{border:1px solid var(--line);border-radius:10px;background:#fbfcfe;padding:12px;text-align:center}.kpi b{display:block;font-size:1.35rem;color:var(--accent)}.kpi span{font-size:.78rem;color:var(--muted)}.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:26px}.toc h3{margin:0 0 10px;font-size:.95rem;color:var(--muted);letter-spacing:.08em}.toc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 18px}.toc a{color:var(--accent);text-decoration:none;font-size:.9rem;padding:2px 0;display:block}.toc a:hover{text-decoration:underline}section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 28px;margin-bottom:22px}section h2{font-size:1.18rem;margin:0 0 6px;padding-left:12px;border-left:4px solid var(--accent);line-height:1.5}section h2 .no{color:var(--accent);margin-right:6px}section h3{font-size:1.02rem;margin:24px 0 8px;color:#243044}section p{margin:10px 0}.lead{color:var(--muted);font-size:.94rem;margin:-2px 0 14px;padding-left:12px}.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:14px 0}table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px}th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}th{background:#eef2f7;font-weight:600;color:#26313f;white-space:nowrap}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f1f3f6;border:1px solid #e4e8ee;border-radius:5px;padding:1px 5px;font-size:.86em;color:#24313f}pre{background:#f6f8fa;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:14px 0}pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.68}.note{background:var(--accent-soft);border-left:4px solid var(--accent);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.redline{background:var(--red-soft);border-left:4px solid var(--red);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.redline b{color:var(--red)}.ok{background:var(--green-soft);border-left:4px solid var(--green);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.warn{background:var(--amber-soft);border-left:4px solid var(--amber);padding:12px 16px;margin:16px 0;border-radius:0 10px 10px 0;font-size:.93rem}.badge{display:inline-block;font-size:.74rem;padding:2px 8px;border-radius:999px;border:1px solid;margin-left:8px;vertical-align:middle}.b-done{color:var(--green);border-color:#b9dfcb;background:#effaf3}.b-open{color:var(--amber);border-color:#e8d3ac;background:#fdf8ee}.b-risk{color:var(--red);border-color:#f1c6c1;background:#fdf1ef}.svgbox{border:1px solid var(--line);border-radius:12px;background:#fbfcfd;padding:12px;margin:18px 0}.svgbox figcaption{font-size:.82rem;color:var(--muted);text-align:center;margin-top:6px}svg{display:block;width:100%;height:auto}ul,ol{margin:10px 0 10px 20px}li{margin:5px 0}.sig{background:#f6f8fa;border:1px solid var(--line);padding:10px 14px;margin:12px 0;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.84rem;white-space:pre-wrap;overflow-x:auto}.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:10px}
+@media(max-width:820px){.toc .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){body{font-size:15px}.wrap{padding:0 14px 48px}header.hero{padding:30px 0 26px}.hero h1{font-size:1.45rem}section{padding:20px 16px;border-radius:12px}section h2{font-size:1.06rem}table{font-size:.82rem;min-width:460px}.toc .grid{grid-template-columns:1fr}pre{padding:11px 12px}.kpis{grid-template-columns:1fr 1fr}}@media print{body{background:#fff}.wrap{padding-bottom:0}.note,.redline,.ok,.warn,.svgbox,.toc,.kpi{break-inside:avoid}pre{break-inside:auto}tr,td,th{break-inside:avoid}h2,h3{break-after:avoid}section{break-inside:auto;border:none;padding:0;margin-bottom:0}header.hero{padding:20px 0 16px;margin-bottom:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}a{color:inherit;text-decoration:none}.foot{font-size:.72rem}}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wrap"><h1>OSZ 基线快照（S0.2）</h1><p class="sub"></p><div class="meta"></div></div></header>
+<div class="wrap">
+<div class="kpis"><div class="kpi"><b>—</b><span>未设置指标</span></div></div>
+<div class="toc"><h3>目录</h3><div class="grid"><a href="#m1">01 镜像体积（`target_qemu`）</a><a href="#m2">02 关键符号尺寸（`nm --size-sort -S`）</a><a href="#m3">03 栈用量（`-fstack-usage`）</a><a href="#m4">04 内存布局</a><a href="#m5">05 功能基线（门禁用）</a><a href="#m6">06 复现命令</a><a href="#m7">07 待补采集（当前 UNKNOWN）</a></div></div>
+<section id="m1"><h2><span class="no">01</span>镜像体积（`target_qemu`）</h2>
+<p class="lead"><code>riscv-none-elf-size -A build/targets/qemu_virt/target_qemu</code></p>
+<div class="tbl-wrap"><table><thead><tr><th>段</th><th>CMake (B)</th><th>Make (B)</th><th>说明</th></tr></thead><tbody><tr><td><code>.text</code></td><td>47080 (0xb7e8)</td><td>47424 (0xb940)</td><td>含 shell / dfx / 全部已启用驱动</td></tr><tr><td><code>.rodata</code></td><td>1429</td><td>1249</td><td></td></tr><tr><td><code>.init</code></td><td>48</td><td>48</td><td></td></tr><tr><td><code>.data</code>（含 <code>.sdata/.srodata</code>）</td><td>128</td><td>192</td><td></td></tr><tr><td><code>.data.kernel.init</code></td><td>17572</td><td>17572</td><td>模块静态池与初始化表都落在这里</td></tr><tr><td><code>.bss</code>（含 <code>.sbss</code>）</td><td>8860</td><td>8859</td><td>逐变量列出，因 <code>-fdata-sections</code> 各占一节</td></tr><tr><td><code>.stack</code></td><td>5132</td><td>5140</td><td>启动栈类，见 §3</td></tr><tr><td><code>.heap</code></td><td>0</td><td>0</td><td>堆在 <code>.bss</code> 之上一段独立区间，见 §4</td></tr></tbody></table></div>
+<p><b>CMake 侧 <code>.text + .rodata + .init + .data + .data.kernel.init</code> = 56257 B ≈ 54.9 KiB</b>。 这是 S6「裁剪」阶段的起点数字；裁剪态变体（不含 shell/dfx）当前<b>尚未采集</b>，记为 <code>UNKNOWN</code>。</p>
+<p><b>两套构建的 344 B <code>.text</code> 差异归因</b>：其中 328 B 已定位为 make 侧独有的 <code>-fPIC -static</code>（会为 <code>exception_handler</code>、<code>main</code> 等生成 GOT 间接寻址与重定位桩， 实测 cmake 加 <code>-fPIC -static</code> 后 <code>.text</code> 从 <code>0xb7e8</code> 涨到 <code>0xb930</code>）；剩余 16 B 为 <code>-fno-builtin -nostdinc</code>（make）与 <code>-ffreestanding</code>（cmake）的语义差， 当前记为 <code>UNKNOWN</code>，不影响符号集一致性判据。</p>
+</section><section id="m2"><h2><span class="no">02</span>关键符号尺寸（`nm --size-sort -S`）</h2>
+<div class="tbl-wrap"><table><thead><tr><th>符号</th><th>实测</th><th>折算单元素</th><th>架构目标</th><th>差额</th></tr></thead><tbody><tr><td><code>g_tasks</code></td><td>896 B</td><td><b>56 B / TCB</b>（16 个）</td><td>44 B</td><td>−12 B</td></tr><tr><td><code>g_task_pri_queues</code></td><td>256 B</td><td>8 B / 优先级（32 级）</td><td>未规定</td><td>—</td></tr><tr><td><code>g_static_events_grp</code></td><td>400 B</td><td><b>40 B / 对象</b>（10 个）</td><td>28 B</td><td>−12 B</td></tr><tr><td><code>g_is_positive_schechule</code></td><td>1 B</td><td>BOOL</td><td>—</td><td>—</td></tr></tbody></table></div>
+<p><b>为什么只看到 events 的静态池</b>：<code>g_static_sem_grp</code> / <code>g_static_mutex_grp</code> 在 <code>target_qemu</code> 里被 <code>-Wl,--gc-sections</code> 整体回收了（应用没用到 sem/mutex）。这不代表它们不存在，而是说明<b>当前镜像不能用来度量这两个模块的体积</b>。 度量时须用 <code>target_qemu_test</code>（挂载了 IPC 用例）或临时引用一次。</p>
+<p><code>g_tasks</code> 56 B 与架构文档 §12 的"现状 56 B → 目标 44 B"完全吻合，可作为重构的对照基准。</p>
+</section><section id="m3"><h2><span class="no">03</span>栈用量（`-fstack-usage`）</h2>
+<h3>3.1 单函数静态栈帧 Top 5</h3>
+<div class="note">采集方式：<code>cmake -DCMAKE_C_FLAGS="... -fstack-usage"</code> 单独构建到 <code>build-su/</code>，共 28 个 <code>.su</code> 文件。 注意必须在 flags 里<b>完整保留</b> <code>-march=rv32g -mabi=ilp32d</code>，否则 ABI 不一致直接编译失败。</div>
+<h3>3.2 按文件汇总（帧大小之和 / 函数数）</h3>
+<div class="tbl-wrap"><table><thead><tr><th>字节</th><th>位置</th><th>函数号</th></tr></thead><tbody><tr><td>176</td><td><code>kernel/debug/src/printf.c</code></td><td>L12</td></tr><tr><td>160</td><td><code>kernel/debug/src/printf.c</code></td><td>L15</td></tr><tr><td>144</td><td><code>kernel/debug/src/printf.c</code></td><td>L15</td></tr><tr><td>128</td><td><code>kernel/debug/src/printf.c</code></td><td>L15</td></tr><tr><td>112</td><td><code>kernel/debug/src/printf.c</code></td><td>L15</td></tr></tbody></table></div>
+<p><b>结论：栈消耗前五名全部来自 <code>printf</code> 家族</b>。这直接支撑架构 G4「日志精简」的优先级——格式化走查表而不是递归下降，是四个栈类能收紧到 8K/2K/1K 的前提。</p>
+<h3>3.3 与四个栈类的关系</h3>
+<div class="tbl-wrap"><table><thead><tr><th>文件</th><th>帧和 (B)</th><th>函数数</th></tr></thead><tbody><tr><td><code>kernel/base/task/src/task.c</code></td><td>1584</td><td>41</td></tr><tr><td><code>kernel/debug/src/printf.c</code></td><td>1488</td><td>20</td></tr><tr><td><code>kernel/shell/src/shell.c</code></td><td>1072</td><td>33</td></tr><tr><td><code>kernel/base/softtimer/src/softtime.c</code></td><td>576</td><td>14</td></tr><tr><td><code>kernel/base/mem/bestfit/src/bestfit.c</code></td><td>448</td><td>13</td></tr><tr><td><code>kernel/base/ipc/src/event/event.c</code></td><td>448</td><td>10</td></tr><tr><td><code>kernel/base/ipc/src/mutex/mutex.c</code></td><td>432</td><td>10</td></tr><tr><td><code>kernel/base/ipc/src/sem/sem.c</code></td><td>416</td><td>9</td></tr><tr><td><code>kernel/drivers/uart/src/hal/hal_uart.c</code></td><td>400</td><td>9</td></tr><tr><td><code>arch/riscv/src/csr.c</code></td><td>352</td><td>11</td></tr></tbody></table></div>
+<div class="note">"帧和"是各函数静态帧之和，<b>不是</b>单次调用的栈峰值（峰值要叠加调用链）。本表用于横向找热点，不能直接当栈需求用；真正的峰值需求需在 §3.3 按调用链核算，当前 <code>UNKNOWN</code>。</div>
+<p>架构规定启动栈 8K / IRQ 2K / 异常 1K（第三类待 S3 拆分）。当前实测 <code>.stack</code> = 5144 B（0x1418），落在启动栈 8K 预算内，<b>余量 3048 B</b>。IRQ 栈与异常栈目前<b>不存在独立段</b>，两者共用启动栈——这正是 S3「上下文拆分」要解决的问题，也是本快照里最重要的"负数"：<b>现在无法度量中断路径的真实栈深，因为根本没有独立的 IRQ 栈</b>。</p>
+</section><section id="m4"><h2><span class="no">04</span>内存布局</h2>
+<p class="lead"><code>riscv-none-elf-objdump -h</code>：</p>
+<div class="tbl-wrap"><table><thead><tr><th>段</th><th>起始</th><th>大小</th></tr></thead><tbody><tr><td><code>.text</code></td><td><code>0x80000000</code></td><td>0xcba8</td></tr><tr><td><code>.data</code></td><td><code>0x84000000</code></td><td>0x60</td></tr><tr><td><code>.data.kernel.init</code></td><td><code>0x84000060</code></td><td>0x44a4</td></tr><tr><td><code>.bss</code></td><td><code>0x84004504</code></td><td>0xd04</td></tr><tr><td><code>.stack</code></td><td><code>0x84005208</code></td><td>0x1418</td></tr></tbody></table></div>
+<p>堆区由链接脚本符号界定：<code>__system_heap_start = 0x84006620</code>，<code>__system_heap_end = 0x88000000</code>， 即<b>堆上限约 63.9 MB</b>（QEMU virt 的 RAM 末端减去已用区间）。这是 bestfit 的整个可分配空间。</p>
+</section><section id="m5"><h2><span class="no">05</span>功能基线（门禁用）</h2>
+<div class="tbl-wrap"><table><thead><tr><th>项</th><th>实测</th><th>命令</th></tr></thead><tbody><tr><td>宿主单测</td><td><b>8/8 目标 PASS，100% tests passed</b></td><td><code>./test/runtest.sh</code>（dlink / err_code / err_slot / mem / mem_debug / object / sortlink / strtoul）</td></tr><tr><td>板上系统级测试</td><td><b>19/19 PASS，fail=0，crash=0，skip=0，约 80 ms</b></td><td><code>python3 test/sys/runner/run_systest.py --backend qemu</code></td></tr><tr><td>用例清单</td><td>boot.registry_nonempty / shell.cmd_table / err.shell_cmd_registered / err.shell_render_format / err.shell_render_truncates / err.shell_cmd_dumps_slots / err.slot_on_target / dfx.task_cmd_no_arg_safe / ipc.event_or_clean / ipc.event_wait_forever / ipc.delete_static_no_free / ipc.delete_wakes_all / mem.alloc_free_roundtrip / task.delete_bad_id_keeps_irq / task.delete_running_self / task.delete_sleeping / task.create_bad_params / task.create_delete_roundtrip / task.current_identity</td><td>同上</td></tr><tr><td>两套构建符号集</td><td><b>CMake 334 / Make 335，差集仅 <code>_GLOBAL_OFFSET_TABLE_</code>（make 独有）</b></td><td>`nm --defined-only &lt;elf&gt; \</td><td>awk '{print $3}' \</td><td>sort<code> 后 </code>comm -3`</td></tr></tbody></table></div>
+<p><b>重构期间这些数字必须保持不降</b>。任何阶段结束时若 <code>8/8</code> 或 <code>19/19</code> 掉了， 或符号集出现差集（<code>_GLOBAL_OFFSET_TABLE_</code> 除外），该阶段不算完成。</p>
+</section><section id="m6"><h2><span class="no">06</span>复现命令</h2>
+<pre><code># 0) 环境（或直接跑 ./construct/check.sh，它会自行解析）
+. /workspaces/toolchain/osz/env.sh
+
+# 1) 一键门禁：宿主单测 + 板上测试
+./construct/check.sh
+
+# 2) 镜像体积与符号尺寸
+./construct/build_cmake.sh target_qemu
+riscv-none-elf-size -A build/targets/qemu_virt/target_qemu
+riscv-none-elf-nm --size-sort -S build/targets/qemu_virt/target_qemu | tail -20
+
+# 2b) 两套构建对照（判据是符号集，不是 .text 数字）
+./construct/build_make.sh all          # → output/image/osz.elf
+for f in build/targets/qemu_virt/target_qemu output/image/osz.elf; do
+    riscv-none-elf-nm --defined-only "$f" | awk '{print $3}' | sort &gt; "/tmp/$(basename $f).sym"
+done
+comm -3 /tmp/target_qemu.sym /tmp/osz.elf.sym   # 期望只输出 _GLOBAL_OFFSET_TABLE_
+
+# 3) 栈用量（独立构建，不污染主 build 目录）
+cmake -S . -B build-su -DOSZ_TEST_BUILD=ON \
+  -DCMAKE_C_FLAGS="-march=rv32g -mabi=ilp32d -ffreestanding -nostdlib -g -fstack-usage"
+cmake --build build-su --target target_qemu -- -j"$(nproc)"
+for f in $(find build-su -name '*.su'); do sed "s|$PWD/||" "$f"; done \
+  | awk -F'\t' '{split($1,a,":"); printf "%s\t%s\t%s\n",$2,a[1],a[3]}' | sort -rn | head -20</code></pre>
+<p><code>build-su/</code> 已在 <code>.gitignore</code> 的 <code>build*/</code> 覆盖范围内，不会进版本库。</p>
+</section><section id="m7"><h2><span class="no">07</span>待补采集（当前 UNKNOWN）</h2>
+<div class="tbl-wrap"><table><thead><tr><th>项</th><th>为什么需要</th><th>计划</th></tr></thead><tbody><tr><td>中断路径真实栈深</td><td>无独立 IRQ 栈，现在测不出</td><td>S3 拆栈后补</td></tr><tr><td>上下文切换耗时</td><td>S3 门禁是「≤ +5%」，没有基线就无从判断</td><td>S1 完成后用 sim 计数器补</td></tr><tr><td>裁剪态镜像体积</td><td>S6 的减法对照基准</td><td>S6 前补</td></tr><tr><td>静态池在"全模块启用"下的总量</td><td>架构 §12 算出 41.4 KB vs 标称 32 KB，需实测确认</td><td>S5 前补</td></tr></tbody></table></div>
+<div class="note">这张表是本文最重要的部分：<b>没测的项写在这里，而不是在别处写一句"应该够用"</b>。</div>
+</section>
+<p class="foot">由 doc/kernel_doc/tools/md2html.py 从 基线快照.md 生成，请勿手工编辑本文件。<br>OSZ 内核 · OSZ 基线快照（S0.2）</p>
+</div>
+</body>
+</html>

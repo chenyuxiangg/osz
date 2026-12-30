@@ -97,7 +97,7 @@ grep -l "实施与验证" doc/kernel_doc/*/*.html | wc -l                 # -&gt
 <p>不是就不报。</p>
 <p>配套：<code>OSZ_ERR_RAISE(e)</code> 宏的注释里写清了这条边界，避免后续有人"顺手"把 所有 <code>return;</code> 都包上。</p>
 <p>#### 7.4.1 已完成：S1.1 / S1.2 / S1.3 / S1.5（实测）</p>
-<p>四片已落地并通过门禁（<code>gtest</code> 8 个目标全绿、<code>systest(qemu)</code> 19/19）。 两套构建的<b>符号集完全一致</b>（385 个已定义符号，仅差 make 的 <code>_GLOBAL_OFFSET_TABLE_</code>，源自 make 侧独有的 <code>-fPIC</code>），<code>.text</code> 仍有 <code>0xb7e8</code>(cmake) vs <code>0xb940</code>(make) 的 0.3 KB 差异，原因同上，见 §7.4.2。</p>
+<p>四片已落地并通过门禁（<code>gtest</code> 8 个目标全绿、<code>systest(qemu)</code> 19/19）。 两套构建的<b>符号集完全一致</b>（334 vs 335，唯一差集是 make 独有的 <code>_GLOBAL_OFFSET_TABLE_</code>）；<code>.text</code> 仍有 <code>0xb7e8</code>(cmake) vs <code>0xb940</code>(make) 的 344 B 差异，其中 328 B 已归因为 make 侧独有的 <code>-fPIC</code>，剩 16 B 记为 <code>UNKNOWN</code>。详见 §7.4.2 与 <code>基线快照.md</code> §7。</p>
 <p><b>S1.1 实际做法与计划的三处差异</b></p>
 <ol><li><b>不是"新增编号表"，而是"把既有基址替换成编码宏"</b>。现状是错误码格式<b>已经是</b></li></ol>
 <p><code>(ss&lt;&lt;16)|code</code>，只是基址由各模块各写各的。所以最小改动面是：把 10 个 <code>*_BASE_ERR</code> 的定义从硬编码字面量改成 <code>OSZ_E(OSZ_SS_X, 0)</code>，<b>所有子码定义与 调用点一行都不用改</b>（<code>BASE | code</code> 在基址低位全空时与 <code>BASE + code</code> 等价）。</p>
