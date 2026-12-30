@@ -502,8 +502,6 @@ uint32_t osz_task_wait(uint64_t timeout)
     if (timeout == 0) {
         return TASK_NO_WAIT_ERR;
     }
-    uint16_t tid = osz_get_current_tid();
-    uint32_t intsave = 0;
     if (timeout == WAIT_FOREVER) {
         os_schedule();
         return TASK_WAIT_WAKE_UP_ERR;

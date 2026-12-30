@@ -17,14 +17,16 @@ STATIC SOFTTIMER_WORKER *inner_get_next_swt_woker(void_t)
 {
     DLINK_NODE *pos = NULL;
     SOFTTIMER_WORKER *woker = NULL;
-    // EVENT_CB ecb = {
-    //     .event_op = EVENT_OP_OR | EVENT_OP_CLR,
-    //     .event_wait = 
-    // }
-    // if (!DLINK_EMPTY(&g_swt_work_queue)) {
-    //     pos = g_swt_work_queue.next;
-    //     woker = STRUCT_ENTRY(SOFTTIMER_WORKER, link, pos);
-    // }
+
+    /*
+     * TODO(S1)：工作队列取节点的逻辑被整段注释掉，本函数恒返回 NULL，
+     * 导致 inner_swtmr_entry 永远拿不到可执行的工作项（只会 while(1) 空转）。
+     * 目前该任务创建后从未 osz_task_resume，停在 PENDING，所以这段空转
+     * 尚未真正跑起来；一旦有人给软定时器任务补上 resume，它会变成
+     * 一个占满 CPU 的死循环。纤程/事件化改造属 S1「静默失败治理」范围，
+     * 届时一并处理，这里只去掉无用的注释残骸。
+     */
+    (VOID)pos;
     return woker;
 }
 

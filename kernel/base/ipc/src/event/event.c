@@ -172,15 +172,19 @@ uint32_t osz_events_write(osz_events_t *events, uint32_t event_set)
             return EVENT_WRITE_WAIT_TASK_ERR;
         }
         uint16_t tid = osz_get_task_id_by_task_cb(task);
-        uint32_t recv_event = 0;
+        /*
+         * 写方只负责「条件满足就唤醒」，不记录接收到的位：被唤醒的读方在
+         * osz_events_read 里用 events->field.events & event_set 自己重算。
+         * 原先这里算出 recv_event 却从不使用（-Wunused-but-set-variable），
+         * 现已去掉；「区分超时唤醒与事件唤醒」以及 CLEAN 的生效时机仍是
+         * 未定义行为，统一放到 S2 IPC 改造里定契约（见 event.c 顶部 TODO）。
+         */
         if ((TASK_EVENT_OP(tid) & EVENT_FLAG_AND) == EVENT_FLAG_AND) {
             if ((TASK_EVENT_WAIT(tid) & events->field.events) == TASK_EVENT_WAIT(tid)) {
-                recv_event = TASK_EVENT_WAIT(tid);
                 osz_task_wake(tid);
             }
         } else if ((TASK_EVENT_OP(tid) & EVENT_FLAG_OR) == EVENT_FLAG_OR) {
             if ((TASK_EVENT_WAIT(tid) & events->field.events) != 0) {
-                recv_event = TASK_EVENT_WAIT(tid) & events->field.events;
                 osz_task_wake(tid);
             }
         }
