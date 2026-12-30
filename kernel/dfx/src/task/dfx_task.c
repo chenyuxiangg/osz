@@ -24,12 +24,31 @@ void_t inner_show_task_info(uint16_t task_id)
 }
 
 // extern API
-void_t dfx_get_task_info(uint32_t argc, uint8_t **argv[])
+void_t dfx_get_task_info(uint32_t argc, CHAR *argv[])
 {
+    /*
+     * argc 是**命令名之外**的参数个数（shell 的 parse 阶段从命令名之后开始
+     * 计数）：裸 `task` 是 0，`task 3` 是 1。
+     *
+     * 这里曾经写成"argc>1 才拒绝、然后无条件解 argv[0]"，于是裸 `task` 在
+     * argc==0 时直接解引用 NULL（argv 本身就是 NULL）—— 板上表现为
+     * mcause=0x5 load access fault，整个内核被打停。用法本意是"不带参数
+     * 就列全部任务"，正好与 DFX_TASK_ALL_TASK 分支一致。
+     */
     if (argc > 1) {
         return;
     }
-    uint32_t task_id = strtoul((const char*)argv[0], NULL, 16);
+
+    uint32_t task_id = DFX_TASK_ALL_TASK;
+
+    if (argc == 1) {
+        /* argv 只在有参数时才非空；strtoul 拿到 NULL 同样会崩 */
+        if ((argv == NULL) || (argv[0] == NULL)) {
+            return;
+        }
+        task_id = strtoul((const char *)argv[0], NULL, 16);
+    }
+
     uint32_t start_task_id = task_id;
     uint32_t end_task_id = start_task_id + 1;
     if ((task_id != DFX_TASK_ALL_TASK) && (task_id >= OSZ_CFG_TASK_LIMIT)) {

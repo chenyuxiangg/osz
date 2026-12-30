@@ -15,6 +15,20 @@ CMD_PARAMS cmd_node_##cmd_ SECTION_STATIC_CMD = { \
     .argc = max_argc_, \
 };
 
+/*
+ * 命令回调。**argc 语义是跨模块契约，务必按这一节理解**：
+ *
+ *   argc  = 命令名**之外**的参数个数。裸 `err` 传 0，`err foo` 传 1。
+ *           （由 shell.c 的 parse 阶段逐段计数得出；不要按"含命令名"理解。）
+ *   argv  = 参数数组，argv[0] 是第一个参数。**argc==0 时 argv 为 NULL**，
+ *           实现必须判空 —— 这里踩过两次：`err` 永远走进 usage 分支、
+ *           `task` 直接 strtoul(NULL) 把内核打停（见 bugs.md B023/B024）。
+ *
+ * REGISTER_STATIC_CMD 的第三个参数是**能接收的参数上限**（max_argc），
+ * 不是 argc 的初值。注意 shell 目前只把前 max_argc 个参数写进 argv，
+ * 但 cur_argc 会照实累加 —— 所以 argc 可能**大于** argv 里实际可存的个数，
+ * 实现里别拿 argc 当数组长度用。
+ */
 typedef void (*CMD_CALLBACK_FUNC)(UINT32 argc, CHAR *argv[]);
 
 typedef enum {
@@ -80,5 +94,14 @@ SHELL_STATE shell_get_state(VOID);
 VOID shell_set_state(SHELL_STATE state);
 VOID shell_write_fifo(CHAR c);
 UINT32 shell_read_fifo(VOID);
+
+/*
+ * `err` 命令的一行渲染（S1.5）。
+ *
+ * 单独暴露是为了能在板上用例里逐字断言输出格式 —— 直接对着 UART 打印的话，
+ * "格式对不对"只能靠人眼看，门禁记不住。空槽/越界槽返回 0 且 buf 被清空。
+ * 返回值为写入 buf 的字符数（不含结尾 '\0'）。
+ */
+UINT32 shell_err_render_slot(INT32 owner, CHAR *buf, UINT32 size);
 
 #endif

@@ -3,6 +3,7 @@ define_module(
     TYPE STATIC
     SOURCES 
         src/shell.c
+        src/cmd_err.c
     PUBLIC_INCLUDES 
         ./include
     PRIVATE_INCLUDES
@@ -18,4 +19,5 @@ define_module(
         k_drv_uart
         k_base_task
         k_base_mem
+        k_comm
 )

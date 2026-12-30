@@ -209,3 +209,62 @@ void_t osz_msleep(uint64_t msec)
 > c. **修法**：`DEL_SWT_NOT_USED` 改为 0x7，新增 `SOFTTIMER_SWT_ID_OVER_ERR` 用 0x8。
 > d. **教训**：S1.1 只解决了"跨模块"这一层；子码唯一性是**模块内**的独立问题，
 >    需要单独核对。补一条静态检查思路：同一头文件里 `BASE_ERR | 0xNN` 的 NN 不得重复。
+
+12. [B023]【S1.5 已修】shell 命令的 `argc` 语义被两处实现按"含命令名"理解，
+    导致 `err` 从未打印过槽、`test` 无法单跑用例。
+
+> a. shell 的 parse 阶段从**命令名之后**开始计数：裸 `err` 传进来是 `argc==0`，
+>    `err foo` 是 1（`cmd_err.c` 已实测核对）。
+> b. `cmd_err.c` 第一版写成 `if (argc > 1) usage;` 并让用例调 `cmd_func(1, NULL)`——
+>    正好落在 usage 分支，于是 `err` 一个槽都没打过，用例却全绿（它只断言了"不崩"）。
+> c. `test/sys/harness/src/cmd.c` 的 `tc_cmd_handler` 写成 `argc<=1` 列列表、取
+>    `argv[1]`，按新语义永远走"列列表"分支：现场想单跑一条用例拿 FAIL 证据时，
+>    得到的是一张用例清单。
+> d. **修法**：两处都改为"`argc==0` 无参 / `argv[0]` 是第一个参数"，并补
+>    `argv==NULL`、`argv[0]==NULL` 判空；`err` 的渲染抽出 `shell_err_render_slot`
+>    以便对输出**逐字断言**，不再让"格式对不对"依赖人眼看 UART。
+> e. **教训**：命令回调的 `(argc, argv)` 是一份**跨模块契约**，但没有任何一处
+>    把它写进头文件注释，于是每个命令作者各自猜。已把契约写进 `shell.h` 的
+>    `shell_err_render_slot` 附近与各命令实现的首段注释。另一个更贵的教训是：
+>    **"调用不崩"不是"功能可用"**——第一版用例正是被这个假判据放过的。
+
+13. [B024]【S1.5 已修】`task` 命令不带参数时解引用 NULL，板上直接 load access fault
+    把内核打停。
+
+> a. `dfx_get_task_info` 原有逻辑：`argc > 1` 就 return，然后**无条件**
+>    `strtoul((const char *)argv[0], NULL, 16)`。
+> b. 裸 `task` 进来是 `argc==0 && argv==NULL`，`strtoul(NULL)` 立刻访存越界。
+>    实测 QEMU 上 `mcause=0x5`（load access fault），整个系统停摆，用户只是
+>    想看一眼任务列表。
+> c. 顺带：头文件签名写成"uint8_t 双星 + argv[]"（即三级指针），注册时靠强转才编过，
+>    调用方也得跟着转 —— 类型错一层就是在邀请别人解错指针。
+> d. **修法**：无参即 `DFX_TASK_ALL_TASK`（列全部，本来就是设计意图）；有参时
+>    先判 `argv`/`argv[0]`；签名统一为 `CHAR *argv[]`，与 `CMD_CALLBACK_FUNC` 对齐，
+>    去掉强转。补板上用例 `dfx.task_cmd_no_arg_safe`（覆盖 argc=0/1/2 与越界 id），
+>    并用回退法验证**先红后绿**：旧实现 CRASH、新实现 PASS。
+> e. **教训**：这条缺陷宿主单测永远抓不到（宿主没有 shell、没有 `.osz_cmd` 段，
+>    也没有"argv 可能为 NULL"这个真实契约）。命令类接口必须至少有一条**板上**
+>    用例真的把命令调一遍，且要覆盖"参数最少"这个最容易越界的形态。
+
+14. [B025]【S1.5 已修】两套构建装配漂移：CMake 产品镜像比 Make 小 8.5 KB，
+    `task` 命令在 CMake 镜像里根本不存在。
+
+> a. `construct/cmake/global_var.cmake` 的 `OSZ_KERNEL_MODULES` 漏了
+>    `k_dfx` / `k_base_swt` / `k_drv_timer` / `k_base_trap`，而
+>    `construct/make/comm.mk` 的 `MODULES_$(OSZ_CFG_*)` 受 Kconfig 控制、四个都在。
+>    两份装配表是同一件事的两种写法，没有任何机制保证它们一致。
+> b. CMake 侧还少了 `-ffunction-sections -fdata-sections`（链接时却带
+>    `--gc-sections`，于是只能整块丢 `.o`，无法按函数粒度回收），以及
+>    `-u cmd_node_task` 的等效物（静态命令靠 `.osz_cmd` 段 + KEEP 被发现，但 KEEP
+>    只作用于已进入链接的输入节）。
+> c. 后果不是"镜像小一点"，而是**两套构建产出的不是一个系统**，而
+>    "两套构建 `.text` 一致"这条基线判据会被静默绕过 —— 前几轮提交信息里
+>    写的"一致"就是错的。
+> d. **修法**：模块表补齐并注明"必须与 comm.mk 一一对应"；C 编译选项补
+>    `-ffunction-sections -fdata-sections`；链接选项补 `-Wl,-u,cmd_node_task`。
+>    修后两套构建**符号集完全一致**（385 个已定义符号，仅差 make 独有的
+>    `_GLOBAL_OFFSET_TABLE_`，源自 make 的 `-fPIC`），`.text` 仍有 0.3 KB 差异，
+>    同源。
+> e. **教训**：基线判据不能只用"数字相等"。本次改用 `nm --defined-only | sort`
+>    的**符号集比对**才发现真实差距是"缺了一整个模块"，而 `.text` 差 8.5 KB
+>    只是它的表象。数字相等也可能是"两边都编错了同样的东西"。
