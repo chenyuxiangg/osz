@@ -151,11 +151,13 @@ if [ "${RUN_SYSTEST}" -eq 1 ]; then
     banner "板上系统级测试（--backend ${BACKEND}）"
     ELF="build-test/targets/qemu_virt/test/target_qemu_test"
 
+    build_ok=1
     if [ "${DO_BUILD}" -eq 1 ]; then
         # build_cmake.sh 会回显真实产物路径，这里以它的回显为准
         if ! ./construct/build_cmake.sh systest 2>&1 | tee /tmp/osz_systest_build.log | tail -3; then
             STEPS+=("systest 构建: FAIL")
             FAILED+=("systest-build")
+            build_ok=0
         fi
         built="$(sed -n 's/^Built: //p' /tmp/osz_systest_build.log | tail -1)"
         if [ -n "${built}" ] && [ -f "${built}" ]; then
@@ -163,7 +165,11 @@ if [ "${RUN_SYSTEST}" -eq 1 ]; then
         fi
     fi
 
-    if [ ! -f "${ELF}" ]; then
+    # 构建失败就直接短路：镜像还是上一次的，跑出来的 PASS 是假绿。
+    # （这坑真的踩过：新用例编译不过，runner 拿旧 ELF 跑出 10/10 PASS。）
+    if [ "${build_ok}" -eq 0 ]; then
+        STEPS+=("systest(${BACKEND}): SKIP（构建失败，不跑旧镜像）")
+    elif [ ! -f "${ELF}" ]; then
         echo "Error: 找不到测试镜像 ${ELF}（先去掉 --no-build 让它构建）" >&2
         STEPS+=("systest: FAIL（无镜像）")
         FAILED+=("systest-elf")

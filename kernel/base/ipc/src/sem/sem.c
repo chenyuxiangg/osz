@@ -9,6 +9,9 @@ osz_sem_t g_static_sem_grp[OSZ_SEM_STATIC_MAX_CNT] = { 0 };
 
 STATIC uint32_t module_sem_init(void_t)
 {
+    /* 登记静态池范围：删除时需要据此判断对象是不是 .bss 里的池槽，
+     * 从而决定「回挂 free 链表」还是「osz_free 堆内存」（B012）。 */
+    object_register_pool(OSZ_MOD_SEM, g_static_sem_grp, sizeof(g_static_sem_grp[0]), OSZ_SEM_STATIC_MAX_CNT);
     for (int i = 0; i < OSZ_SEM_STATIC_MAX_CNT; ++i) {
         osz_obj_t *obj = (osz_obj_t *)&g_static_sem_grp[i];
         uint32_t ret = object_init(obj, OSZ_MOD_SEM);
@@ -151,14 +154,27 @@ uint32_t osz_sem_delete(osz_sem_t *sem)
     osz_list_t *pos = NULL;
     uint32_t intsave = 0;
     ARCH_INT_LOCK(intsave);
-    // 考虑后续增加标识说明唤醒原因为删除sem
-    DLINK_FOREACH(pos, &(sem->pend_list)) {
+    /* 遍历时 osz_task_wake 会把当前节点从 pend_list 摘掉，而 dlink_del_node
+     * 会把 pos->next 置 NULL，DLINK_FOREACH 的条件随即读到 NULL 直接结束 ——
+     * 于是只有第一个等待者被唤醒，其余永久停在 PENDING，既不唤醒也不超时
+     * （B017）。这里先取 next 再摘链，保证遍历不依赖「摘链后 next 变 NULL」
+     * 这个偶然行为：将来 dlink 改成自环（struct v2.0.1）也不会变成死循环。 */
+    pos = sem->pend_list.next;
+    while ((pos != NULL) && (pos != &(sem->pend_list))) {
+        osz_list_t *next = pos->next;
         osz_task_t *task = STRUCT_ENTRY(osz_task_t, tsk_list_pending, pos);
         uint16_t tid = osz_get_task_id_by_task_cb(task);
+        // 考虑后续增加标识说明唤醒原因为删除sem
         osz_task_wake(tid);
+        pos = next;
     }
     ARCH_INT_UNLOCK(intsave);
-    osz_free(sem);
+    /* 静态池对象回挂槽位，动态对象才释放堆（B012） */
+    BOOL need_heap_free = TRUE;
+    (void)object_retire((osz_obj_t *)sem, &need_heap_free);
+    if (need_heap_free) {
+        osz_free(sem);
+    }
     sem = NULL;
     return OS_OK;
 }

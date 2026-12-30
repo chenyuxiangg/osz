@@ -42,6 +42,28 @@ typedef void_t (*task_callback_t)(void_t *data);
     ARCH_INT_UNLOCK(intSave); \
 } while(0)
 
+/*
+ * tsk_state 语义契约（架构点名的既有缺陷，此处先固化语义，重构留到 S2）
+ * ---------------------------------------------------------------------------
+ * 这个 8 bit 字段同时承担了两件事，而两件事的取值范围并不同构：
+ *
+ *   ① **对象存活**：FREE 表示 TCB 已回收到 g_freelist，可以被复用。
+ *   ② **调度状态**：RUNNING / READY / PENDING / BLOCKING 描述「它在哪个队列上」。
+ *
+ * 由此产生三条必须遵守的规则，违反任意一条都会出现「状态说 A、实际在 B」：
+ *
+ *   R1. 它是**位组合**，不是枚举。阻塞等待的常见值是 PENDING|BLOCKING(0x18)。
+ *       因此禁止 `switch (TASK_STATE(tid))` 精确匹配 —— 分支会全部落到 default。
+ *       判断一律用按位与，例如 (state & TSK_FLAG_BLOCKING) == TSK_FLAG_BLOCKING。
+ *   R2. tsk_list_* 是 union：同一时刻只挂在 free / pending / ready 之一，
+ *       而 blocking 是独立的 sortlink。所以「摘链」必须先 sortlink 后 union 节点。
+ *   R3. FREE 与其它位**互斥**。把 FREE 与调度位同时置位，等于「这块 TCB 已可被
+ *       复用」和「它还在某个队列里」同时成立 —— osz_delete_task 的自删除路径
+ *       正是这种组合的来源（先把自己标 FREE 并释放栈，再由调度器保存上下文）。
+ *
+ * 这三条目前靠调用点自觉维持，没有类型层面的保证；S2 拆成
+ * `alive:1 + sched_state:3` 两个字段后，R3 将由类型本身排除。
+ */
 typedef enum __osz_task_flags_t {
     TSK_FLAG_FREE       = 1,
     TSK_FLAG_RUNNING    = 2,
@@ -100,7 +122,7 @@ typedef struct __osz_task_t {
     uint32_t              tsk_stack_size : 16;
     uint32_t              tsk_priority : 16;
     void_t                *data;                      // usually, this filed use to tsk_entry params. if task is used param, this field life must be keeping to task end, suggest defined with malloc.
-    uint32_t              tsk_state : 8;              // type osz_task_flags_t
+    uint32_t              tsk_state : 8;              // 位域标志组合，见下方“tsk_state 语义契约”
     uint32_t              tsk_stack_attr : 1;         // task stack attrubute, like: static mem or dynamic mem.
     uint32_t              tsk_reserve : 23;           // reserve field, used to keep osz_task_t align to 32bit.
     union {

@@ -42,6 +42,13 @@ typedef struct __osz_module_t {
     uint32_t reserv: 24;
     osz_list_t used_obj_list;
     osz_list_t free_obj_list;
+    /* 静态对象池的边界，由各模块在静态池初始化时登记。
+     * 用来判断「这个对象是不是池里的」——删除时据此决定要不要 osz_free。
+     * 不能用 obj_list.next 是否为 NULL 来猜：那依赖 dlink 删除后的具体形态，
+     * 一旦 dlink 改成自环（struct v2.0.1 的计划），判断就会静默失效。 */
+    uintptr_t pool_base;
+    uint32_t  pool_stride;
+    uint32_t  pool_count;
 } osz_module_t;
 
 typedef struct __osz_obj_t {
@@ -64,6 +71,18 @@ typedef struct __osz_obj_t {
 
 uint32_t object_init(osz_obj_t *obj, osz_module_enum_t module_id);
 uint32_t get_free_obj(osz_module_enum_t module_id, osz_obj_t **outter_obj);
+
+/* 登记某模块静态对象池的范围（在池初始化时调用一次） */
+void_t   object_register_pool(osz_module_enum_t module_id, void *base,
+                              uint32_t stride, uint32_t count);
+/* 判断对象是否落在该模块登记的静态池里 */
+BOOL     object_is_static(osz_obj_t *obj);
+
+/*
+ * 遗忘一个对象：静态对象回挂模块 free 链表（不再 osz_free），动态对象交给调用方释放。
+ * *need_heap_free 返回调用方是否仍需 osz_free。见 object.c 的说明。
+ */
+uint32_t object_retire(osz_obj_t *obj, BOOL *need_heap_free);
 
 extern osz_module_t g_modules[OSZ_MOD_MAX];
 

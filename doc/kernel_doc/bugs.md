@@ -105,11 +105,16 @@ void_t osz_msleep(uint64_t msec)
 
 > 来源：架构梳理（`doc/kernel_doc/特性进展与开发计划.md` §4.2）。均为静态阅读定位、尚未跑出失败用例，修复时需先按 TDD 补用例再改。编号顺延 B012。
 
-1. [B012]静态创建的 IPC 对象被删除后会泄漏池槽，且错误被静默吞掉。
+1. [B012]【S0 已修】静态创建的 IPC 对象被删除后会泄漏池槽，且错误被静默吞掉。
 
 > a. `osz_sem_delete`/`osz_events_delete`/`osz_mutex_delete` 无条件 `osz_free(obj)`，但 `osz_*_init` 返回的是 `g_static_*_grp[i]` 这类静态池地址；`osz_free` 内部 `inner_validate_ptr` 判越界返回 `MEM_BOUNDARY_OVERFLOW_ERR`，而 `osz_free` 返回 `VOID` 且 `(VOID)` 显式忽略错误（`kernel/base/mem/src/mem.c`）。
 > b. 同时 `obj_list` 未从 `used_obj_list` 摘除、也未回挂 `free_obj_list`，连删 `OSZ_*_STATIC_MAX_CNT` 次后该模块 `osz_*_init` 全部返回 `ALL_USED`。
 > c. 应修于对象底座阶段：delete 只对 `IPC_DYNAMIC_CREATE` 释放堆，其余走 `object retire`。
+> d. **实际修法（S0）**：没有按 c 用 `ipc_create_type` 判断，而是新增"静态池登记"——
+>    `object_register_pool()` 在三个模块初始化时登记池范围，`object_is_static()`
+>    按地址+步长判断，`object_retire()` 据此决定回挂还是交还堆。理由：判断依据应该是
+>    "这块内存在哪"，而不是"调用方是怎么创建的"——后者可以被绕过（静态池地址交给
+>    `*_create` 之类），前者是物理事实。回归用例 `ipc.delete_static_no_free`。
 
 2. [B013]`osz_sem_create` 未校验出参指针本身。
 
@@ -129,8 +134,10 @@ void_t osz_msleep(uint64_t msec)
 > a. `osz_sem_detach`/`osz_mutex_detach` 无条件 `dlink_insert_tail(&module->free_obj_list, ...)`，动态创建的堆对象会被塞进静态池空闲链，下次 `init` 会把堆地址当池槽发出去。
 > b. `osz_sem_delete`/`osz_events_delete`/`osz_mutex_delete` 只 `osz_free`，从不 `dlink_del_node(&obj->supper.obj_list)`，`used_obj_list` 留下指向已释放内存的悬垂节点。
 
-6. [B017]删除/分离带多个等待者的 IPC 时只唤醒第一个等待者。
+6. [B017]【S0 已修】删除/分离带多个等待者的 IPC 时只唤醒第一个等待者。
 
 > a. `sem.c`/`event.c`/`mutex.c` 的 delete/detach 均用 `DLINK_FOREACH(pos, &pend_list)` 遍历，循环体内 `osz_task_wake(tid)` 会把 `pos` 从同一链表摘下，`dlink_del_node` 随即将 `pos->next` 置 NULL，循环条件读到 NULL 立即退出。
 > b. 第 2 个及之后的等待者永远停在 PENDING，既不被唤醒也不超时。
 > c. **注意**：当前是靠 `dlink_del_node` 置 NULL 的语义"意外兜住"。若先按 struct v2.0.1 把摘链改成自环而不改遍历方式，此循环会变成死循环（`pos->next == pos`）。两者必须同批修。
+> d. **实际修法（S0）**：三个 delete 的遍历改为"先取 next 再摘链"（`pos = x->next; while (pos && pos != head) { next = pos->next; ...; pos = next; }`）。这个写法对"置 NULL"和"自环"两种摘链语义都成立，所以 S2 改 dlink 时这里不用再动。
+> e. **取证方式值得一提**：修复前跑 `ipc.delete_wakes_all` 不是断言失败，而是**整机挂死到 runner 180 s 超时**——第二个等待者永远不会醒，它在 `WAIT_FOREVER` 上把系统钉住了。这类缺陷用"等断言失败"的直觉去测是测不出来的，只能靠超时兜底。

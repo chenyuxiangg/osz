@@ -23,6 +23,17 @@ void tc_report_case_begin(const osz_test_case_t *c)
     if (c == NULL) {
         return;
     }
+    /*
+     * lifecycle 以可选后缀上报，不新增协议行：
+     *   [SZTEST] case_begin suite.name
+     *   [SZTEST] case_begin suite.name expect_fail
+     * 老 runner 用正则 `case_begin (\S+)` 解析，多一个词不影响匹配；
+     * 新 runner 据此把 FAIL/CRASH 折成 XFAIL、把 PASS 折成 XPASS。
+     */
+    if ((c->lifecycle & TC_LIFECYCLE_EXPECTED_FIX) != 0) {
+        printf("[SZTEST] case_begin %s.%s expect_fail\n", c->suite, c->name);
+        return;
+    }
     printf("[SZTEST] case_begin %s.%s\n", c->suite, c->name);
 }
 

@@ -18,6 +18,9 @@
 
 #include <gtest/gtest.h>
 
+#include <utility>
+#include <vector>
+
 extern "C" {
 #include "sortlink.h"
 #include "dlink.h"
@@ -252,6 +255,115 @@ TEST(SortLink, DeleteLastEntryKeepsHeadInfinity) {
     // 0xFFFFFFFF + 1 wraps to 0 -> the tick handler would treat the
     // sentinel as a due task and spin forever holding the interrupt lock.
     EXPECT_EQ(PSORTLINK_TIMEOUT(&head), 0xFFFFFFFFu);
+}
+
+// ---------------------------------------------------------------------------
+// 欠账用例（S0.3）：极端插入 / 删除重插的属性检查
+//
+// 背景：特性进展与开发计划 §S0.3 记了一条「sortlink 极端插入」，但一直没有
+// 用例说清「极端」的具体形态。这里用确定性伪随机序列把三条不变量钉住：
+//   1. 任意「插入 → 删除 → 再插入」序列之后，遍历出的**绝对触发时刻**必须
+//      严格非降（delta 累加出来的时刻就是真实到期时刻）；
+//   2. 遍历出的 (节点, 绝对时刻) 多重集必须与独立模型完全一致（不丢不重不错位）；
+//   3. 遍历必须在有限步内结束（不发生成环）。
+// 刻意包含大量重复 timeout 与「删中间再插同值」—— 最容易暴露
+// `iter == head` 被误判成「插到头」以及删除时 delta 折叠错误的形态。
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct SortLinkModel {
+    // 独立于实现的参考模型：按绝对时刻升序维护 (节点, 绝对时刻)
+    std::vector<std::pair<SORT_LINK *, unsigned>> items;
+
+    void insert(SORT_LINK *p, unsigned abs) {
+        size_t pos = items.size();
+        for (size_t k = 0; k < items.size(); ++k) {
+            if (abs < items[k].second) { pos = k; break; }
+        }
+        items.insert(items.begin() + static_cast<long>(pos), {p, abs});
+    }
+
+    bool erase(SORT_LINK *p) {
+        for (size_t k = 0; k < items.size(); ++k) {
+            if (items[k].first == p) {
+                items.erase(items.begin() + static_cast<long>(k));
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+// 遍历实际链表、累加 delta 得到绝对时刻，与模型逐项比对
+static ::testing::AssertionResult matches_model(const SORT_LINK &head,
+                                               const SortLinkModel &m) {
+    SORT_LINK *items[16] = {nullptr};
+    const int n = collect(head, items, 16);
+    if (static_cast<size_t>(n) != m.items.size()) {
+        return ::testing::AssertionFailure()
+               << "条目数不一致: 实际 " << n << " 期望 " << m.items.size();
+    }
+    unsigned acc = 0;
+    for (int i = 0; i < n; ++i) {
+        acc += PSORTLINK_TIMEOUT(items[i]);
+        const auto idx = static_cast<size_t>(i);
+        if (items[i] != m.items[idx].first) {
+            return ::testing::AssertionFailure() << "第 " << i << " 项节点不一致";
+        }
+        if (acc != m.items[idx].second) {
+            return ::testing::AssertionFailure()
+                   << "第 " << i << " 项绝对时刻不一致: 实际 " << acc
+                   << " 期望 " << m.items[idx].second;
+        }
+    }
+    return ::testing::AssertionSuccess();
+}
+
+}  // namespace
+
+TEST(SortLink, RandomInsertDeleteResortProperty) {
+    unsigned seed = 0x9E3779B9u;
+    SORT_LINK pool[8]{};
+
+    for (int trial = 0; trial < 200; ++trial) {
+        SORT_LINK head{};
+        sortlink_init(&head);
+        SortLinkModel m;
+        bool live[8] = {false};
+
+        for (int op = 0; op < 32; ++op) {
+            seed = seed * 1103515245u + 12345u;
+            const int idx = static_cast<int>((seed >> 16) % 8);
+            const unsigned kind = (seed >> 8) % 3;
+
+            if ((kind == 2) && !m.items.empty()) {
+                const size_t k = (seed >> 4) % m.items.size();
+                SORT_LINK *victim = m.items[k].first;
+                ASSERT_EQ(sortlink_delete(&head, victim), OS_OK);
+                for (int q = 0; q < 8; ++q) {
+                    if (&pool[q] == victim) { live[q] = false; }
+                }
+                ASSERT_TRUE(m.erase(victim));
+            } else if (!live[idx]) {
+                unsigned to;
+                if (kind == 0) {
+                    to = 1 + (seed >> 12) % 3;      // 大量重复小值
+                } else if (kind == 1) {
+                    to = 1 + (seed >> 12) % 200;    // 大范围
+                } else {
+                    to = 1;                          // 恒为 1：最压 delta 连续折叠
+                }
+                PSORTLINK_TIMEOUT(&pool[idx]) = to;
+                ASSERT_EQ(sortlink_insert(&head, &pool[idx]), OS_OK);
+                live[idx] = true;
+                m.insert(&pool[idx], to);
+            }
+
+            SCOPED_TRACE(::testing::Message() << "trial=" << trial << " op=" << op);
+            ASSERT_TRUE(matches_model(head, m));
+        }
+    }
 }
 
 }  // namespace
