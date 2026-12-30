@@ -4,6 +4,31 @@
 osz_module_t g_modules[OSZ_MOD_MAX];
 STATIC osz_rt_context_t g_rt_context = { 0 };
 
+/*
+ * 访问器：公开头文件不再直接摸内部变量（见 object.h 的说明）。
+ * 越界一律返回"空"的安全值，调用方拿到的要么是真值、要么是明确的无效值，
+ * 不会读到数组外的内存。
+ */
+uint32_t object_rt_context(void)
+{
+    return (g_rt_context.is_on_int == 0) ? g_rt_context.tid : g_rt_context.hwi;
+}
+
+osz_list_t *object_module_free_list_head(osz_module_enum_t module_id)
+{
+    if (module_id >= OSZ_MOD_MAX) {
+        return NULL;
+    }
+    return &(g_modules[module_id].free_obj_list);
+}
+
+osz_list_t *object_free_obj_node(osz_module_enum_t module_id)
+{
+    osz_list_t *head = object_module_free_list_head(module_id);
+
+    return (head == NULL) ? NULL : head->next;
+}
+
 STATIC uint32_t module_init(void_t)
 {
     uint32_t mod = 0;
@@ -28,7 +53,7 @@ uint32_t object_init(osz_obj_t *obj, osz_module_enum_t module_id)
         return OBJECT_MOD_ID_OVER_ERR;
     }
     dlink_init(&(obj->obj_list));
-    obj->owner = CURRENT_RT_CONTEXT;
+    obj->owner = object_rt_context();
     obj->module = &(g_modules[module_id]);
     return OS_OK;
 }
@@ -47,8 +72,10 @@ uint32_t get_free_obj(osz_module_enum_t module_id, osz_obj_t **outter_obj)
     if (module_id >= OSZ_MOD_MAX) {
         return OBJECT_MOD_ID_OVER_ERR;
     }
-    osz_list_t *node = FREE_OBJ_NODE(module_id);
-    if (node == MODULE_FREE_LIST_HEAD(module_id)) {
+    osz_list_t *head = object_module_free_list_head(module_id);
+    osz_list_t *node = object_free_obj_node(module_id);
+
+    if ((head == NULL) || (node == NULL) || (node == head)) {
         *outter_obj = NULL;
         return OBJECT_FREE_OBJ_ALL_USED_ERR;
     }
@@ -74,6 +101,9 @@ void_t object_register_pool(osz_module_enum_t module_id, void *base,
                             uint32_t stride, uint32_t count)
 {
     if (module_id >= OSZ_MOD_MAX || base == NULL) {
+        /* 登记失败会让后面的 object_is_static 全部判错（把池对象当堆对象），
+         * 这条错误留在槽里才能在事后定位到"池没登记上"。 */
+        (void)OSZ_ERR_RAISE(OBJECT_MOD_ID_OVER_ERR);
         return;
     }
     g_modules[module_id].pool_base   = (uintptr_t)base;

@@ -184,3 +184,53 @@ TEST_F(ErrSlot, SlotAccessIsBoundsChecked) {
     EXPECT_EQ(osz_err_slot(OSZ_ERR_SLOTS + 100), nullptr);
     EXPECT_TRUE(osz_err_slot_is_empty(nullptr));
 }
+
+// ---------------------------------------------------------------------------
+// S1.4：注入点（身份 / 时间）
+//
+// err.c 不提供兜底定义，板上有 err_port.c、宿主有 err_host_stub.c。这里验证
+// 注入点确实被用上 —— 否则"每条错误都记在 SYS 名下"这种退化不会有任何报错。
+// ---------------------------------------------------------------------------
+
+extern "C" {
+void osz_err_test_set_owner(int32_t owner);
+void osz_err_test_set_now_ms(uint32_t ms);
+}
+
+TEST_F(ErrSlot, CurrentOwnerComesFromInjectionPoint) {
+    // OSZ_ERR_CURRENT 必须解析成注入点给的身份，而不是固定归 SYS
+    osz_err_test_set_owner(3);
+    (void)osz_err_raise(OSZ_ERR_CURRENT, E_MEM_1);
+
+    EXPECT_EQ(osz_err_slot(3)->first_err, E_MEM_1);
+    EXPECT_TRUE(osz_err_slot_is_empty(osz_err_slot(OSZ_ERR_SYS)))
+        << "有身份时不该再落到 SYS 槽";
+
+    // 换成 ISR 身份，应记在 ISR 槽
+    osz_err_test_set_owner(OSZ_ERR_ISR);
+    (void)osz_err_raise(OSZ_ERR_CURRENT, E_TASK_7);
+    EXPECT_EQ(osz_err_slot(OSZ_ERR_ISR)->first_err, E_TASK_7);
+
+    osz_err_test_set_owner(0);
+}
+
+TEST_F(ErrSlot, FirstTimestampIsTheFirstErrorMoment) {
+    // 这条只有在时间可注入时才验证得了：旧版兜底恒返回 0，比较两个 0 永远通过
+    osz_err_test_set_now_ms(1000);
+    (void)osz_err_raise(0, E_MEM_1);
+    EXPECT_EQ(osz_err_slot(0)->first_ts, 1000u);
+
+    // 时间推进后继续报错，first_ts 必须还是首错那一刻
+    osz_err_test_set_now_ms(5000);
+    (void)osz_err_raise(0, E_MEM_4);
+    EXPECT_EQ(osz_err_slot(0)->first_ts, 1000u)
+        << "续报不能刷新 first_ts";
+
+    // 新的一代（clear 之后）才用新时刻
+    osz_err_clear(0);
+    osz_err_test_set_now_ms(9000);
+    (void)osz_err_raise(0, E_TASK_7);
+    EXPECT_EQ(osz_err_slot(0)->first_ts, 9000u);
+
+    osz_err_test_set_now_ms(0);
+}

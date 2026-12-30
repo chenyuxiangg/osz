@@ -66,9 +66,18 @@ typedef struct __osz_obj_t {
 #define OBJECT_FREE_OBJ_OUTTER_NOT_NULL_ERR         (OBJECT_BASE_ERR | 0x4)
 #define OBJECT_FREE_OBJ_ALL_USED_ERR                (OBJECT_BASE_ERR | 0x5)
 
-#define FREE_OBJ_NODE(mod_id)                       (g_modules[(mod_id)].free_obj_list.next)
-#define MODULE_FREE_LIST_HEAD(mod_id)               (&(g_modules[(mod_id)].free_obj_list))
-#define CURRENT_RT_CONTEXT                          (g_rt_context.is_on_int == 0 ? g_rt_context.tid : g_rt_context.hwi)
+/*
+ * 下面三个宏原先直接引用 object.c 里的 STATIC 变量（g_modules / g_rt_context）。
+ * 这等于让公开头文件依赖内部符号：任何一个 .c 想用它们都编不过，只是此前
+ * 恰好只有 object.c 自己在用，所以从没暴露。err_port.c 是第一个外部使用者，
+ * 一编译就炸（'g_rt_context' undeclared）。
+ *
+ * 改成访问器：内部变量继续留在 object.c 里，外部只经由函数拿值。顺带把
+ * FREE_OBJ_NODE / MODULE_FREE_LIST_HEAD 的越界索引也收进函数里判掉。
+ */
+uint32_t     object_rt_context(void);
+osz_list_t *object_free_obj_node(osz_module_enum_t module_id);
+osz_list_t *object_module_free_list_head(osz_module_enum_t module_id);
 
 uint32_t object_init(osz_obj_t *obj, osz_module_enum_t module_id);
 uint32_t get_free_obj(osz_module_enum_t module_id, osz_obj_t **outter_obj);

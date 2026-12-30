@@ -171,3 +171,41 @@ void_t osz_msleep(uint64_t msec)
 >    `test_err_slot`）。
 > e. **教训**：gtest 的 `PASSED` 只说明"已注册的用例全过了"，不说明"用例都在"。
 >    新增测试后必须核对用例数（`--gtest_list_tests` 或 `RUN` 行数），否则少跑一半也看不出来。
+
+9. [B020]【S1 已修】静态库里的 weak 兜底不按预期被覆盖，导致板上所有错误记在 SYS 名下。
+
+> a. err.c 给注入点（`osz_err_cur_owner` / `osz_err_now_ms`）自带
+>    `__attribute__((weak))` 默认实现，板上由 `err_port.c` 提供真实现。
+> b. 但两者同属 `libk_comm.a`：链接器拉入 err.o 之后，对这两个符号的引用立刻被
+>    **同一个目标文件里的 weak 定义**满足，于是 `err_port.o` 永远不被拉进链接。
+> c. 后果极其隐蔽：板上所有错误都记在 SYS 槽，`nm` 显示 `W osz_err_cur_owner`；
+>    编译、链接零警告，宿主用例全绿（宿主另有 stub），只有板上行为悄悄错了。
+> d. **修法**：err.c **只声明不定义**，产生真正的未定义引用，链接器必须去归档里
+>    找 `err_port.o`；宿主测试由 `test/unit/kernel/comm/err/err_host_stub.c` 提供
+>    等价实现。修后 `nm` 为 `T osz_err_cur_owner`。
+> e. **教训**：静态库里不要把 weak 当"可覆盖的默认实现"。要可覆盖就用函数指针
+>    显式注册，或者把兜底放到独立的、不会被同库成员满足的位置。验证手段是
+>    `nm` 看符号类型（T/W），不是"能编译能跑"。
+
+10. [B021]【S1 已修】公开头文件的宏引用模块内部 STATIC 变量，任何外部使用者都编不过。
+
+> a. `object.h` 的 `CURRENT_RT_CONTEXT`、`FREE_OBJ_NODE`、`MODULE_FREE_LIST_HEAD`
+>    直接引用 `object.c` 里的 `STATIC` 变量 `g_rt_context` / `g_modules`。
+> b. 宏在头文件里展开，外部 TU 看不到那些 STATIC 变量 —— 一用就报
+>    `'g_rt_context' undeclared`。此前恰好只有 `object.c` 自己在用，所以从未暴露。
+> c. `err_port.c` 作为第一个外部使用者立刻踩中。
+> d. **修法**：改成访问器函数 `object_rt_context()` / `object_free_obj_node()` /
+>    `object_module_free_list_head()`，并把越界索引判在函数里。
+> e. **教训**："公开宏"只要引用了非公开符号，它就是**假的公开**。宏没有接口边界，
+>    编译器也不会替你检查，只能靠"有没有第二个使用者"来发现 —— 这种缺陷会一直
+>    潜伏到第一个外部调用者出现的那天。
+
+11. [B022]【S1 已修】softtimer 同一模块内两个错误子码撞号。
+
+> a. `SOFTTIMER_CHECK_PARAMS_NULL_ERR` 与 `SOFTTIMER_DEL_SWT_NOT_USED_ERR` 都是
+>    `SOFTTIMER_BASE_ERR | 0x6`。
+> b. 子系统号统一之后，跨模块撞号已消除，但**同模块内**子码撞号同样让错误码失去
+>    区分度：排障时无法判断是"参数为空"还是"删除的定时器未使用"。
+> c. **修法**：`DEL_SWT_NOT_USED` 改为 0x7，新增 `SOFTTIMER_SWT_ID_OVER_ERR` 用 0x8。
+> d. **教训**：S1.1 只解决了"跨模块"这一层；子码唯一性是**模块内**的独立问题，
+>    需要单独核对。补一条静态检查思路：同一头文件里 `BASE_ERR | 0xNN` 的 NN 不得重复。

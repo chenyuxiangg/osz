@@ -18,6 +18,9 @@
 
 extern "C" {
 #include "err.h"
+/* B022 防线：这两个模块的错误码头文件用于「同模块内子码不撞号」检查 */
+#include "inner_softtimer_err.h"
+#include "inner_task_err.h"
 }
 
 namespace {
@@ -181,5 +184,83 @@ TEST(ErrCode, AllKnownCodesAreValidAndDecodable) {
         EXPECT_TRUE(osz_e_is_valid(s.code));
         EXPECT_EQ(OSZ_E_SS(s.code), s.ss);
         EXPECT_NE(OSZ_E_CODE(s.code), 0u);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// B022 的可执行防线：同模块内子码不得撞号
+//
+// 只写在文档里的规则迟早会失效。跨模块撞号已由子系统编号表解决，但模块**内部**
+// 的子码唯一性是另一个独立问题 —— softtimer 就出过两个 0x6。
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct CodeEntry {
+    const char *name;
+    uint32_t    value;
+};
+
+// 逐模块登记（新增错误码时只需追加到对应列表）
+std::vector<CodeEntry> SofttimerCodes() {
+    return {
+        {"CHECK_FUNC_ERR",          SOFTTIMER_CHECK_FUNC_ERR},
+        {"CHECK_NAME_ERR",          SOFTTIMER_CHECK_NAME_ERR},
+        {"CHECK_TIMEOUT_ERR",       SOFTTIMER_CHECK_TIMEOUT_ERR},
+        {"CHECK_TIMER_ATTR_ERR",    SOFTTIMER_CHECK_TIMER_ATTR_ERR},
+        {"CHECK_TIMER_INVALID_ERR", SOFTTIMER_CHECK_TIMER_INVALID_ERR},
+        {"CHECK_PARAMS_NULL_ERR",   SOFTTIMER_CHECK_PARAMS_NULL_ERR},
+        {"DEL_SWT_NOT_USED_ERR",    SOFTTIMER_DEL_SWT_NOT_USED_ERR},
+        {"SWT_ID_OVER_ERR",         SOFTTIMER_SWT_ID_OVER_ERR},
+    };
+}
+
+std::vector<CodeEntry> TaskCodes() {
+    return {
+        {"CREATE_CHECK_NAME_ERR",         TASK_CREATE_CHECK_NAME_ERR},
+        {"CREATE_CHECK_STACK_AGLIGN_ERR", TASK_CREATE_CHECK_STACK_AGLIGN_ERR},
+        {"CREATE_CHECK_STACK_SIZE_ERR",   TASK_CREATE_CHECK_STACK_SIZE_ERR},
+        {"INIT_TASK_MAX_NUM_INVALID_ERR", TASK_INIT_TASK_MAX_NUM_INVALID_ERR},
+        {"CREATE_TASK_OVER_LIMIT_ERR",    TASK_CREATE_TASK_OVER_LIMIT_ERR},
+        {"CREATE_CHECK_STACK_BASE_ERR",   TASK_CREATE_CHECK_STACK_BASE_ERR},
+        {"CREATE_CHECK_TASK_ENTRY_ERR",   TASK_CREATE_CHECK_TASK_ENTRY_ERR},
+        {"NO_WAIT_ERR",                   TASK_NO_WAIT_ERR},
+        {"WAIT_TIMEOUT_ERR",              TASK_WAIT_TIMEOUT_ERR},
+        {"WAIT_WAKE_UP_ERR",              TASK_WAIT_WAKE_UP_ERR},
+        {"WAKE_TASK_ID_NOT_EXIST",        TASK_WAKE_TASK_ID_NOT_EXIST},
+    };
+}
+
+void ExpectCodesUnique(const char *module, const std::vector<CodeEntry> &codes) {
+    for (size_t i = 0; i < codes.size(); ++i) {
+        EXPECT_TRUE(osz_e_is_valid(codes[i].value))
+            << module << "." << codes[i].name << " 不是合法错误码";
+        for (size_t j = i + 1; j < codes.size(); ++j) {
+            EXPECT_NE(codes[i].value, codes[j].value)
+                << module << " 内部撞号: " << codes[i].name
+                << " == " << codes[j].name << " (0x" << std::hex
+                << codes[i].value << ")";
+        }
+    }
+}
+
+}  // namespace
+
+TEST(ErrCode, SofttimerCodesAreUniqueWithinModule) {
+    ExpectCodesUnique("softtimer", SofttimerCodes());
+}
+
+TEST(ErrCode, TaskCodesAreUniqueWithinModule) {
+    ExpectCodesUnique("task", TaskCodes());
+}
+
+TEST(ErrCode, EveryCodeBelongsToItsOwnSubsystem) {
+    // 子码唯一还不够：还得确认每个码解回来是自己的子系统，
+    // 否则"换了基址但忘了改子码引用"这类错误一样会漏过去。
+    for (const auto &c : SofttimerCodes()) {
+        EXPECT_EQ(OSZ_E_SS(c.value), OSZ_SS_SWT) << c.name;
+    }
+    for (const auto &c : TaskCodes()) {
+        EXPECT_EQ(OSZ_E_SS(c.value), OSZ_SS_TASK) << c.name;
     }
 }

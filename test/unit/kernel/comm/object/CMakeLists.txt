@@ -17,8 +17,13 @@ set(OSZ_MODULE_INCLUDE_DIRS
     "${OSZ_KERNEL_DIR}/base/include"
 )
 
+# S1.4 之后 object.c 会在失败分支上报错误（OSZ_ERR_RAISE → osz_err_raise），
+# 所以必须把 err.c 一并链进来；err.c 的两个注入点（时间/身份）由 err 目录的
+# 宿主 stub 提供（err.c 刻意不自带兜底定义，理由见 err.c 的「注入点」一节）。
 add_osz_test(test_object
     test_object.cpp
     "${OSZ_KERNEL_DIR}/comm/src/object.c"
+    "${OSZ_KERNEL_DIR}/comm/src/err.c"
+    "${CMAKE_CURRENT_LIST_DIR}/../err/err_host_stub.c"
     "${OSZ_STRUCT_DIR}/double_link/src/dlink.c"
 )

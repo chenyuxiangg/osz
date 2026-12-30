@@ -154,6 +154,15 @@ void     osz_err_clear_all(void);
  */
 uint32_t osz_err_raise(int32_t owner, uint32_t err);
 
+/*
+ * 接入点：在**失败分支**上报一次，然后照常 return。
+ *
+ * 只该用在"这里确实出错了"的分支上。正常控制流（没有字符可读、缓冲区为空、
+ * 状态不符预期就跳过）**不要**用它 —— 那会把错误槽灌满噪声，真出事时反而
+ * 看不出首错。判据就一句：这个分支意味着调用方的请求没被满足吗？
+ */
+#define OSZ_ERR_RAISE(e)    osz_err_raise(OSZ_ERR_CURRENT, (uint32_t)(e))
+
 /* 只读访问：读取某个执行体的槽（bounds 检查，越界返回 OSZ_ERR_BAD_CONTEXT） */
 const osz_err_slot_t *osz_err_slot(int32_t owner);
 

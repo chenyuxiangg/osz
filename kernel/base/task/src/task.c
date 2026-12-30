@@ -280,12 +280,16 @@ void_t osz_delete_task(uint32_t task_id)
     TASK_INT_LOCK(&intSave);
     if (task_id >= OSZ_CFG_TASK_LIMIT) {
         /* 提前返回也必须解锁：ARCH_INT_UNLOCK 是把保存的 mstatus 写回去，
-         * 漏掉它等于把 MIE 永久清零，系统从此再也不响应 tick。 */
+         * 漏掉它等于把 MIE 永久清零，系统从此再也不响应 tick。
+         * 注意 raise 要放在解锁**之后**：它内部有自己的临界区，
+         * 嵌套关中断虽然能工作，但会让"谁负责解锁"这件事变得难读。 */
         TASK_INT_UNLOCK(intSave);
+        (void)OSZ_ERR_RAISE(TASK_WAKE_TASK_ID_NOT_EXIST);
         return;
     }
     if (TASK_STATE(task_id) == TSK_FLAG_FREE) {
         TASK_INT_UNLOCK(intSave);
+        (void)OSZ_ERR_RAISE(TASK_WAKE_TASK_ID_NOT_EXIST);
         return;
     }
     /* 用位判断而不是 switch(TASK_STATE) 精确匹配：任务状态是标志位组合，
@@ -448,6 +452,7 @@ void_t osz_task_suspend(uint16_t task_id)
     TASK_INT_LOCK(&intSave);
     if (TASK_STATE(task_id) == TSK_FLAG_PENDING || TASK_STATE(task_id) == TSK_FLAG_FREE) {
         TASK_INT_UNLOCK(intSave);
+        (void)OSZ_ERR_RAISE(TASK_WAKE_TASK_ID_NOT_EXIST);
         return;
     }
     osz_task_flags_t status = TASK_STATE(task_id);
@@ -488,6 +493,7 @@ void_t osz_task_yeild()
     uint32_t intSave = 0;
     uint16_t task_id = osz_get_current_tid();
     if (TASK_STATE(task_id) != TSK_FLAG_RUNNING) {
+        (void)OSZ_ERR_RAISE(TASK_WAKE_TASK_ID_NOT_EXIST);
         return;
     }
     TASK_INT_LOCK(&intSave);

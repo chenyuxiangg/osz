@@ -4,6 +4,7 @@ define_module(
     SOURCES 
         src/object.c
         src/err.c
+        src/err_port.c
         src/strtoul.c
     ASM_SOURCES
         src/assert.S

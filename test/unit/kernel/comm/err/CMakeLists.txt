@@ -13,8 +13,13 @@
 # err.c 只依赖锁与「取时间/取身份」两个注入点，宿主上用 OSZ_TESTING 退化，
 # 所以不需要 arch / task 参与链接（这也是把 err 放 L1 的前提）。
 
+# test_err_code 除了 comm/include，还要能看见 softtimer / task 的错误码头文件
+# （用于「同模块内子码不撞号」的静态防线）。这两个模块的头文件本身只依赖
+# err.h + ztype.h，不会把整份目标配置拖进来。
 set(OSZ_MODULE_INCLUDE_DIRS
     "${OSZ_KERNEL_DIR}/comm/include"
+    "${OSZ_KERNEL_DIR}/base/softtimer/include"
+    "${OSZ_KERNEL_DIR}/base/task/include"
 )
 
 add_osz_test(test_err_code
@@ -24,4 +29,5 @@ add_osz_test(test_err_code
 add_osz_test(test_err_slot
     test_err_slot.cpp
     "${OSZ_KERNEL_DIR}/comm/src/err.c"
+    "${CMAKE_CURRENT_LIST_DIR}/err_host_stub.c"
 )

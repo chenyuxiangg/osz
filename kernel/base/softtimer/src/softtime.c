@@ -194,6 +194,8 @@ void_t softtimer_start(uint32_t swt_id)
 {
     uint32_t intSave = 0;
     if (swt_id >= OSZ_CFG_SWT_MAX) {
+        /* 失败分支：调用方给了不存在的 id，请求未被满足 */
+        OSZ_ERR_RAISE(SOFTTIMER_SWT_ID_OVER_ERR);
         return;
     }
     ARCH_INT_LOCK(intSave);
@@ -205,6 +207,8 @@ void_t softtimer_stop(uint32_t swt_id)
 {
     uint32_t intSave = 0;
     if (swt_id >= OSZ_CFG_SWT_MAX) {
+        /* 失败分支：调用方给了不存在的 id，请求未被满足 */
+        OSZ_ERR_RAISE(SOFTTIMER_SWT_ID_OVER_ERR);
         return;
     }
     ARCH_INT_LOCK(intSave);
@@ -216,6 +220,8 @@ void_t softtimer_ctrl(uint32_t swt_id, SOFTTIMER_CMD cmd, void_t *arg)
 {
     uint32_t intSave = 0;
     if (swt_id >= OSZ_CFG_SWT_MAX) {
+        /* 失败分支：调用方给了不存在的 id，请求未被满足 */
+        OSZ_ERR_RAISE(SOFTTIMER_SWT_ID_OVER_ERR);
         return;
     }
     ARCH_INT_LOCK(intSave);
