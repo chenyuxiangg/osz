@@ -71,7 +71,7 @@ TEST(SzObjLayout, PoolDescriptorIsSixteenBytes) {
 
 TEST(SzObjLayout, SlotIsTwelveOrSixteenBytes) {
     // release 12 B / debug 16 B。107 条内核槽 → 1284 / 1712 B
-#if defined(OSZ_DEBUG) && OSZ_DEBUG
+#if OSZ_CFG_MEM_DEBUG
     EXPECT_EQ(sizeof(sz_slot_t), 16u);
 #else
     EXPECT_EQ(sizeof(sz_slot_t), 12u);

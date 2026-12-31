@@ -44,6 +44,31 @@ sz_pool_t g_pools[OSZ_POOL_NR];
 STATIC uint32_t g_bitmaps[OSZ_POOL_NR][SZ_BITMAP_WORDS];
 
 /*
+ * 隔离区（debug 专用，§7.5）。每池一条 FIFO 环，深度 OSZ_QUAR_DEPTH。
+ *
+ * 记录只存"时间 + (新 gen, 槽号)"，不存对象指针、也不存载荷 ——
+ * 它的用途是"证明这个槽刚被释放过"，不是保留对象现场。
+ *
+ * 为什么是 FIFO 而不是 LIFO：最新退休的那个恰恰是"最可能有悬垂指针
+ * 在外面"的，LIFO 会让它第一个被复用，证据窗口就白开了。
+ */
+#if OSZ_CFG_MEM_DEBUG
+typedef struct __sz_quar_t {
+    uint32_t ts;        /* retire 时刻（模 2^32 ms），仅诊断 */
+    uint32_t gen_slot;  /* [31:12] gen(20) | [11:0] slot */
+} sz_quar_t;
+
+#define SZ_Q_MAKE(gen, slot)    ((((uint32_t)(gen) & 0xFFFFFu) << 12) | \
+                                 ((uint32_t)(slot) & 0xFFFu))
+#define SZ_Q_GEN(q)             (((uint32_t)(q) >> 12) & 0xFFFFFu)
+#define SZ_Q_SLOT(q)            ((uint32_t)(q) & 0xFFFu)
+
+STATIC sz_quar_t g_quar[OSZ_POOL_NR][OSZ_QUAR_DEPTH];
+STATIC uint8_t   g_qh[OSZ_POOL_NR];        /* head：最老一条 */
+STATIC uint8_t   g_qn[OSZ_POOL_NR];        /* 当前条数 */
+#endif
+
+/*
  * 槽里需要毒化/清零的控制区长度（§5.4）。
  *
  * 只处理对象头之后的控制区，**绝不**碰任务栈：retire 在关中断里跑，
@@ -140,6 +165,10 @@ uint32_t sz_obj_module_init(void)
         for (uint32_t w = 0; w < SZ_BITMAP_WORDS; ++w) {
             g_bitmaps[i][w] = 0;
         }
+#if OSZ_CFG_MEM_DEBUG
+        g_qh[i] = 0;
+        g_qn[i] = 0;
+#endif
     }
     return OS_OK;
 }
@@ -188,7 +217,7 @@ uint32_t sz_obj_pool_register(uint8_t pool_id, void *base, uint32_t slot_size,
         slots[i].owner    = 0;
         slots[i].caller   = 0;
         slots[i].alloc_ts = 0;
-#ifdef OSZ_DEBUG
+#if OSZ_CFG_MEM_DEBUG
         slots[i].site = NULL;
 #endif
     }
@@ -368,6 +397,27 @@ uint32_t sz_obj_reserve(uint8_t pool_id, uint8_t type, uint16_t owner,
         goto out;
     }
 
+    /*
+     * 每次**合法 create attempt** 在取位图前至多放行一条最老隔离项（§7.5）。
+     *
+     * "合法 attempt" 指已经通过池/类型校验、真的要开始分配的那一次 ——
+     * 所以这条调用放在描述符校验之后、first_free 之前。
+     *
+     * 为什么必须这样做：debug 下 QUAR 占着物理槽，若回收只在"成功分配之后"
+     * 推进，池被隔离项占满时会永远拿不到空槽 → 永久 NOMEM 自锁。
+     * 放在分配之前，即使 this attempt 最终失败，回收也已经推进了一步。
+     *
+     * 隔离项损坏时返回 CORRUPT 并放弃本次分配：宁可这次分配不到，
+     * 也不能在账本已经不可信的情况下继续发槽。
+     */
+    {
+        uint32_t qrc = sz_obj_quar_expire_locked((uint8_t)pool_id);
+        if (qrc != OS_OK) {
+            ret = qrc;
+            goto out;
+        }
+    }
+
     const uint32_t sid = sz_bitmap_first_free(pool_id);
     if (sid == OSZ_SLOT_SENTINEL) {
         /* 只有容量不足才动饱和计数；饱和到 255 后保持，不回绕 ——
@@ -423,7 +473,7 @@ uint32_t sz_obj_reserve(uint8_t pool_id, uint8_t type, uint16_t owner,
     sl->owner    = owner;
     sl->caller   = caller;
     sl->alloc_ts = now_ms;
-#ifdef OSZ_DEBUG
+#if OSZ_CFG_MEM_DEBUG
     sl->site = site;
 #endif
     /* gen 沿用，不在 reserve 自增 —— 自增是 retire 的事，两者分开才能保证
@@ -538,6 +588,201 @@ uint32_t sz_obj_abort(uint32_t token, uint8_t expected_type)
 /* 诊断                                                                       */
 /* ------------------------------------------------------------------------- */
 
+/* ------------------------------------------------------------------------- */
+/* 隔离区与销毁事务（S2.4 / S2.5，§7.4 ~ §7.5）                               */
+/* ------------------------------------------------------------------------- */
+
+#if OSZ_CFG_MEM_DEBUG
+STATIC void inner_quar_push_locked(uint8_t pool_id, uint32_t slot,
+                                   uint32_t new_gen, uint32_t now_ms)
+{
+    const uint8_t tail = (uint8_t)((g_qh[pool_id] + g_qn[pool_id]) % OSZ_QUAR_DEPTH);
+
+    g_quar[pool_id][tail].ts       = now_ms;
+    g_quar[pool_id][tail].gen_slot = SZ_Q_MAKE(new_gen, slot);
+    g_qn[pool_id]++;
+}
+#endif
+
+/*
+ * 放行最老一条隔离项：QUAR → DEAD，位图清零，证据（gen/type/owner）保留。
+ *
+ * 关键失败模式：如果记录的 gen/slot 与槽表当前状态对不上，说明槽表被别的
+ * 路径改过（越界写、或有人手工碰了），此时**绝不**清位图 —— 清掉等于替
+ * 别人释放了槽，会把"一个正在用的槽"变成"可分配"，制造第二个 owner。
+ * 返回 CORRUPT 让上层停下来查。
+ */
+uint32_t sz_obj_quar_expire_locked(uint8_t pool_id)
+{
+#if OSZ_CFG_MEM_DEBUG
+    if (pool_id >= OSZ_POOL_NR) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_INVAL);
+    }
+    if (g_qn[pool_id] == 0u) {
+        return OS_OK;
+    }
+
+    sz_quar_t *q = &g_quar[pool_id][g_qh[pool_id]];
+    const uint32_t slot = SZ_Q_SLOT(q->gen_slot);
+    const uint32_t gen  = SZ_Q_GEN(q->gen_slot);
+    sz_pool_t *p = &g_pools[pool_id];
+
+    if ((p->slots == NULL) || (slot >= p->slot_cnt)) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_CORRUPT);
+    }
+
+    sz_slot_t *sl = &p->slots[slot];
+    const uint32_t word = sl->gen_st;
+
+    if ((SZ_STATE(word) != SZ_ST_QUAR) || (SZ_GEN(word) != gen)) {
+        /* 错代 —— 不清位图，交给调用方报 CORRUPT */
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_CORRUPT);
+    }
+
+    osz_obj_t *m = (osz_obj_t *)(void *)((uint8_t *)p->base +
+                                         (uintptr_t)slot * p->slot_size);
+    inner_poison_control(m, p);
+    /* 保留 gen/type/owner 作为证据：诊断仍能回答"这个槽上一次是谁用的、哪一代" */
+    sl->gen_st = SZ_GEN_ST(SZ_ST_DEAD, SZ_TYPE(word), gen);
+    inner_bitmap_set(pool_id, slot, FALSE);
+
+    g_qh[pool_id] = (uint8_t)((g_qh[pool_id] + 1u) % OSZ_QUAR_DEPTH);
+    g_qn[pool_id]--;
+    return OS_OK;
+#else
+    (void)pool_id;
+    return OS_OK;       /* release 无隔离区 */
+#endif
+}
+
+uint32_t sz_obj_retire_locked(uint32_t token, uint8_t expected_type)
+{
+    if ((token == OSZ_H_NULL) || (OSZ_H_GEN(token) == 0u)) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_INVAL);
+    }
+    const uint32_t pid = OSZ_H_POOL(token);
+    const uint32_t sid = OSZ_H_SLOT(token);
+
+    if (pid >= OSZ_POOL_NR) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_INVAL);
+    }
+
+    sz_pool_t *p = &g_pools[pid];
+    if ((p->slot_cnt == 0u) || (p->slots == NULL) || (p->base == NULL)) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_NOSYS);
+    }
+    if (sid >= p->slot_cnt) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_INVAL);
+    }
+
+    sz_slot_t *sl = &p->slots[sid];
+    const uint32_t word  = sl->gen_st;
+    const uint32_t state = SZ_STATE(word);
+
+    /* FREE/DEAD/QUAR 或旧代：都是"不是这一代"，统一 STALE。
+     * 重复 retire 走到这里 —— 于是天然不会二次 used-- 或二次入队。 */
+    if ((state == SZ_ST_FREE) || (state == SZ_ST_DEAD) || (state == SZ_ST_QUAR)) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_STALE);
+    }
+    if (SZ_GEN(word) != OSZ_H_GEN(token)) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_STALE);
+    }
+    /* INIT 只能 abort：retire 一个从未发布的槽会白白消耗一代身份 */
+    if (state == SZ_ST_INIT) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_STATE);
+    }
+    if ((state != SZ_ST_ALIVE) && (state != SZ_ST_DEGRADED)) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_STATE);
+    }
+    if ((SZ_TYPE(word) != expected_type) || (p->type != expected_type)) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_TYPE);
+    }
+
+    osz_obj_t *m = (osz_obj_t *)(void *)((uint8_t *)p->base +
+                                         (uintptr_t)sid * p->slot_size);
+
+    /* 对象头镜像必须与槽表一致；不对就是被越界写过，停下来查 */
+    if ((m->type != expected_type) ||
+        ((m->state != SZ_ST_ALIVE) && (m->state != SZ_ST_DEGRADED)) ||
+        (m->owner != sl->owner)) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_CORRUPT);
+    }
+
+#if OSZ_CFG_MEM_DEBUG
+    /*
+     * 队满先放行最老一条。
+     *
+     * 顺序刻意放在"写对象头 DEAD"之前：如果预检失败（隔离项与槽表对不上），
+     * 本次 retire 必须**完全不动**目标对象 —— 否则会出现"对象已 DEAD 但
+     * 新 gen 还没写、隔离项也没推进"的半死状态，比不做还糟。
+     */
+    if (g_qn[pid] >= OSZ_QUAR_DEPTH) {
+        uint32_t rc = sz_obj_quar_expire_locked(pid);
+        if (rc != OS_OK) {
+            return rc;      /* 目标对象、gen、used 全保持原状 */
+        }
+    }
+#endif
+
+    const uint32_t new_gen = sz_gen_next(SZ_GEN(word));
+
+    /* 提交点：对象头先 DEAD（镜像），再写槽表（权威）。顺序理由同 publish。 */
+    m->state = SZ_ST_DEAD;
+    inner_poison_control(m, p);
+
+#if OSZ_CFG_MEM_DEBUG
+    sl->gen_st = SZ_GEN_ST(SZ_ST_QUAR, expected_type, new_gen);
+    inner_quar_push_locked(pid, sid, new_gen, 0);
+    /* QUAR 已逻辑死亡 → 不占 used；但位图保持 1（物理槽仍占用） */
+#else
+    sl->gen_st = SZ_GEN_ST(SZ_ST_DEAD, expected_type, new_gen);
+    inner_bitmap_set(pid, sid, FALSE);
+#endif
+
+    if (p->used > 0u) {
+        p->used--;
+    }
+    return OS_OK;
+}
+
+uint32_t sz_obj_retire(uint32_t token, uint8_t expected_type)
+{
+    uint32_t intsave = 0;
+    uint32_t ret;
+
+    SZ_INT_LOCK(intsave);
+    ret = sz_obj_retire_locked(token, expected_type);
+    SZ_INT_UNLOCK(intsave);
+    return ret;
+}
+
+uint32_t sz_obj_degrade(uint32_t token, uint8_t expected_type)
+{
+    uint32_t intsave = 0;
+    uint32_t ret = OS_OK;
+
+    SZ_INT_LOCK(intsave);
+
+    sz_pool_t *p = NULL;
+    sz_slot_t *sl = NULL;
+    osz_obj_t *m = NULL;
+
+    /* 只接受 ALIVE → DEGRADED。本版没有恢复入口。 */
+    ret = inner_resolve_common(token, expected_type, SZ_ST_ALIVE, &p, &sl, &m);
+    if (ret != OS_OK) {
+        SZ_INT_UNLOCK(intsave);
+        return ret;
+    }
+
+    /* 对象头先写，槽表后写：与 publish 同一理由 */
+    m->state = SZ_ST_DEGRADED;
+    sl->gen_st = SZ_GEN_ST(SZ_ST_DEGRADED, expected_type, SZ_GEN(sl->gen_st));
+    /* used 不变：DEGRADED 是"还在但已冻结"，资源没释放 */
+
+    SZ_INT_UNLOCK(intsave);
+    return OS_OK;
+}
+
 uint32_t sz_obj_pool_stat(uint8_t pool_id, sz_obj_pool_stat_t *out)
 {
     if (out == NULL) {
@@ -547,6 +792,7 @@ uint32_t sz_obj_pool_stat(uint8_t pool_id, sz_obj_pool_stat_t *out)
     out->used        = 0;
     out->hwm         = 0;
     out->exhaust_cnt = 0;
+    out->quar_cnt    = 0;
 
     if (pool_id >= OSZ_POOL_NR) {
         return OSZ_OBJ_E(OSZ_OBJ_ERR_INVAL);
@@ -559,6 +805,11 @@ uint32_t sz_obj_pool_stat(uint8_t pool_id, sz_obj_pool_stat_t *out)
     out->used        = p->used;
     out->hwm         = p->hwm;
     out->exhaust_cnt = p->exhaust_cnt;
+#if OSZ_CFG_MEM_DEBUG
+    out->quar_cnt    = g_qn[pool_id];
+#else
+    out->quar_cnt    = 0;
+#endif
     SZ_INT_UNLOCK(intsave);
     return OS_OK;
 }

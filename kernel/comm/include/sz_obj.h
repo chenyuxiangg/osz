@@ -46,6 +46,31 @@
 #define OSZ_POOL_NR         16u
 
 /*
+ * 槽表调试开关（《对象管理模块详细设计》§4.3）。
+ *
+ * 开：槽记录多一个 site 字段（12 B → 16 B），retire 后对象先进入
+ *     **隔离区** QUAR，物理槽保持占用 D 次，留出"释放后裸指针写"的证据窗口。
+ * 关：槽记录 12 B，retire 直接 DEAD 并清位图，隔离区 RAM 为 0。
+ *
+ * 为什么单独一个开关，而不是复用 OSZ_CFG_DEBUG：后者是"有没有调试打印能力"，
+ * 与本模块的 RAM 预算完全无关。一个产品可能要在 release 下保留 printf
+ * （用于现场日志），但绝不能因此吃掉 107×4 B 槽表 + 858 B 隔离区。
+ *
+ * 默认 0：release 的容量与 RAM 是验收基准，debug 只用于验证证据窗口。
+ */
+#ifndef OSZ_CFG_MEM_DEBUG
+#define OSZ_CFG_MEM_DEBUG   0
+#endif
+
+/*
+ * 每池隔离深度 D。debug 专用，release 恒为 0。
+ *
+ * 只允许 0 或 8：别的值要重新评审 RAM（每池 8 条 × 8 B = 64 B，16 池 1 KB）
+ * 与回收进度模型（"每次 create attempt 至多放行一条"是按 D 条队满推的）。
+ */
+#define OSZ_QUAR_DEPTH      8u
+
+/*
  * 单池最多 255 槽，但槽号只到 254：第 255 位留给位图哨兵。
  *
  * 为什么需要哨兵：位图取槽要能在"整池全占"时停下来。用 0..254 的有效位 +
@@ -148,7 +173,7 @@ typedef struct __sz_slot_t {
     uint16_t owner;     /* 归属者；权限与孤儿判据 */
     uint16_t caller;    /* 实际申请者；可与 owner 不同 */
     uint32_t alloc_ts;  /* reserve 时采集的模 2^32 ms；只作诊断 */
-#ifdef OSZ_DEBUG
+#if OSZ_CFG_MEM_DEBUG
     const char *site;   /* 静态字面量，不拥有不释放 */
 #endif
 } sz_slot_t;
@@ -224,6 +249,16 @@ typedef struct __sz_obj_pool_stat_t {
     uint32_t used;
     uint32_t hwm;
     uint32_t exhaust_cnt;
+    /*
+     * 隔离项数。release 恒 0（隔离区不存在）。
+     *
+     * 它单独一个字段而不是并进 used，是因为两者语义不同：
+     * used 已不含隔离项（QUAR 已逻辑死亡），但物理槽仍被占着。所以恒等式是
+     *   release: bitmap_used == used
+     *   debug  : bitmap_used == used + quar_cnt
+     * 把 QUAR 计进 used 会让"容量还有多少"和"活着几个对象"两个问题都答错。
+     */
+    uint32_t quar_cnt;
 } sz_obj_pool_stat_t;
 
 /* 单槽只读视图（诊断用，带 gen 便于调用方识别"读到之后已变化"） */
@@ -269,6 +304,38 @@ uint32_t sz_obj_abort(uint32_t token, uint8_t expected_type);
  */
 uint32_t sz_obj_resolve(uint32_t token, uint8_t expected_type, osz_obj_t **mem);
 uint32_t sz_obj_resolve_locked(uint32_t token, uint8_t expected_type, osz_obj_t **mem);
+
+/*
+ * 销毁事务（§7.4）。
+ *
+ * 调用方**必须**先在自己的临界区里把该对象的全部外部关系（ready/wait/
+ * delay/pend 链）摘干净，再调 retire。顺序不能反：
+ * 若先 retire 再去摘链，子类已无法通过句柄解析到目标（gen 已变），
+ * 而调度器/等待队列仍能从旧节点取到它 —— 那就是 UAF。
+ *
+ * retire 接受 ALIVE 或 DEGRADED；INIT 只能 abort（否则会白白消耗一代身份）。
+ * 重复 retire 返回 STALE，且**不会**二次 used-- 或二次入隔离队。
+ */
+uint32_t sz_obj_retire(uint32_t token, uint8_t expected_type);
+uint32_t sz_obj_retire_locked(uint32_t token, uint8_t expected_type);
+
+/*
+ * 降级（§5.2）：ALIVE → DEGRADED。
+ *
+ * 普通解析从此拒绝，但诊断读得到；对象**仍计 used**、物理槽仍占用。
+ * 本版没有"恢复 ALIVE"的入口 —— 未经校验的恢复只会掩盖损坏。
+ * 调用前子类应先停止服务或摘除运行关系（object 只改标签，不碰队列）。
+ */
+uint32_t sz_obj_degrade(uint32_t token, uint8_t expected_type);
+
+/*
+ * 隔离区（§7.5，仅 debug 有效）。
+ *
+ * 队满时 retire 会先尝试放行最老一条；若那条记录的 state/gen 与槽表不符，
+ * 判定 CORRUPT 且**不清位图**（清掉等于替别人释放了槽），本次 retire 失败，
+ * 目标对象保持原状。
+ */
+uint32_t sz_obj_quar_expire_locked(uint8_t pool_id);
 
 /* 诊断：池级统计与单槽视图 */
 uint32_t sz_obj_pool_stat(uint8_t pool_id, sz_obj_pool_stat_t *out);
@@ -329,7 +396,7 @@ SZ_STATIC_ASSERT(__builtin_offsetof(osz_obj_t, state) == 1U,
 #if defined(__SIZEOF_POINTER__) && (__SIZEOF_POINTER__ == 4)
 /* RV32 专属：这些是 RAM 预算表的输入 */
 SZ_STATIC_ASSERT(sizeof(sz_pool_t) == 16U, "pool descriptor must be 16 B on rv32");
-#ifdef OSZ_DEBUG
+#if OSZ_CFG_MEM_DEBUG
 SZ_STATIC_ASSERT(sizeof(sz_slot_t) == 16U, "slot record must be 16 B in debug");
 #else
 SZ_STATIC_ASSERT(sizeof(sz_slot_t) == 12U, "slot record must be 12 B in release");

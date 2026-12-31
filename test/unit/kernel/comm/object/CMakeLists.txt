@@ -51,3 +51,29 @@ add_osz_test(test_sz_obj_create
     test_sz_obj_create.cpp
     "${OSZ_KERNEL_DIR}/comm/src/sz_obj.c"
 )
+
+# ---- S2.4 / S2.5：销毁事务（retire / degrade）与 debug 隔离区 ---------------
+#
+# 两片合成一个可执行：retire 在 debug 下必须先进 QUAR 队、release 下直接 DEAD，
+# 拆开测等于把同一段分支割成两半，反而看不出"两种构建语义是否一致"。
+# 用例内部用 OSZ_CFG_MEM_DEBUG 分支分别断言两条路径。
+add_osz_test(test_sz_obj_destroy
+    test_sz_obj_destroy.cpp
+    "${OSZ_KERNEL_DIR}/comm/src/sz_obj.c"
+)
+
+# ---- S2.5 的 debug 变体：同一份用例，开 OSZ_CFG_MEM_DEBUG 再跑一遍 ----------
+#
+# 为什么必须单独一个可执行：隔离区（QUAR）与 site 字段只在 debug 下存在，
+# 而默认构建是 release。只跑 release 等于 S2.5 一行代码都没被验证过 ——
+# 那正是"用例全绿但功能没启用"这种假绿的典型来源（S1.5 的 err 命令踩过）。
+#
+# add_osz_test 内部会建两个目标：静态库 osz_host_<label> 与可执行 test_<label>。
+# 两边都要拿到这个 define：库决定 sz_obj.c 按哪种布局编译，
+# 可执行决定用例里的 #if 分支走哪一条。少了任何一边都会两边不一致。
+add_osz_test(test_sz_obj_destroy_dbg
+    test_sz_obj_destroy.cpp
+    "${OSZ_KERNEL_DIR}/comm/src/sz_obj.c"
+)
+target_compile_definitions(osz_host_sz_obj_destroy_dbg PRIVATE OSZ_CFG_MEM_DEBUG=1)
+target_compile_definitions(test_sz_obj_destroy_dbg      PRIVATE OSZ_CFG_MEM_DEBUG=1)
