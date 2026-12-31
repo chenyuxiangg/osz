@@ -19,7 +19,11 @@
 
 OSZ_TEST(ipc, delete_static_no_free, .tags = TC_TAG_FAST, .cost = 3, .timeout_ms = 2000)
 {
-    osz_sem_t *objs[OSZ_SEM_STATIC_MAX_CNT] = { NULL };
+    /* S2.6 句柄化：对象身份是句柄，OSZ_H_NULL 表示「没有对象」 */
+    osz_hdl_t objs[OSZ_SEM_STATIC_MAX_CNT];
+    for (uint32_t i = 0; i < OSZ_SEM_STATIC_MAX_CNT; ++i) {
+        objs[i] = OSZ_H_NULL;
+    }
 
     /*
      * 前置自检：进用例前池子必须是空的。
@@ -28,7 +32,7 @@ OSZ_TEST(ipc, delete_static_no_free, .tags = TC_TAG_FAST, .cost = 3, .timeout_ms
      * 其实是别的用例污染。宁可 SKIP 也不给出误导性的红/绿。
      */
     {
-        osz_sem_t *probe = NULL;
+        osz_hdl_t probe = OSZ_H_NULL;
         uint32_t ret = osz_sem_init((uint8_t *)"tcb012", 6, 1, &probe);
         if (ret != OS_OK) {
             TC_SKIP("静态信号量池进入用例前非空，结果不可信");
@@ -48,17 +52,23 @@ OSZ_TEST(ipc, delete_static_no_free, .tags = TC_TAG_FAST, .cost = 3, .timeout_ms
 
     /* 池已耗尽：再 init 必须明确报 ALL_USED，而不是静默返回一个已用槽 */
     {
-        osz_sem_t *extra = NULL;
+        osz_hdl_t extra = 0xDEADBEEF;
+        /*
+         * 句柄化之后，「池耗尽」由对象底座统一表达为 OBJECT/NOMEM。
+         * 原先的 OBJECT_FREE_OBJ_ALL_USED_ERR 属于旧的链表池实现，
+         * 那套 get_free_obj 已经不在这条路径上了。
+         */
         TC_EXPECT_EQ(osz_sem_init((uint8_t *)"tcb012", 6, 1, &extra),
-                     (uintptr_t)OBJECT_FREE_OBJ_ALL_USED_ERR);
-        TC_EXPECT(extra == NULL);
+                     (uintptr_t)OSZ_OBJ_E(OSZ_OBJ_ERR_NOMEM));
+        /* 失败必须把出参清零，绝不能留一个看起来可用的旧值 */
+        TC_EXPECT(extra == OSZ_H_NULL);
     }
 
     /* 全部删除。这一步「返回 OS_OK」在修复前也成立 —— 缺陷正是它太成功了。 */
     for (uint32_t i = 0; i < OSZ_SEM_STATIC_MAX_CNT; ++i) {
-        if (objs[i] != NULL) {
+        if (objs[i] != OSZ_H_NULL) {
             TC_EXPECT_EQ(osz_sem_delete(objs[i]), (uintptr_t)OS_OK);
-            objs[i] = NULL;
+            objs[i] = OSZ_H_NULL;
         }
     }
 
@@ -70,12 +80,12 @@ OSZ_TEST(ipc, delete_static_no_free, .tags = TC_TAG_FAST, .cost = 3, .timeout_ms
      */
     for (uint32_t i = 0; i < OSZ_SEM_STATIC_MAX_CNT; ++i) {
         TC_ASSERT_EQ(osz_sem_init((uint8_t *)"tcb012", 6, 1, &objs[i]), (uintptr_t)OS_OK);
-        TC_ASSERT(objs[i] != NULL);
+        TC_ASSERT(objs[i] != OSZ_H_NULL);
     }
 
     /* 收尾：还回去。走到这里说明全绿，循环一定能删干净。 */
     for (uint32_t i = 0; i < OSZ_SEM_STATIC_MAX_CNT; ++i) {
         TC_ASSERT_EQ(osz_sem_delete(objs[i]), (uintptr_t)OS_OK);
-        objs[i] = NULL;
+        objs[i] = OSZ_H_NULL;
     }
 }

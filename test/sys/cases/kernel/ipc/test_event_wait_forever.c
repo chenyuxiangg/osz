@@ -22,7 +22,7 @@
 #define TC_WF_WAITER_PRIO   (TASK_PRIORITY_DEFAULT)
 #define TC_WF_WRITER_PRIO   (TASK_PRIORITY_DEFAULT - 1)
 
-STATIC osz_events_t *g_wf_ecb = NULL;
+STATIC osz_hdl_t g_wf_ecb = OSZ_H_NULL;
 STATIC volatile uint32_t g_wf_writer_ran = 0;
 STATIC volatile uint32_t g_wf_wake_ret = 0xFFFFFFFFu;
 STATIC uint16_t g_wf_waiter_tid = 0xFFFF;

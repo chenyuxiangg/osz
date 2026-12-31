@@ -20,10 +20,11 @@ typedef osz_ipc_t osz_mutex_t;
 #define MUTEX_POST_WAIT_TASK_ERR                      (MUTEX_BASE_ERR | 0xA)
 #define MUTEX_POST_REENTRANT_ERR                      (MUTEX_BASE_ERR | 0xB)
 
-uint32_t osz_mutex_init(uint8_t *name, uint8_t name_size, uint32_t val, osz_mutex_t **outter_obj);
-uint32_t osz_mutex_create(uint8_t *name, uint8_t name_size, osz_mutex_t **outter_obj);
-uint32_t osz_mutex_pend(osz_mutex_t *mutex, uint32_t timeout);
-uint32_t osz_mutex_post(osz_mutex_t *mutex);
-uint32_t osz_mutex_delete(osz_mutex_t *mutex);
-uint32_t osz_mutex_detach(osz_mutex_t *mutex);
+/* S2.6 句柄化：对外一律收发 osz_hdl_t，理由见 ipc.h 顶部 */
+uint32_t osz_mutex_init(uint8_t *name, uint8_t name_size, uint32_t val, osz_hdl_t *outter);
+uint32_t osz_mutex_create(uint8_t *name, uint8_t name_size, osz_hdl_t *outter);
+uint32_t osz_mutex_pend(osz_hdl_t hdl, uint32_t timeout);
+uint32_t osz_mutex_post(osz_hdl_t hdl);
+uint32_t osz_mutex_delete(osz_hdl_t hdl);
+uint32_t osz_mutex_detach(osz_hdl_t hdl);
 #endif

@@ -99,6 +99,14 @@
 #define SZ_ST_QUAR          4u
 #define SZ_ST_DEAD          5u
 
+/*
+ * 跨模块对象身份（S2.6）。
+ *
+ * IPC / task / softtimer 对外都收发这个类型。它是**唯一**可以长期持有的
+ * 对象引用；裸指针只在库内部同一关中断区间里出现。
+ */
+typedef uint32_t osz_hdl_t;
+
 /* 句柄位段 */
 #define OSZ_H_POOL(h)       (((uint32_t)(h) >> 28) & 0xFu)
 #define OSZ_H_SLOT(h)       (((uint32_t)(h) >> 20) & 0xFFu)

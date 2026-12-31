@@ -4,148 +4,254 @@
 #include "inner_task_err.h"
 #include "mem.h"
 
-#define IS_EMPTY(pend_list)     ((pend_list)->next != (pend_list))
+/*
+ * event 域（S2.6：句柄化 + 接入对象底座）
+ * ======================================
+ *
+ * 与 sem 同一套结构，但 events 有一个额外的坑：
+ *
+ *   osz_events_read 在**等不到**事件时会阻塞等唤醒（osz_task_wait），
+ *   而这期间事件对象可能被别人删除、槽可能被复用。所以唤醒之后**不能**
+ *   继续用解锁前解析出的裸指针去读 field.events —— 那块内存此刻可能已经
+ *   属于另一个 events。必须用句柄重新解析一次。
+ *
+ *   这正是"裸指针不能做长期身份"的具体例证：它的生命周期不由持有者决定，
+ *   而由别人 delete 的时间点决定。
+ */
 
-osz_events_t g_static_events_grp[OSZ_EVENT_STATIC_MAX_CNT] = { 0 };
-STATIC uint32_t module_events_init(void_t)
+struct events_pool_store {
+    osz_events_t slots[OSZ_EVENT_STATIC_MAX_CNT];
+    sz_slot_t    table[OSZ_EVENT_STATIC_MAX_CNT];
+};
+
+static struct events_pool_store g_events_pool;
+
+static uint32_t module_events_init(void_t)
 {
-    /* 登记静态池范围：删除时需要据此判断对象是不是 .bss 里的池槽，
-     * 从而决定「回挂 free 链表」还是「osz_free 堆内存」（B012）。 */
-    object_register_pool(OSZ_MOD_EVENTS, g_static_events_grp, sizeof(g_static_events_grp[0]), OSZ_EVENT_STATIC_MAX_CNT);
-    for (int i = 0; i < OSZ_EVENT_STATIC_MAX_CNT; ++i) {
-        osz_obj_t *obj = (osz_obj_t *)&g_static_events_grp[i];
-        uint32_t ret = object_init(obj, OSZ_MOD_EVENTS);
-        if (ret != OS_OK) {
-            return ret;
-        }
-        dlink_insert_tail(&(obj->module->free_obj_list), &(obj->obj_list));
-    }
-    return OS_OK;
+    return sz_obj_pool_register(OSZ_POOL_EVT, g_events_pool.slots,
+                                sizeof(osz_events_t), OSZ_EVENT_STATIC_MAX_CNT,
+                                OSZ_OT_EVT);
 }
 MODULE_INIT(module_events_init, l1)
 
-STATIC uint32_t inner_events_check(osz_events_t *events)
+/* ------------------------------------------------------------------------- */
+/* 内部：句柄 <-> 裸指针                                                     */
+/* ------------------------------------------------------------------------- */
+
+STATIC uint32_t inner_events_from_hdl(osz_hdl_t hdl, osz_events_t **out)
 {
-    if (events == NULL) {
-        return EVENT_READ_EVENTS_NULL_ERR;
+    sz_obj_t *base = NULL;
+    uint32_t ret = sz_obj_resolve_locked(hdl, OSZ_OT_EVT, &base);
+
+    if (out != NULL) {
+        *out = NULL;
     }
-    if (events->supper.module != &g_modules[OSZ_MOD_EVENTS]) {
-        return EVENT_READ_EVENTS_OBJ_NOT_IPC_ERR;
+    if (ret != OS_OK) {
+        return ret;
     }
-    if (events->attr.ipc_obj_used == IPC_NOT_USED) {
-        return EVENT_READ_EVENTS_OBJ_NOT_USED_ERR;
+    if (base == NULL) {
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_CORRUPT);
     }
-    if (events->attr.ipc_type != IPC_EVENTS) {
+    osz_events_t *ev = (osz_events_t *)(void *)base;
+    if (ev->attr.ipc_type != IPC_EVENTS) {
         return EVENT_READ_NOT_EVENTS_TYPE_ERR;
+    }
+    if (out != NULL) {
+        *out = ev;
     }
     return OS_OK;
 }
 
-STATIC uint32_t inner_events_obj_init(osz_events_t *obj, uint8_t *name, uint8_t name_size, osz_ipc_obj_create_type_t create_type)
+STATIC uint32_t inner_events_obj_init(osz_events_t *obj, uint8_t *name, uint8_t name_size,
+                                      osz_ipc_obj_create_type_t create_type)
 {
     obj->attr.ipc_create_type = create_type;
     obj->attr.ipc_obj_used = IPC_USED;
     obj->attr.ipc_type = IPC_EVENTS;
+    obj->attr.ipc_mutex_origin_pri = 0;
+    obj->attr.ipc_mutex_reentrant_cnt = 0;
     dlink_init(&(obj->pend_list));
-    name_size = (name_size > OSZ_CFG_OBJ_NAME_MAX_LENS) ? OSZ_CFG_OBJ_NAME_MAX_LENS : name_size;
-    if (name != NULL && name_size != 0) {
-        memcpy(obj->supper.name, name, name_size);
+    obj->field.events = 0;
+
+    name_size = (name_size <= (uint8_t)OSZ_CFG_OBJ_NAME_MAX_LENS)
+                    ? name_size : (uint8_t)OSZ_CFG_OBJ_NAME_MAX_LENS;
+    for (uint32_t i = 0; i < OSZ_CFG_OBJ_NAME_MAX_LENS; ++i) {
+        obj->name[i] = 0;
     }
+    if ((name != NULL) && (name_size != 0)) {
+        memcpy(obj->name, name, name_size);
+    }
+    return OS_OK;
+}
+
+STATIC uint32_t inner_events_new(uint8_t *name, uint8_t name_size,
+                                 osz_ipc_obj_create_type_t create_type,
+                                 osz_hdl_t *out_hdl)
+{
+    osz_events_t *obj = NULL;
+    osz_hdl_t token = OSZ_H_NULL;
+    uint32_t ret;
+
     if (create_type == IPC_STATIC_CREATE) {
-        dlink_insert_tail(&(obj->supper.module->used_obj_list), &(obj->supper.obj_list));
+        ret = sz_obj_reserve(OSZ_POOL_EVT, OSZ_OT_EVT, 0, 0, 0,
+                             (sz_obj_t **)&obj, &token, "evt_init");
+        if (ret != OS_OK) {
+            /* 原样透传：池满与取不到堆是两种故障，见 sem.c 同名注释 */
+            return ret;
+        }
+        inner_events_obj_init(obj, name, name_size, create_type);
+        ret = sz_obj_publish(token, OSZ_OT_EVT);
+        if (ret != OS_OK) {
+            (void)sz_obj_abort(token, OSZ_OT_EVT);
+            return ret;
+        }
+        *out_hdl = token;
+        return OS_OK;
     }
-    // events is NULL when create event.
-    obj->field.events = 0;
+
+    /* 动态对象：与 sem 同一处置——本版未迁移，返回 0 句柄 */
+    obj = (osz_events_t *)osz_malloc(sizeof(osz_events_t));
+    if (obj == NULL) {
+        return EVENT_CREATE_OUTTER_MALLOC_FAIL_ERR;
+    }
+    inner_events_obj_init(obj, name, name_size, create_type);
+    *out_hdl = OSZ_H_NULL;
     return OS_OK;
 }
 
-STATIC uint32_t inner_events_deinit(osz_events_t *obj)
-{
-    obj->attr.ipc_create_type = IPC_NO_CREATE;
-    obj->attr.ipc_obj_used = IPC_NOT_USED;
-    obj->attr.ipc_type = IPC_NONE_OBJECT;
-    obj->field.events = 0;
-    obj->supper.owner = 0xff;
-    memset((void_t *)obj->supper.name, 0, OSZ_CFG_OBJ_NAME_MAX_LENS);
-    return OS_OK;
-}
+/* ------------------------------------------------------------------------- */
+/* 对外：创建                                                                */
+/* ------------------------------------------------------------------------- */
 
-uint32_t osz_events_init(uint8_t *name, uint8_t name_size, osz_events_t **outter_obj)
+uint32_t osz_events_init(uint8_t *name, uint8_t name_size, osz_hdl_t *outter)
 {
-    uint32_t ret = OS_OK;
-    ret = get_free_obj(OSZ_MOD_EVENTS, ((osz_obj_t **)outter_obj));
+    if (outter == NULL) {
+        return EVENT_CREATE_OUTTER_NOT_NULL_ERR;
+    }
+    *outter = OSZ_H_NULL;
+
+    uint32_t intsave = 0;
+    uint32_t ret;
+    ARCH_INT_LOCK(intsave);
+    ret = inner_events_new(name, name_size, IPC_STATIC_CREATE, outter);
+    ARCH_INT_UNLOCK(intsave);
     if (ret != OS_OK) {
-        goto OUT;
+        *outter = OSZ_H_NULL;
     }
-    inner_events_obj_init(*outter_obj, name, name_size, IPC_STATIC_CREATE);
-OUT:
     return ret;
 }
 
-/*
-* TODO: 考虑处理如下场景
-*   1. events上有任务在等待，但是events被删除的情况
-*/
-uint32_t osz_events_read(osz_events_t *events, uint32_t event_set, osz_events_op_t op_flag, uint32_t timeout, uint32_t *outter_events)
+uint32_t osz_events_create(uint8_t *name, uint8_t name_size, osz_hdl_t *outter)
 {
-    uint32_t status = OS_NOK;
-    status = inner_events_check(events);
-    if (status != OS_OK) {
-        return status;
+    if (outter == NULL) {
+        return EVENT_CREATE_OUTTER_NOT_NULL_ERR;
     }
+    *outter = OSZ_H_NULL;
+
+    uint32_t intsave = 0;
+    uint32_t ret;
+    ARCH_INT_LOCK(intsave);
+    ret = inner_events_new(name, name_size, IPC_DYNAMIC_CREATE, outter);
+    ARCH_INT_UNLOCK(intsave);
+    if (ret != OS_OK) {
+        *outter = OSZ_H_NULL;
+    }
+    return ret;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 对外：read / write                                                        */
+/* ------------------------------------------------------------------------- */
+
+uint32_t osz_events_read(osz_hdl_t hdl, uint32_t event_set, osz_events_op_t op_flag,
+                         uint32_t timeout, uint32_t *outter_events)
+{
+    if (outter_events == NULL) {
+        return EVENT_READ_EVENTS_NULL_ERR;
+    }
+    *outter_events = 0;
+
     if ((op_flag & (EVENT_FLAG_AND | EVENT_FLAG_OR)) == (EVENT_FLAG_AND | EVENT_FLAG_OR)) {
         return EVENT_READ_OP_CONFLICT_ERR;
     }
-
-    status = OS_NOK;
-    uint32_t intsave = 0;
-
-    ARCH_INT_LOCK(intsave);
-    if ((op_flag & EVENT_FLAG_AND) == EVENT_FLAG_AND) {
-        *outter_events = events->field.events & event_set;
-        if (*outter_events == event_set) {
-            status = OS_OK;
-        }
-    } else if ((op_flag & EVENT_FLAG_OR) == EVENT_FLAG_OR) {
-        *outter_events = events->field.events & event_set;
-        if (*outter_events != 0) {
-            status = OS_OK;
-        }
-    } else {
-        ARCH_INT_UNLOCK(intsave);
+    if ((op_flag & (EVENT_FLAG_AND | EVENT_FLAG_OR)) == 0) {
         return EVENT_READ_OP_NOT_EXSIT_ERR;
     }
+
+    uint32_t intsave = 0;
+    uint32_t status;
+    osz_events_t *ev = NULL;
+
+    ARCH_INT_LOCK(intsave);
+
+    status = inner_events_from_hdl(hdl, &ev);
+    if (status != OS_OK) {
+        ARCH_INT_UNLOCK(intsave);
+        return status;
+    }
+
+    uint32_t got = 0;
+    if ((op_flag & EVENT_FLAG_AND) == EVENT_FLAG_AND) {
+        got = ev->field.events & event_set;
+        if (got == event_set) {
+            status = OS_OK;
+        } else {
+            status = OS_NOK;
+        }
+    } else {
+        got = ev->field.events & event_set;
+        if (got != 0) {
+            status = OS_OK;
+        } else {
+            status = OS_NOK;
+        }
+    }
+
     if (status == OS_OK) {
         if ((op_flag & EVENT_FLAG_CLEAN) == EVENT_FLAG_CLEAN) {
-            events->field.events &= ~(*outter_events);
+            ev->field.events &= ~got;
         }
+        *outter_events = got;
         ARCH_INT_UNLOCK(intsave);
         return OS_OK;
     }
+
     if (timeout == 0) {
         ARCH_INT_UNLOCK(intsave);
         return EVENT_READ_NO_WAIT_ERR;
     }
+
     uint16_t tid = osz_get_current_tid();
     TASK_EVENT_WAIT(tid) = event_set;
     TASK_EVENT_OP(tid) = op_flag;
     TASK_STATUS_CLEAN(tid, TSK_FLAG_RUNNING);
     TASK_STATUS_SET(tid, TSK_FLAG_PENDING);
-    dlink_insert_tail(&(events->pend_list), TASK_LIST(tid, pending));
+    dlink_insert_tail(&(ev->pend_list), TASK_LIST(tid, pending));
     /* 不能在调用 osz_task_wait 之前解锁：此时任务已是「PENDING 但不在 sortlink
      * 上」的中间态，若 tick 恰好落在这个窗口里，os_preemp_schedule_with_pm 会
      * 因当前任务没有 RUNNING 位而不把它放回 ready 队列，任务就此永久丢失
-     * （现场：mepc 停在解锁那条指令之后、tsk_state=0x08、idle 在 wfi 空转）。
-     * osz_task_wait → osz_msleep 内部自己会做 TASK_INT_LOCK（可嵌套，内层
-     * 保存/恢复的 mstatus 里 MIE 已是 0），所以这里保持锁着调用是安全的。 */
+     * （现场：mepc 停在解锁那条指令之后、tsk_state=0x08、idle 在 wfi 空转）。 */
     status = osz_task_wait(timeout);
     ARCH_INT_UNLOCK(intsave);
 
     if (status == TASK_WAIT_WAKE_UP_ERR) {
+        /*
+         * 被唤醒之后必须**重新解析句柄**，不能再用上面那个 ev。
+         *
+         * 等待期间事件对象可能已被删除、槽已被别人复用 —— 那个裸指针
+         * 此刻可能指向一个完全不同的 events。这正是句柄存在的理由。
+         * 若重新解析失败（对象已死），把这次唤醒当作超时上报：
+         * 等待的对象都不在了，"读到了什么"本身就是无意义的。
+         */
         ARCH_INT_LOCK(intsave);
-        *outter_events = events->field.events & event_set;
-        if ((op_flag & EVENT_FLAG_CLEAN) == EVENT_FLAG_CLEAN) {
-            events->field.events &= ~(*outter_events);
+        osz_events_t *ev2 = NULL;
+        if (inner_events_from_hdl(hdl, &ev2) == OS_OK) {
+            *outter_events = ev2->field.events & event_set;
+            if ((op_flag & EVENT_FLAG_CLEAN) == EVENT_FLAG_CLEAN) {
+                ev2->field.events &= ~(*outter_events);
+            }
+        } else {
+            *outter_events = 0;
         }
         ARCH_INT_UNLOCK(intsave);
     }
@@ -153,21 +259,24 @@ uint32_t osz_events_read(osz_events_t *events, uint32_t event_set, osz_events_op
     return status;
 }
 
-/*
-* TODO: 需要考虑区分超时唤醒和写入事件唤醒
-*/
-uint32_t osz_events_write(osz_events_t *events, uint32_t event_set)
+uint32_t osz_events_write(osz_hdl_t hdl, uint32_t event_set)
 {
-    uint32_t status = OS_NOK;
-    status = inner_events_check(events);
+    uint32_t intsave = 0;
+    uint32_t status;
+    osz_events_t *ev = NULL;
+
+    ARCH_INT_LOCK(intsave);
+
+    status = inner_events_from_hdl(hdl, &ev);
     if (status != OS_OK) {
+        ARCH_INT_UNLOCK(intsave);
         return status;
     }
-    events->field.events |= event_set;
-    osz_list_t *pos = events->pend_list.next;
-    uint32_t intsave = 0;
-    ARCH_INT_LOCK(intsave);
-    while (pos != &(events->pend_list)) {
+
+    ev->field.events |= event_set;
+
+    osz_list_t *pos = ev->pend_list.next;
+    while ((pos != NULL) && (pos != &(ev->pend_list))) {
         osz_list_t *next = pos->next;
         osz_task_t *task = STRUCT_ENTRY(osz_task_t, tsk_list_pending, pos);
         if (task == NULL) {
@@ -177,86 +286,97 @@ uint32_t osz_events_write(osz_events_t *events, uint32_t event_set)
         uint16_t tid = osz_get_task_id_by_task_cb(task);
         /*
          * 写方只负责「条件满足就唤醒」，不记录接收到的位：被唤醒的读方在
-         * osz_events_read 里用 events->field.events & event_set 自己重算。
-         * 原先这里算出 recv_event 却从不使用（-Wunused-but-set-variable），
-         * 现已去掉；「区分超时唤醒与事件唤醒」以及 CLEAN 的生效时机仍是
-         * 未定义行为，统一放到 S2 IPC 改造里定契约（见 event.c 顶部 TODO）。
+         * osz_events_read 里用 field.events & event_set 自己重算。
+         * 「区分超时唤醒与事件唤醒」以及 CLEAN 的生效时机仍是未定义行为，
+         * 统一放到 S2 IPC 改造里定契约（见 event.c 顶部 TODO）。
          */
         if ((TASK_EVENT_OP(tid) & EVENT_FLAG_AND) == EVENT_FLAG_AND) {
-            if ((TASK_EVENT_WAIT(tid) & events->field.events) == TASK_EVENT_WAIT(tid)) {
+            if ((TASK_EVENT_WAIT(tid) & ev->field.events) == TASK_EVENT_WAIT(tid)) {
                 osz_task_wake(tid);
             }
         } else if ((TASK_EVENT_OP(tid) & EVENT_FLAG_OR) == EVENT_FLAG_OR) {
-            if ((TASK_EVENT_WAIT(tid) & events->field.events) != 0) {
+            if ((TASK_EVENT_WAIT(tid) & ev->field.events) != 0) {
                 osz_task_wake(tid);
             }
         }
         pos = next;
     }
+
     ARCH_INT_UNLOCK(intsave);
     return OS_OK;
 }
 
-uint32_t osz_events_create(uint8_t *name, uint8_t name_size, osz_events_t **outter_obj)
-{
-    if (*outter_obj != NULL) {
-        return EVENT_CREATE_OUTTER_NOT_NULL_ERR;
-    }
-    *outter_obj = (osz_events_t *)osz_malloc(sizeof(osz_events_t));
-    if (*outter_obj == NULL) {
-        return EVENT_CREATE_OUTTER_MALLOC_FAIL_ERR;
-    }
-    inner_events_obj_init(*outter_obj, name, name_size, IPC_DYNAMIC_CREATE);
-    return OS_OK;
-}
+/* ------------------------------------------------------------------------- */
+/* 对外：delete / detach                                                      */
+/* ------------------------------------------------------------------------- */
 
-uint32_t osz_events_delete(osz_events_t *events)
+uint32_t osz_events_delete(osz_hdl_t hdl)
 {
-    if (events == NULL) {
-        return EVENT_DELETE_NULL_OBJ_ERR;
-    }
-    osz_list_t *pos = NULL;
     uint32_t intsave = 0;
+    uint32_t status;
+    osz_events_t *ev = NULL;
+
     ARCH_INT_LOCK(intsave);
+
+    status = inner_events_from_hdl(hdl, &ev);
+    if (status != OS_OK) {
+        ARCH_INT_UNLOCK(intsave);
+        return status;
+    }
+
     /* 先取 next 再摘链：osz_task_wake 会把当前节点从 pend_list 摘掉，而
      * dlink_del_node 会把 pos->next 置 NULL，DLINK_FOREACH 随即读到 NULL 结束 ——
-     * 只有第一个等待者被唤醒，其余永久停在 PENDING（B017）。这样写同时不依赖
-     * 「摘链后 next 变 NULL」，将来 dlink 改成自环也不会变成死循环。 */
-    pos = events->pend_list.next;
-    while ((pos != NULL) && (pos != &(events->pend_list))) {
+     * 只有第一个等待者被唤醒，其余永久停在 PENDING（B017）。 */
+    osz_list_t *pos = ev->pend_list.next;
+    while ((pos != NULL) && (pos != &(ev->pend_list))) {
         osz_list_t *next = pos->next;
         osz_task_t *task = STRUCT_ENTRY(osz_task_t, tsk_list_pending, pos);
         uint16_t tid = osz_get_task_id_by_task_cb(task);
         osz_task_wake(tid);
         pos = next;
     }
+
+    const osz_ipc_obj_create_type_t create_type = ev->attr.ipc_create_type;
+
+    status = sz_obj_retire_locked(hdl, OSZ_OT_EVT);
     ARCH_INT_UNLOCK(intsave);
-    /* 静态池对象回挂槽位，动态对象才释放堆（B012） */
-    BOOL need_heap_free = TRUE;
-    (void)object_retire((osz_obj_t *)events, &need_heap_free);
-    if (need_heap_free) {
-        osz_free(events);
+
+    if (status != OS_OK) {
+        return status;
     }
-    events = NULL;
+    if (create_type == IPC_DYNAMIC_CREATE) {
+        osz_free(ev);
+    }
     return OS_OK;
 }
 
-uint32_t osz_events_detach(osz_events_t *events)
+uint32_t osz_events_detach(osz_hdl_t hdl)
 {
-    if (events == NULL) {
-        return EVENT_DELETE_NULL_OBJ_ERR;
-    }
-    osz_list_t *pos = NULL;
     uint32_t intsave = 0;
+    uint32_t status;
+    osz_events_t *ev = NULL;
+
     ARCH_INT_LOCK(intsave);
-    DLINK_FOREACH(pos, &(events->pend_list)) {
+
+    status = inner_events_from_hdl(hdl, &ev);
+    if (status != OS_OK) {
+        ARCH_INT_UNLOCK(intsave);
+        return status;
+    }
+
+    osz_list_t *pos = ev->pend_list.next;
+    while ((pos != NULL) && (pos != &(ev->pend_list))) {
+        osz_list_t *next = pos->next;
         osz_task_t *task = STRUCT_ENTRY(osz_task_t, tsk_list_pending, pos);
         uint16_t tid = osz_get_task_id_by_task_cb(task);
         osz_task_wake(tid);
+        pos = next;
     }
-    inner_events_deinit(events);
-    dlink_del_node(&(events->supper.obj_list));
-    dlink_insert_tail(&(events->supper.module->free_obj_list), &(events->supper.obj_list));
+
+    ev->attr.ipc_obj_used = IPC_NOT_USED;
+    ev->field.events = 0;
+
+    status = sz_obj_retire_locked(hdl, OSZ_OT_EVT);
     ARCH_INT_UNLOCK(intsave);
-    return OS_OK;
+    return status;
 }

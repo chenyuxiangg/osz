@@ -9,7 +9,8 @@
 #include "event.h"
 #include "shell.h"
 
-osz_events_t *g_ecb = NULL;
+/* S2.6 句柄化：事件对象对外只有句柄这一种身份 */
+osz_hdl_t g_ecb = OSZ_H_NULL;
 
 osz_hook_entry_t g_hook_table[HOOK_ID_MAX] = {
     {HOOK_ID_PRINT, (uintptr_t)printf},

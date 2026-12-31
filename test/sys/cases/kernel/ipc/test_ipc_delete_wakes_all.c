@@ -27,7 +27,7 @@
 /* 两个等待者，各自记录「自己有没有被唤醒并跑过」 */
 STATIC volatile uint32_t g_b017_ran[TC_B017_WAITERS];
 /* 用例主体创建、等待者线程引用，所以放全局 */
-STATIC osz_sem_t *g_b017_sem;
+STATIC osz_hdl_t g_b017_sem = OSZ_H_NULL;
 
 STATIC void_t tc_b017_waiter(void_t *arg)
 {
