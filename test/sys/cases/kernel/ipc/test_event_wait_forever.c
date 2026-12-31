@@ -73,9 +73,18 @@ OSZ_TEST(ipc, event_wait_forever, .tags = TC_TAG_FAST, .cost = 2)
                                     (osz_events_op_t)(EVENT_FLAG_OR | EVENT_FLAG_CLEAN),
                                     WAIT_FOREVER, &out);
 
-    /* 1) 被写事件唤醒：返回的是 WAKE_UP_ERR，而不是 TIMEOUT_ERR */
-    TC_ASSERT_EQ(g_wf_wake_ret, (uintptr_t)TASK_WAIT_WAKE_UP_ERR);
+    /*
+     * 1) 被写事件唤醒：返回 OS_OK，且读到的正是写入的那一位。
+     *
+     * 契约在 S2.7c 收紧过：原先这里断言的是 TASK_WAIT_WAKE_UP_ERR —— 但那个
+     * 返回值只反映"调用时传的是 WAIT_FOREVER"，不反映"是否真的等到了事件"。
+     * 现在 osz_events_read 在唤醒后重新判条件，**返回 OS_OK 严格等价于
+     * 事件位已按 CLEAN 契约交付**，调用方不需要再 read 一次去确认。
+     */
+    TC_ASSERT_EQ(g_wf_wake_ret, (uintptr_t)OS_OK);
     TC_EXPECT(g_wf_writer_ran == 1u);
+    /* CLEAN 生效：拿到的位是写入的 0x1，且源位已被清掉 */
+    TC_ASSERT_EQ(out, (uintptr_t)0x1);
 
     /* 2) 唤醒后自己必须是 RUNNING，且 PENDING 位已清 */
     TC_ASSERT((TASK_STATE(g_wf_waiter_tid) & TSK_FLAG_RUNNING) != 0);

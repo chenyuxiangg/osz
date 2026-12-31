@@ -246,29 +246,68 @@ uint32_t osz_events_read(osz_hdl_t hdl, uint32_t event_set, osz_events_op_t op_f
     status = osz_task_wait(timeout);
     ARCH_INT_UNLOCK(intsave);
 
-    if (status == TASK_WAIT_WAKE_UP_ERR) {
+    /*
+     * 唤醒之后**重新判一次条件**，而不是相信 osz_task_wait 的返回值。
+     *
+     * 这是本函数最要紧的一处契约（S2.7c）。原因是 osz_task_wait 的返回值
+     * 完全由 **timeout 参数**决定，与实际发生了什么无关：
+     *     timeout == WAIT_FOREVER  → 恒返回 TASK_WAIT_WAKE_UP_ERR
+     *     有限 timeout             → 恒返回 TASK_WAIT_TIMEOUT_ERR
+     * 两者都不携带"我是被事件唤醒的，还是超时醒的"这一信息。
+     *
+     * 原先的写法是 `if (status == TASK_WAIT_WAKE_UP_ERR) { 重算事件位 }`，
+     * 于是**有限超时的等待者即使被事件满足也永远读不到事件位**：
+     * 它必须自己再调一次 read 才能知道，而那时 CLEAN 语义已经错位。
+     * 现有用例全部使用 timeout=0（非阻塞），恰好绕过了这条路径，
+     * 所以这个缺陷一直没被暴露。
+     *
+     * 现在的判据只看**事实**：醒来后事件条件是否真的成立。
+     *   - 成立：按本次 op_flag/CLEAN 取走事件位，返回 OS_OK；
+     *   - 不成立：这是真超时（或伪唤醒），返回 TASK_WAIT_TIMEOUT_ERR。
+     * 这样"返回 OK"严格等价于"拿到的事件位已按契约交付"，调用方无需二次确认。
+     *
+     * CLEAN 的时机也在这里定死：**只在成功取走时清一次**，且清的正是
+     * 本次返回给调用方的那些位（got）。写入方永不清位 —— 它只负责唤醒
+     * 条件已满足的等待者。两侧都清会导致同一批位被清两次（第二次清的是
+     * 别人刚写入的），谁都不清则事件位无限累积。
+     */
+    intsave = 0;
+    ARCH_INT_LOCK(intsave);
+
+    osz_events_t *ev2 = NULL;
+    if (inner_events_from_hdl(hdl, &ev2) != OS_OK) {
         /*
-         * 被唤醒之后必须**重新解析句柄**，不能再用上面那个 ev。
-         *
-         * 等待期间事件对象可能已被删除、槽已被别人复用 —— 那个裸指针
-         * 此刻可能指向一个完全不同的 events。这正是句柄存在的理由。
-         * 若重新解析失败（对象已死），把这次唤醒当作超时上报：
-         * 等待的对象都不在了，"读到了什么"本身就是无意义的。
+         * 等待期间对象已被删除/槽已复用：把这次唤醒当作超时上报。
+         * 等待的对象都不在了，"读到了什么"本身没有意义；此时绝不能沿用
+         * 上面那个 ev —— 那块内存可能已经属于另一个 events。
          */
-        ARCH_INT_LOCK(intsave);
-        osz_events_t *ev2 = NULL;
-        if (inner_events_from_hdl(hdl, &ev2) == OS_OK) {
-            *outter_events = ev2->field.events & event_set;
-            if ((op_flag & EVENT_FLAG_CLEAN) == EVENT_FLAG_CLEAN) {
-                ev2->field.events &= ~(*outter_events);
-            }
-        } else {
-            *outter_events = 0;
-        }
+        *outter_events = 0;
         ARCH_INT_UNLOCK(intsave);
+        return TASK_WAIT_TIMEOUT_ERR;
     }
 
-    return status;
+    uint32_t got2 = 0;
+    int satisfied = 0;
+    if ((op_flag & EVENT_FLAG_AND) == EVENT_FLAG_AND) {
+        got2 = ev2->field.events & event_set;
+        satisfied = (got2 == event_set);
+    } else {
+        got2 = ev2->field.events & event_set;
+        satisfied = (got2 != 0);
+    }
+
+    if (!satisfied) {
+        *outter_events = 0;
+        ARCH_INT_UNLOCK(intsave);
+        return TASK_WAIT_TIMEOUT_ERR;
+    }
+
+    if ((op_flag & EVENT_FLAG_CLEAN) == EVENT_FLAG_CLEAN) {
+        ev2->field.events &= ~got2;
+    }
+    *outter_events = got2;
+    ARCH_INT_UNLOCK(intsave);
+    return OS_OK;
 }
 
 uint32_t osz_events_write(osz_hdl_t hdl, uint32_t event_set)
