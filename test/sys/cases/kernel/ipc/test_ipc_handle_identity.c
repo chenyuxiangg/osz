@@ -1,6 +1,7 @@
 #include "osz_test.h"
 #include "sem.h"
 #include "event.h"
+#include "mutex.h"
 #include "sz_obj.h"
 
 /* ============================================================================
@@ -106,4 +107,48 @@ OSZ_TEST(ipc, handle_rejects_null_and_garbage, .tags = TC_TAG_FAST, .cost = 1, .
 
     /* 随机地址值不该被当成合法句柄 */
     TC_ASSERT(osz_sem_post(0xDEADBEEFu) != (uintptr_t)OS_OK);
+}
+
+OSZ_TEST(ipc, dynamic_create_is_explicitly_rejected, .tags = TC_TAG_FAST, .cost = 1, .timeout_ms = 1000)
+{
+    /*
+     * 动态创建的 IPC 对象**本版明确不支持**，必须返回 NOSYS。
+     *
+     * 这条守的是一个曾经的真实缺陷：未迁移时 osz_*_create 会成功返回、
+     * 但句柄是 OSZ_H_NULL —— 调用方以为创建成功，随后所有操作都失败，
+     * 而失败原因（"这个能力根本没有"）被彻底掩盖。
+     *
+     * 判据不是"返回非 OK"这么弱，而是必须**恰好**是 NOSYS：
+     * NOSYS 说"这个构建/版本没有该能力"，调用方据此去查配置；
+     * 若错报成 NOMEM 会让人去扩池，错报成 INVAL 会让人去改参数，
+     * 两者都会把排查引向错误方向。
+     *
+     * 同时必须保证：失败时出参被清零，且没有留下任何对象（不能只是
+     * "返回错误但已经分配了内存"——那是泄漏）。
+     */
+    osz_hdl_t sem = 0xDEADBEEFu;
+    osz_hdl_t ev  = 0xDEADBEEFu;
+    osz_hdl_t mtx = 0xDEADBEEFu;
+
+    TC_ASSERT_EQ(osz_sem_create((uint8_t *)"tc_dyn", 6, 1, &sem),
+                 (uintptr_t)OSZ_OBJ_E(OSZ_OBJ_ERR_NOSYS));
+    TC_ASSERT_EQ(sem, (uintptr_t)OSZ_H_NULL);
+
+    TC_ASSERT_EQ(osz_events_create((uint8_t *)"tc_dyn", 6, &ev),
+                 (uintptr_t)OSZ_OBJ_E(OSZ_OBJ_ERR_NOSYS));
+    TC_ASSERT_EQ(ev, (uintptr_t)OSZ_H_NULL);
+
+    TC_ASSERT_EQ(osz_mutex_create((uint8_t *)"tc_dyn", 6, &mtx),
+                 (uintptr_t)OSZ_OBJ_E(OSZ_OBJ_ERR_NOSYS));
+    TC_ASSERT_EQ(mtx, (uintptr_t)OSZ_H_NULL);
+
+    /*
+     * 拒绝之后静态池必须一点没被动过：动态创建若先占了一个池槽再失败，
+     * 那个槽就永久卡在 INIT —— 表现是"静态对象突然少了一个可用槽"，
+     * 而且没有任何报错。
+     */
+    osz_hdl_t probe = OSZ_H_NULL;
+    TC_ASSERT_EQ(osz_sem_init((uint8_t *)"tc_st", 5, 1, &probe), (uintptr_t)OS_OK);
+    TC_ASSERT(probe != OSZ_H_NULL);
+    TC_ASSERT_EQ(osz_sem_delete(probe), (uintptr_t)OS_OK);
 }

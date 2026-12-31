@@ -158,22 +158,21 @@ STATIC uint32_t inner_sem_new(uint8_t *name, uint8_t name_size, uint32_t val,
         }
     } else {
         /*
-         * 动态：从堆取内存，**不占池槽**。
+         * 动态创建的 IPC 对象：**本版明确不支持**，返回 NOSYS。
          *
-         * 这里没有走 sz_obj 的 reserve：池描述符表达的是"固定槽阵列"，
-         * 堆对象天然不属于任何池。它的身份由句柄里的 pool 字段 = OSZ_POOL_NR
-         * （哨兵）表达——但那会让 resolve 走到越界分支。
-         * 因此本版把动态对象的句柄化留到 S2.7：先让静态路径完整落地并
-         * 被用例覆盖，动态路径继续用裸指针语义，但**明确标记为未迁移**。
+         * 为什么不"先返回 0 句柄凑合"：OSZ_H_NULL 是"没有对象"的合法表示，
+         * 调用方拿到它只会认为创建成功但对象为空，随后所有 pend/post 全部
+         * 失败，而真正原因（不支持）被彻底掩盖 —— 这比直接拒绝糟得多。
+         *
+         * 为什么本来就不该支持：设计文档 §2.1 规定 OSZ_OT_HEAP「无池、
+         * 无 pool/slot/gen 句柄」—— 堆块没有固定槽，而句柄的 slot(8 bit)
+         * 与 gen(20 bit) 都以"稳定槽位"为前提。硬给堆对象编个槽号，就等于
+         * 让槽表与堆两套账各自记账，那正是 B016 的成因。
+         *
+         * 将来若确实需要，正确做法是从一个 slot_cnt 很小的**专用池**取钩子，
+         * 而不是让堆块伪装成池槽。
          */
-        obj = (osz_sem_t *)osz_malloc(sizeof(osz_sem_t));
-        if (obj == NULL) {
-            return SEM_CREATE_OUTTER_MALLOC_FAIL_ERR;
-        }
-        inner_sem_obj_init(obj, name, name_size, create_type, val);
-        /* 未迁移：返回 0 句柄，调用方拿到它就是"这个对象还不支持句柄操作" */
-        *out_hdl = OSZ_H_NULL;
-        return OS_OK;
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_NOSYS);
     }
 
     *out_hdl = token;

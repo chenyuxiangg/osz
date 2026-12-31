@@ -109,13 +109,25 @@ STATIC uint32_t inner_events_new(uint8_t *name, uint8_t name_size,
         return OS_OK;
     }
 
-    /* 动态对象：与 sem 同一处置——本版未迁移，返回 0 句柄 */
-    obj = (osz_events_t *)osz_malloc(sizeof(osz_events_t));
-    if (obj == NULL) {
-        return EVENT_CREATE_OUTTER_MALLOC_FAIL_ERR;
+    /* 静态分支已在上方 return；走到这里只有动态创建 */
+    {
+        /*
+         * 动态创建的 IPC 对象：**本版明确不支持**，返回 NOSYS。
+         *
+         * 为什么不"先返回 0 句柄凑合"：OSZ_H_NULL 是"没有对象"的合法表示，
+         * 调用方拿到它只会认为创建成功但对象为空，随后所有 pend/post 全部
+         * 失败，而真正原因（不支持）被彻底掩盖 —— 这比直接拒绝糟得多。
+         *
+         * 为什么本来就不该支持：设计文档 §2.1 规定 OSZ_OT_HEAP「无池、
+         * 无 pool/slot/gen 句柄」—— 堆块没有固定槽，而句柄的 slot(8 bit)
+         * 与 gen(20 bit) 都以"稳定槽位"为前提。硬给堆对象编个槽号，就等于
+         * 让槽表与堆两套账各自记账，那正是 B016 的成因。
+         *
+         * 将来若确实需要，正确做法是从一个 slot_cnt 很小的**专用池**取钩子，
+         * 而不是让堆块伪装成池槽。
+         */
+        return OSZ_OBJ_E(OSZ_OBJ_ERR_NOSYS);
     }
-    inner_events_obj_init(obj, name, name_size, create_type);
-    *out_hdl = OSZ_H_NULL;
     return OS_OK;
 }
 
