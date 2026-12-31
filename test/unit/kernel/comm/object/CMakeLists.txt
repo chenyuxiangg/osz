@@ -27,3 +27,16 @@ add_osz_test(test_object
     "${CMAKE_CURRENT_LIST_DIR}/../err/err_host_stub.c"
     "${OSZ_STRUCT_DIR}/double_link/src/dlink.c"
 )
+
+# ---- S2.1 / S2.2：池槽布局与句柄编解码 -------------------------------------
+#
+# 纯头文件能力（结构体 + 宏 + inline），不链任何 .c：尺寸与位段能在宿主上用
+# 编译期断言验证，不需要 arch / task / mem 参与链接 —— 这也是 object 能在
+# L1 的前提。
+#
+# 单独成一个可执行而不是并进 test_object：一是 add_osz_test 只接受一个测试源
+# （见文件开头），二是"纯算术"和"池状态机"混在一起后，一旦红了要先分辨是
+# 布局错还是逻辑错，定位成本翻倍。
+add_osz_test(test_sz_obj
+    test_sz_obj.cpp
+)
