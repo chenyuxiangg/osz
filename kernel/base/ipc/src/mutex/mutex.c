@@ -56,6 +56,62 @@ STATIC uint32_t inner_mutex_from_hdl(osz_hdl_t hdl, osz_mutex_t **out)
     return OS_OK;
 }
 
+/*
+ * 求出当前等待队列里**最高**的优先级（数值最小者）。
+ *
+ * 为什么遍历而不是维护一个 multiset：MTX 的等待队列本来就只是无序 dlink，
+ * pending 数受 OSZ_CFG_TASK_LIMIT（16）约束，遍历是常数级开销；
+ * 而维护第二套有序结构要保证"每次 pend/post/超时都同步"，一处漏同步就会
+ * 让 holder 的优先级悄悄停在错误值上 —— 那种错比多扫 16 个节点贵得多。
+ *
+ * 返回 0xFF 表示"没有等待者"。用 0xFF 而不是 0：0 是合法优先级（最高），
+ * 拿 0 当哨兵会让"有一个最高优先级等待者"与"没有等待者"无法区分。
+ */
+#define MTX_NO_WAITER_PRI   0xFFu
+
+STATIC uint32_t inner_mtx_top_waiter_pri(osz_mutex_t *mtx)
+{
+    uint32_t top = MTX_NO_WAITER_PRI;
+    osz_list_t *pos = mtx->pend_list.next;
+
+    while ((pos != NULL) && (pos != &(mtx->pend_list))) {
+        osz_task_t *task = STRUCT_ENTRY(osz_task_t, tsk_list_pending, pos);
+        if (task == NULL) {
+            break;
+        }
+        uint16_t wtid = osz_get_task_id_by_task_cb(task);
+        uint32_t wpri = osz_get_task_priotity_by_tid(wtid);
+        if (wpri < top) {
+            top = wpri;
+        }
+        pos = pos->next;
+    }
+    return top;
+}
+
+/*
+ * 重算并应用 holder 的继承优先级。
+ *
+ * 规则：holder 的生效优先级 = min(它自己的 base, 所有等待者的最高优先级)。
+ * 没有等待者时必须**回落到 base** —— 这一步是优先级继承唯一的退场路径，
+ * 漏一次就够毁掉系统：持锁者停在继承来的高优先级上长期霸占 CPU，
+ * 现场只表现为"某个低优先级任务莫名跑得飞快、别的任务很卡"，无任何错误码。
+ */
+STATIC void_t inner_mtx_update_inherit(osz_mutex_t *mtx)
+{
+    uint16_t owner = mtx->attr_owner_tid;
+    if (owner == OSZ_IPC_OWNER_NONE) {
+        return;
+    }
+
+    uint32_t base = TASK_BASE_PRIORITY(owner);
+    uint32_t top  = inner_mtx_top_waiter_pri(mtx);
+    uint32_t want = (top == MTX_NO_WAITER_PRI) ? base
+                   : ((top < base) ? top : base);
+
+    osz_task_set_effective_priority(owner, want);
+}
+
 STATIC uint32_t inner_mutex_obj_init(osz_mutex_t *obj, uint8_t *name, uint8_t name_size,
                                      osz_ipc_obj_create_type_t create_type, uint32_t val)
 {
@@ -190,21 +246,18 @@ uint32_t osz_mutex_pend(osz_hdl_t hdl, uint32_t timeout)
         return OS_OK;
     }
 
-    if (mtx->field.mutex == 0) {
-        if (mtx->attr.ipc_mutex_origin_pri < cur_task_pri) {
-            /*
-             * 要提升的是**锁的持有者**，不是对象所有者。
-             * 原先这里读 supper.owner，而 supper.owner 从不随持锁变化，
-             * 于是优先级被提升到一个根本不在临界区里的任务上 ——
-             * 既没解决反转，还白白改了别人的优先级。
-             */
-            if (mtx->attr_owner_tid != OSZ_IPC_OWNER_NONE) {
-                osz_set_task_priotity_by_tid(mtx->attr_owner_tid, cur_task_pri);
-            }
-            ARCH_INT_UNLOCK(intsave);
-            return OS_OK;
-        }
-    }
+    /*
+     * 锁已被别人持有：这里**绝不能**直接返回 OS_OK。
+     *
+     * 原先这里有一个从 B014 沿袭下来的分支：判 `origin_pri < cur_task_pri`
+     * 成立就把 owner 的优先级改掉然后 `return OS_OK` —— 但那个条件成立的
+     * 含义是"owner 本来优先级更高"，此时调用者**并没有拿到锁**，
+     * 却被报告成功并进入了临界区。这是最坏的一类错误：不仅没消除反转，
+     * 还放了一个没持锁的任务去改共享数据。
+     *
+     * 现在把优先级调整统一交给 inner_mtx_update_inherit（在挂上等待队列后
+     * 调用），本分支只负责"我是否已持有"与"要不要阻塞"两件事。
+     */
 
     /* mutex 支持重入：判据是"我是否已持有这把锁"，即锁 owner */
     if (mtx->attr_owner_tid == tid) {
@@ -220,10 +273,61 @@ uint32_t osz_mutex_pend(osz_hdl_t hdl, uint32_t timeout)
     TASK_STATUS_CLEAN(tid, TSK_FLAG_RUNNING);
     TASK_STATUS_SET(tid, TSK_FLAG_PENDING);
     dlink_insert_tail(&(mtx->pend_list), TASK_LIST(tid, pending));
+
+    /*
+     * 挂上队列之后立刻重算 holder 的继承优先级 —— 这是 PI 的**提升点**。
+     * 必须在同一个临界区内完成：先挂队列、让 tick 插进来，holder 就可能
+     * 在本该被提升的时刻仍以低优先级运行。
+     */
+    inner_mtx_update_inherit(mtx);
+
     /* 见 event.c 同名注释：解锁必须放到 osz_task_wait 之后，否则 tick 落在
      * 「PENDING 但未挂 sortlink」的窗口里会把任务丢掉。 */
     status = osz_task_wait(timeout);
     ARCH_INT_UNLOCK(intsave);
+
+    /*
+     * 醒来后必须重算一次（**回落路径之一**）。
+     *
+     * 两种醒来方式都会走到这里：
+     *   ① 被 post 唤醒并拿到锁 —— 此时 post 已把它从队列摘下，重算算的是
+     *      "剩下的等待者"，holder（可能就是自己）会被正确调整；
+     *   ② 超时醒来 —— 它仍在等待队列上吗？不一定：osz_task_wait 超时会把
+     *      任务从 sortlink 摘掉、置 READY，但**不会**摘 pend_list。
+     *      所以这里要主动摘除，否则它会永远留在队列里，让 holder 的优先级
+     *      被一个早已放弃等待的任务永久钉在高位。
+     */
+    ARCH_INT_LOCK(intsave);
+
+    osz_mutex_t *mtx2 = NULL;
+    if (inner_mutex_from_hdl(hdl, &mtx2) == OS_OK) {
+        if ((TASK_STATE(tid) & TSK_FLAG_PENDING) == 0) {
+            /* 已不在 PENDING：说明是超时/被唤醒后自己退出等待，摘链 */
+            if (TASK_LIST(tid, pending)->next != NULL) {
+                dlink_del_node(TASK_LIST(tid, pending));
+            }
+        }
+        inner_mtx_update_inherit(mtx2);
+    }
+
+    /*
+     * 返回码必须按**事实**判定，不能信 osz_task_wait 的返回值。
+     *
+     * 与 event.c（S2.7c）同一个根因：osz_task_wait 的返回值完全由 timeout
+     * 参数决定 —— 有限超时恒返回 TASK_WAIT_TIMEOUT_ERR，即使实际是被唤醒的。
+     * 所以"带超时地等到锁"会拿到 TIMEOUT 而实际上已经持锁，调用方据此
+     * 放弃临界区，锁就永久泄漏了（没人 post）。
+     *
+     * 正确判据：醒来后看**自己是否已经持锁**（owner == 我 且 mutex == 0）。
+     */
+    if (status != OS_OK) {
+        if ((mtx2 != NULL) && (mtx2->attr_owner_tid == tid) && (mtx2->field.mutex == 0)) {
+            status = OS_OK;     /* 等到了，只是 osz_task_wait 报的是超时 */
+        }
+    }
+
+    ARCH_INT_UNLOCK(intsave);
+
     return status;
 }
 
@@ -261,10 +365,16 @@ uint32_t osz_mutex_post(osz_hdl_t hdl)
         return OS_OK;
     }
 
-    /* 最后一层：恢复被继承者的优先级，然后真正释放 */
-    if (mtx->attr.ipc_mutex_origin_pri < cur_task_pri) {
-        osz_set_task_priotity_by_tid(tid, mtx->attr.ipc_mutex_origin_pri);
-    }
+    /*
+     * 最后一层：**回落到基础优先级**（PI 的退场路径）。
+     *
+     * 原先这里用 osz_set_task_priotity_by_tid 把优先级写成 origin_pri ——
+     * 那个函数是"显式改优先级"入口，会连带改掉 tsk_base_priority，
+     * 于是继承值一旦写进去就被固化成新的 base，之后再也不会回落。
+     * 必须用 restore_base_priority：它只改生效优先级。
+     */
+    osz_task_restore_base_priority(tid);
+    (void)cur_task_pri;    /* 回落不再依赖它，保留变量仅为可读性 */
 
     /*
      * 释放必须同时把锁 owner 清回 NONE。
@@ -277,7 +387,19 @@ uint32_t osz_mutex_post(osz_hdl_t hdl)
     mtx->attr_owner_tid = OSZ_IPC_OWNER_NONE;
     mtx->attr.ipc_mutex_origin_pri = 0xff;
 
-    /* 有等待者：直接交接，锁保持"已被持有"状态（mutex=0） */
+    /*
+     * 有等待者：**直接交接**（handoff），锁保持"已被持有"状态（mutex=0）。
+     *
+     * 交接必须在这里完成所有权转移，而不是只唤醒对方让它重新竞争。
+     * 只唤醒的话有两个问题：
+     *   ① 被唤醒者醒来时看到 owner != 自己，按新契约会认为"没拿到锁"而
+     *      返回超时 —— 而锁其实已经空出来了，于是它白等一场；
+     *   ② 即使它重新 pend，也可能被更高优先级的第三者抢走（barging），
+     *      优先级继承就白做了。
+     *
+     * 顺带把 origin_pri 记成被唤醒者的当前优先级：它现在是持有者，
+     * 释放时要回落到**自己的** base，而不是上一任持有者的值。
+     */
     if ((mtx->pend_list.next != NULL) && (mtx->pend_list.next != &(mtx->pend_list))) {
         osz_list_t *pos = mtx->pend_list.next;
         osz_task_t *task = STRUCT_ENTRY(osz_task_t, tsk_list_pending, pos);
@@ -286,6 +408,33 @@ uint32_t osz_mutex_post(osz_hdl_t hdl)
             return MUTEX_POST_WAIT_TASK_ERR;
         }
         uint16_t wtid = osz_get_task_id_by_task_cb(task);
+
+        /*
+         * 注意：**不要**在这里手动 dlink_del_node。
+         * osz_task_wake 内部已经会摘 pend_list 上的节点，手动再摘一次就是
+         * 二次摘链 —— dlink_del_node 会把 next/pre 置 NULL，第二次会解引用
+         * NULL（实测 mcause=0x7 store fault, mtval=0x4，即 NULL+4 的
+         * node->next->pre）。这个坑在 S2.7b 的 post 改写时就埋下过。
+         *
+         * 下面先把 owner 换掉，再调 wake：wake 摘链 + 置 READY + 入就绪队列，
+         * 顺序上"先给所有权、再唤醒"是安全的，因为整个过程都在同一个
+         * 关中断区间内，被唤醒者不会被调度器抢在前面跑。
+         */
+
+        /* 所有权转移：锁保持被占用（mutex=0），owner 换成被唤醒者 */
+        mtx->attr_owner_tid = wtid;
+        mtx->attr.ipc_mutex_reentrant_cnt = 1;   /* 它自己算持有一次 */
+        /* 仓库没有 MIN 宏，这里直接写判据：origin_pri 是 8 bit，
+         * 而优先级上限 OSZ_CFG_TASK_PRI_LOWEST=31，不会溢出 */
+        mtx->attr.ipc_mutex_origin_pri = (uint8_t)TASK_BASE_PRIORITY(wtid);
+        mtx->field.mutex = 0;
+
+        /*
+         * 交接之后再重算一次继承：新的持有者可能还要因为剩余等待者
+         * 而继续被提升（如果它自己优先级仍低于某个等待者）。
+         */
+        inner_mtx_update_inherit(mtx);
+
         osz_task_wake(wtid);
         ARCH_INT_UNLOCK(intsave);
         return OS_OK;
