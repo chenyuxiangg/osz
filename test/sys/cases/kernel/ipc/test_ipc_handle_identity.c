@@ -152,3 +152,82 @@ OSZ_TEST(ipc, dynamic_create_is_explicitly_rejected, .tags = TC_TAG_FAST, .cost 
     TC_ASSERT(probe != OSZ_H_NULL);
     TC_ASSERT_EQ(osz_sem_delete(probe), (uintptr_t)OS_OK);
 }
+
+OSZ_TEST(ipc, mutex_lock_owner_is_separate_from_object_owner, .tags = TC_TAG_FAST,
+         .cost = 2, .timeout_ms = 2000)
+{
+    /*
+     * S2.7b：锁 owner（attr.owner_tid）与对象 owner（supper.owner）必须是
+     * 两个独立字段（设计文档 §5.2）。
+     *
+     * 混用的后果是**权限越界**而不是"字段语义不清晰"：删除授权读 supper.owner，
+     * 而 pend 取得锁时又把 supper.owner 写成持锁任务 —— 于是任何持锁任务都
+     * 摇身变成对象所有者，可以删掉别人创建并拥有的锁。
+     *
+     * 本用例用同一个任务既创建又持锁，所以"两个字段是否分离"不能靠对比数值
+     * 看出来。真正能区分的是**行为**：持锁期间执行 delete，对象归属不应被
+     * 持锁这件事改变。因此断言落在三件事上：
+     *   ① 刚创建时无人持锁（owner_tid == NONE），而对象 owner 已经确定；
+     *   ② 取得锁后 owner_tid 变成当前任务，而 supper.owner 不变；
+     *   ③ post 释放后 owner_tid 回到 NONE，supper.owner 仍不变。
+     */
+    osz_hdl_t mtx = OSZ_H_NULL;
+    TC_ASSERT_EQ(osz_mutex_init((uint8_t *)"tc_mtx", 6, 1, &mtx), (uintptr_t)OS_OK);
+    TC_ASSERT(mtx != OSZ_H_NULL);
+
+    /* 句柄锁内的裸指针只在本次断言里用一次，取完立即放手 */
+    osz_mutex_t *raw = NULL;
+    TC_ASSERT_EQ(sz_obj_resolve(mtx, OSZ_OT_MTX, (sz_obj_t **)&raw), (uintptr_t)OS_OK);
+    TC_ASSERT(raw != NULL);
+
+    /* ① 初始：无人持锁 */
+    TC_ASSERT_EQ(raw->attr_owner_tid, (uintptr_t)OSZ_IPC_OWNER_NONE);
+    const uint16_t obj_owner_before = raw->supper.owner;
+
+    /* ② 取得锁：锁 owner 变成当前任务，对象 owner 不变 */
+    TC_ASSERT_EQ(osz_mutex_pend(mtx, 0), (uintptr_t)OS_OK);
+    TC_ASSERT_EQ(sz_obj_resolve(mtx, OSZ_OT_MTX, (sz_obj_t **)&raw), (uintptr_t)OS_OK);
+    TC_ASSERT(raw->attr_owner_tid != OSZ_IPC_OWNER_NONE);
+    TC_ASSERT_EQ(raw->supper.owner, (uintptr_t)obj_owner_before);
+
+    /* 释放：锁 owner 回到 NONE，对象 owner 依旧不变 */
+    TC_ASSERT_EQ(osz_mutex_post(mtx), (uintptr_t)OS_OK);
+    TC_ASSERT_EQ(sz_obj_resolve(mtx, OSZ_OT_MTX, (sz_obj_t **)&raw), (uintptr_t)OS_OK);
+    TC_ASSERT_EQ(raw->attr_owner_tid, (uintptr_t)OSZ_IPC_OWNER_NONE);
+    TC_ASSERT_EQ(raw->supper.owner, (uintptr_t)obj_owner_before);
+
+    TC_ASSERT_EQ(osz_mutex_delete(mtx), (uintptr_t)OS_OK);
+}
+
+OSZ_TEST(ipc, mutex_reentrant_counts_on_lock_owner, .tags = TC_TAG_FAST,
+         .cost = 2, .timeout_ms = 2000)
+{
+    /*
+     * 重入判据也必须看**锁 owner**。
+     *
+     * 原先重入判 `supper.owner == tid`，而 supper.owner 创建后就不再变化；
+     * 若把它当成"我持有这把锁"，任何对象所有者都能无限重入 —— 即使锁在
+     * 别人手里，只要他是对象的创建者。
+     */
+    osz_hdl_t mtx = OSZ_H_NULL;
+    TC_ASSERT_EQ(osz_mutex_init((uint8_t *)"tc_mtx2", 7, 1, &mtx), (uintptr_t)OS_OK);
+
+    /* 连续两次 pend：第二次走重入路径，两次都应成功 */
+    TC_ASSERT_EQ(osz_mutex_pend(mtx, 0), (uintptr_t)OS_OK);
+    TC_ASSERT_EQ(osz_mutex_pend(mtx, 0), (uintptr_t)OS_OK);
+
+    osz_mutex_t *raw = NULL;
+    TC_ASSERT_EQ(sz_obj_resolve(mtx, OSZ_OT_MTX, (sz_obj_t **)&raw), (uintptr_t)OS_OK);
+    TC_ASSERT_EQ(raw->attr.ipc_mutex_reentrant_cnt, (uintptr_t)2);
+
+    /* 两次 post 才真正释放 */
+    TC_ASSERT_EQ(osz_mutex_post(mtx), (uintptr_t)OS_OK);
+    TC_ASSERT_EQ(sz_obj_resolve(mtx, OSZ_OT_MTX, (sz_obj_t **)&raw), (uintptr_t)OS_OK);
+    TC_ASSERT(raw->attr_owner_tid != OSZ_IPC_OWNER_NONE);   /* 仍被持有 */
+
+    TC_ASSERT_EQ(osz_mutex_post(mtx), (uintptr_t)OS_OK);
+    TC_ASSERT_EQ(sz_obj_resolve(mtx, OSZ_OT_MTX, (sz_obj_t **)&raw), (uintptr_t)OS_OK);
+    TC_ASSERT_EQ(raw->attr_owner_tid, (uintptr_t)OSZ_IPC_OWNER_NONE);
+
+    TC_ASSERT_EQ(osz_mutex_delete(mtx), (uintptr_t)OS_OK);
+}

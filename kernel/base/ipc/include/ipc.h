@@ -28,6 +28,10 @@
 #define IPC_USED                0x1
 #define IPC_NOT_USED            0x0
 
+/* MTX 的"无人持锁"。用 0xFFFF 而不是 0：0 是合法任务号，
+ * 用它当哨兵会让"0 号任务持锁"与"无人持锁"无法区分。 */
+#define OSZ_IPC_OWNER_NONE      0xFFFFu
+
 typedef enum __osz_ipc_obj_type_t {
     IPC_NONE_OBJECT = 0,
     IPC_EVENTS,
@@ -77,11 +81,31 @@ typedef struct __osz_ipc_t {
     struct {
         uint32_t   ipc_create_type : 2;   /* IPC_STATIC_CREATE / DYNAMIC */
         uint32_t   ipc_type : 4;          /* osz_ipc_obj_type_t，子类自检用 */
-        uint32_t   ipc_obj_used : 1;      /* 与 soup.state 的镜像，供子类快查 */
+        uint32_t   ipc_obj_used : 1;      /* 与 supper.state 的镜像，供子类快查 */
         uint32_t   ipc_mutex_origin_pri : 8;
         uint32_t   ipc_mutex_reentrant_cnt : 5;
         uint32_t   reserv : 12;
     } attr;
+
+    /*
+     * MTX 的**锁 owner**，与对象头 supper.owner 严格分开（S2.7b）。
+     *
+     * 两者语义完全不同，混用会直接放大权限：
+     *   supper.owner  —— "这个对象归谁"（销毁责任主体），由 sz_obj 维护，
+     *                    用于删除授权与孤儿检测；
+     *   attr.owner_tid —— "这把锁现在被谁持有"，由 mutex 自己维护，
+     *                    随 pend/post 变化。
+     *
+     * 混成一字段的后果很具体：删除校验用 supper.owner，而 pend 时又把
+     * supper.owner 改成持锁任务 —— 于是**任何持锁任务都成了对象的所有者**，
+     * 可以删掉别人创建并拥有的锁。这是权限越界，不是小问题。
+     *
+     * 语义：OSZ_IPC_OWNER_NONE 表示无人持锁。
+     * 只对 MTX 有意义；SEM/EVT 恒为 NONE（它们没有"持有者"概念）。
+     */
+    uint16_t attr_owner_tid;
+    uint16_t attr_owner_reserv;
+
 
     union {
         uint32_t events;

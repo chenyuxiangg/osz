@@ -9,11 +9,11 @@
  *
  * 与 sem/event 同一套结构。mutex 特有的两处：
  *
- *   1. **owner 记在对象头上**。sz_obj_t.owner 本来就是"归属者"，MTX 的锁
- *      owner 语义与它天然对齐：这里 owner 表示"当前持锁的任务"。
- *      （设计文档 §5.2 提到 MTX 的 obj.owner 只授权删除、owner_tid 才表示
- *      锁 owner；本版还没做这个拆分，因此**明确记为此处的一个已知简化**，
- *      等 S2.7 处理 MTX 完整 PI 时一起改。）
+ *   1. **锁 owner 与对象 owner 是两个字段**（S2.7b，设计文档 §5.2）。
+ *        supper.owner    —— 对象归谁（销毁责任主体），由 sz_obj 维护，创建后不变；
+ *        attr.owner_tid  —— 这把锁现在被谁持有，随 pend/post 变化。
+ *      混成一字段的后果是权限越界：删除校验读 supper.owner，而 pend 又把它
+ *      改成持锁任务 —— 于是任何持锁任务都成了对象所有者，能删别人的锁。
  *   2. **优先级继承依赖任务 API**，与句柄无关，逻辑原样保留。
  */
 
@@ -64,6 +64,8 @@ STATIC uint32_t inner_mutex_obj_init(osz_mutex_t *obj, uint8_t *name, uint8_t na
     obj->attr.ipc_type = IPC_MUTEX;
     obj->attr.ipc_mutex_origin_pri = 0xff;
     obj->attr.ipc_mutex_reentrant_cnt = 0;
+    obj->attr_owner_tid = OSZ_IPC_OWNER_NONE;   /* 初始无人持锁 */
+    obj->attr_owner_reserv = 0;
     dlink_init(&(obj->pend_list));
     obj->field.mutex = val;
 
@@ -181,7 +183,8 @@ uint32_t osz_mutex_pend(osz_hdl_t hdl, uint32_t timeout)
     if (mtx->field.mutex > 0) {
         mtx->field.mutex = 0;
         mtx->attr.ipc_mutex_reentrant_cnt++;
-        mtx->supper.owner = tid;
+        /* 只写锁 owner，绝不动 supper.owner —— 后者是销毁授权依据 */
+        mtx->attr_owner_tid = tid;
         mtx->attr.ipc_mutex_origin_pri = cur_task_pri;
         ARCH_INT_UNLOCK(intsave);
         return OS_OK;
@@ -189,14 +192,22 @@ uint32_t osz_mutex_pend(osz_hdl_t hdl, uint32_t timeout)
 
     if (mtx->field.mutex == 0) {
         if (mtx->attr.ipc_mutex_origin_pri < cur_task_pri) {
-            osz_set_task_priotity_by_tid(mtx->supper.owner, cur_task_pri);
+            /*
+             * 要提升的是**锁的持有者**，不是对象所有者。
+             * 原先这里读 supper.owner，而 supper.owner 从不随持锁变化，
+             * 于是优先级被提升到一个根本不在临界区里的任务上 ——
+             * 既没解决反转，还白白改了别人的优先级。
+             */
+            if (mtx->attr_owner_tid != OSZ_IPC_OWNER_NONE) {
+                osz_set_task_priotity_by_tid(mtx->attr_owner_tid, cur_task_pri);
+            }
             ARCH_INT_UNLOCK(intsave);
             return OS_OK;
         }
     }
 
-    /* mutex 支持重入 */
-    if (mtx->supper.owner == tid) {
+    /* mutex 支持重入：判据是"我是否已持有这把锁"，即锁 owner */
+    if (mtx->attr_owner_tid == tid) {
         mtx->attr.ipc_mutex_reentrant_cnt++;
         ARCH_INT_UNLOCK(intsave);
         return OS_OK;
@@ -240,11 +251,33 @@ uint32_t osz_mutex_post(osz_hdl_t hdl)
     if (mtx->attr.ipc_mutex_reentrant_cnt > 0) {
         mtx->attr.ipc_mutex_reentrant_cnt--;
     }
-    if (mtx->attr.ipc_mutex_reentrant_cnt == 0) {
-        if (mtx->attr.ipc_mutex_origin_pri < cur_task_pri) {
-            osz_set_task_priotity_by_tid(tid, mtx->attr.ipc_mutex_origin_pri);
-        }
+
+    /*
+     * 还有重入层没退完：锁仍被持有，**锁 owner 不能清**。
+     * 否则下一层重入判定会认为"我没持有这把锁"，转而走阻塞分支自锁。
+     */
+    if (mtx->attr.ipc_mutex_reentrant_cnt > 0) {
+        ARCH_INT_UNLOCK(intsave);
+        return OS_OK;
     }
+
+    /* 最后一层：恢复被继承者的优先级，然后真正释放 */
+    if (mtx->attr.ipc_mutex_origin_pri < cur_task_pri) {
+        osz_set_task_priotity_by_tid(tid, mtx->attr.ipc_mutex_origin_pri);
+    }
+
+    /*
+     * 释放必须同时把锁 owner 清回 NONE。
+     *
+     * 这一步原先缺失，后果不是"字段脏了"而是**副作用落到无关任务**：
+     * owner_tid 停在上一任持有者身上，下一轮优先级继承会去改
+     * 一个早就不在临界区里的任务的优先级 —— 既没解决反转，又平白
+     * 改了别人的调度属性，而且没有任何错误码提示。
+     */
+    mtx->attr_owner_tid = OSZ_IPC_OWNER_NONE;
+    mtx->attr.ipc_mutex_origin_pri = 0xff;
+
+    /* 有等待者：直接交接，锁保持"已被持有"状态（mutex=0） */
     if ((mtx->pend_list.next != NULL) && (mtx->pend_list.next != &(mtx->pend_list))) {
         osz_list_t *pos = mtx->pend_list.next;
         osz_task_t *task = STRUCT_ENTRY(osz_task_t, tsk_list_pending, pos);
@@ -257,6 +290,7 @@ uint32_t osz_mutex_post(osz_hdl_t hdl)
         ARCH_INT_UNLOCK(intsave);
         return OS_OK;
     }
+
     mtx->field.mutex = 1;
     ARCH_INT_UNLOCK(intsave);
     return OS_OK;
@@ -324,7 +358,8 @@ uint32_t osz_mutex_detach(osz_hdl_t hdl)
 
     mtx->attr.ipc_obj_used = IPC_NOT_USED;
     mtx->attr.ipc_mutex_reentrant_cnt = 0;
-    mtx->supper.owner = 0xff;
+    /* 只清锁 owner；supper.owner 是对象归属，不因 detach 而改变 */
+    mtx->attr_owner_tid = OSZ_IPC_OWNER_NONE;
     mtx->field.mutex = 1;
 
     status = sz_obj_retire_locked(hdl, OSZ_OT_MTX);
