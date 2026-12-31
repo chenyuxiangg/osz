@@ -152,12 +152,12 @@ static inline uint32_t sz_gen_next(uint32_t gen)
  *   - TASK：[7:0] base_priority、[15:8] mutex_held，高 16 位为 0；
  *   - SWT：见 softtimer 自己的位域定义。
  */
-typedef struct __osz_obj_t {
+typedef struct __sz_obj_t {
     uint8_t  type;      /* OSZ_OT_* */
     uint8_t  state;     /* SZ_ST_* 的对象头侧（INIT/ALIVE/DEGRADED/DEAD） */
     uint16_t owner;     /* domain(4) | id(12)，创建后不可转让 */
     uint32_t reserved;  /* 见上，object 不解释 */
-} osz_obj_t;
+} sz_obj_t;
 
 /*
  * 槽记录，release 12 B / debug 16 B。
@@ -292,7 +292,7 @@ uint32_t sz_obj_pool_register(uint8_t pool_id, void *base, uint32_t slot_size,
  */
 uint32_t sz_obj_reserve(uint8_t pool_id, uint8_t type, uint16_t owner,
                         uint16_t caller, uint32_t now_ms,
-                        osz_obj_t **mem, uint32_t *token, const char *site);
+                        sz_obj_t **mem, uint32_t *token, const char *site);
 
 uint32_t sz_obj_publish(uint32_t token, uint8_t expected_type);
 uint32_t sz_obj_publish_locked(uint32_t token, uint8_t expected_type);
@@ -302,8 +302,8 @@ uint32_t sz_obj_abort(uint32_t token, uint8_t expected_type);
  * 解析（§5.2）。只接受 ALIVE，且校验范围、状态、gen、类型和对象头镜像。
  * 返回的裸指针**只在当前临界区内有效** —— 它不是存活租约。
  */
-uint32_t sz_obj_resolve(uint32_t token, uint8_t expected_type, osz_obj_t **mem);
-uint32_t sz_obj_resolve_locked(uint32_t token, uint8_t expected_type, osz_obj_t **mem);
+uint32_t sz_obj_resolve(uint32_t token, uint8_t expected_type, sz_obj_t **mem);
+uint32_t sz_obj_resolve_locked(uint32_t token, uint8_t expected_type, sz_obj_t **mem);
 
 /*
  * 销毁事务（§7.4）。
@@ -383,14 +383,14 @@ BOOL     sz_bitmap_test(uint8_t pool_id, uint32_t slot);
 #endif
 
 /* 对象头：所有子类载荷的前缀，与指针宽度无关，任何平台都必须 8 B */
-SZ_STATIC_ASSERT(sizeof(osz_obj_t) == 8U, "object header must be 8 B");
+SZ_STATIC_ASSERT(sizeof(sz_obj_t) == 8U, "object header must be 8 B");
 /*
  * 用 __builtin_offsetof 而不是 <stddef.h> 的 offsetof：内核构建带 -nostdinc，
  * 没有标准头可包含；而 offset.h 的 OFFSET 是"取空指针成员地址"的表达式，
  * 在 _Static_assert 里不是整型常量表达式。__builtin_offsetof 两个编译器都有，
  * 且是真正的常量。
  */
-SZ_STATIC_ASSERT(__builtin_offsetof(osz_obj_t, state) == 1U,
+SZ_STATIC_ASSERT(__builtin_offsetof(sz_obj_t, state) == 1U,
                  "obj.state must follow obj.type");
 
 #if defined(__SIZEOF_POINTER__) && (__SIZEOF_POINTER__ == 4)

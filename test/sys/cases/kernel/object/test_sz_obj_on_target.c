@@ -31,7 +31,7 @@ STATIC sz_slot_t g_pool_table[TC_SLOTS] __attribute__((aligned(8)));
 OSZ_TEST(object, sz_obj_on_target, .tags = TC_TAG_FAST, .cost = 2, .timeout_ms = 2000)
 {
     /* ---- ① 布局：板上的尺寸必须与设计文档一致 ---------------------------- */
-    TC_ASSERT_EQ(sizeof(osz_obj_t), (uintptr_t)8);
+    TC_ASSERT_EQ(sizeof(sz_obj_t), (uintptr_t)8);
     TC_ASSERT_EQ(sizeof(sz_pool_t), (uintptr_t)16);
 #if OSZ_CFG_MEM_DEBUG
     TC_ASSERT_EQ(sizeof(sz_slot_t), (uintptr_t)16);
@@ -61,7 +61,7 @@ OSZ_TEST(object, sz_obj_on_target, .tags = TC_TAG_FAST, .cost = 2, .timeout_ms =
     }
 
     /* ---- ③ 首代句柄：池7槽0 必须非 0 ------------------------------------ */
-    osz_obj_t *mem = NULL;
+    sz_obj_t *mem = NULL;
     UINT32 token = 0;
 
     TC_ASSERT_EQ(sz_obj_reserve(TC_POOL, OSZ_OT_SLAB, 1, 1, 0, &mem, &token, "tc"),
@@ -72,7 +72,7 @@ OSZ_TEST(object, sz_obj_on_target, .tags = TC_TAG_FAST, .cost = 2, .timeout_ms =
     TC_ASSERT_EQ(OSZ_H_GEN(token), (uintptr_t)OSZ_GEN_FIRST);
 
     /* INIT 对普通解析不可见 —— 半初始化对象绝不能对外可见 */
-    osz_obj_t *got = NULL;
+    sz_obj_t *got = NULL;
     TC_ASSERT_EQ(sz_obj_resolve(token, OSZ_OT_SLAB, &got),
                  (uintptr_t)OSZ_OBJ_E(OSZ_OBJ_ERR_STATE));
     TC_ASSERT(got == NULL);
@@ -84,7 +84,7 @@ OSZ_TEST(object, sz_obj_on_target, .tags = TC_TAG_FAST, .cost = 2, .timeout_ms =
 
     TC_ASSERT_EQ(sz_obj_retire(token, OSZ_OT_SLAB), (uintptr_t)OS_OK);
 
-    got = (osz_obj_t *)0x1;
+    got = (sz_obj_t *)0x1;
     TC_ASSERT_EQ(sz_obj_resolve(token, OSZ_OT_SLAB, &got),
                  (uintptr_t)OSZ_OBJ_E(OSZ_OBJ_ERR_STALE));
     TC_ASSERT(got == NULL);

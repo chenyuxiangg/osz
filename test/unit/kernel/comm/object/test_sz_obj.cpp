@@ -45,8 +45,8 @@ struct HandleCase {
 
 TEST(SzObjLayout, ObjectHeaderIsEightBytes) {
     // 8 B 对象头是槽内偏移 0 的固定前缀；变大会挤压所有子类载荷
-    EXPECT_EQ(sizeof(osz_obj_t), 8u);
-    EXPECT_EQ(alignof(osz_obj_t), 4u);
+    EXPECT_EQ(sizeof(sz_obj_t), 8u);
+    EXPECT_EQ(alignof(sz_obj_t), 4u);
 }
 
 TEST(SzObjLayout, PoolDescriptorIsSixteenBytes) {

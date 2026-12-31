@@ -50,7 +50,7 @@ protected:
 
     /* 造一个已发布的 ALIVE 对象，返回句柄 */
     uint32_t MakeAlive(uint16_t owner = 1) {
-        osz_obj_t *m = nullptr;
+        sz_obj_t *m = nullptr;
         uint32_t h = 0;
         EXPECT_EQ(sz_obj_reserve(kPool, OSZ_OT_OBJ, owner, owner, 0, &m, &h, "t"), OS_OK);
         EXPECT_EQ(m != nullptr, true);
@@ -68,14 +68,14 @@ protected:
 TEST_F(SzDestroy, RetireMakesHandleStaleImmediately) {
     const uint32_t h = MakeAlive();
 
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     ASSERT_EQ(sz_obj_resolve(h, OSZ_OT_OBJ, &got), OS_OK);
     ASSERT_NE(got, nullptr);
 
     ASSERT_EQ(sz_obj_retire(h, OSZ_OT_OBJ), OS_OK);
 
     // 旧句柄立即失效 —— 这是 gen++ 的全部意义
-    got = reinterpret_cast<osz_obj_t *>(0x1);
+    got = reinterpret_cast<sz_obj_t *>(0x1);
     EXPECT_EQ(sz_obj_resolve(h, OSZ_OT_OBJ, &got), OSZ_OBJ_E(OSZ_OBJ_ERR_STALE));
     EXPECT_EQ(got, nullptr);
 }
@@ -136,7 +136,7 @@ TEST_F(SzDestroy, RetireRejectsTypeMismatch) {
     // 用错类型的删除入口：必须是 TYPE，且对象保持 ALIVE
     EXPECT_EQ(sz_obj_retire(h, OSZ_OT_SEM), OSZ_OBJ_E(OSZ_OBJ_ERR_TYPE));
 
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     EXPECT_EQ(sz_obj_resolve(h, OSZ_OT_OBJ, &got), OS_OK);
     EXPECT_NE(got, nullptr);
 
@@ -148,7 +148,7 @@ TEST_F(SzDestroy, RetireRejectsTypeMismatch) {
 TEST_F(SzDestroy, RetireRejectsInitState) {
     // INIT 是"资源已保留但未发布"，只能 abort，不能 retire —— 走错路会把
     // 一个从未对外的槽推进代际，消耗掉本不该消耗的身份
-    osz_obj_t *m = nullptr;
+    sz_obj_t *m = nullptr;
     uint32_t h = 0;
     ASSERT_EQ(sz_obj_reserve(kPool, OSZ_OT_OBJ, 1, 1, 0, &m, &h, "t"), OS_OK);
 
@@ -171,13 +171,13 @@ TEST_F(SzDestroy, RetirePoisonsControlAreaButNotBeyondSlot) {
     const uint32_t h0 = MakeAlive();
     const uint32_t h1 = MakeAlive();
 
-    osz_obj_t *m0 = nullptr;
-    osz_obj_t *m1 = nullptr;
+    sz_obj_t *m0 = nullptr;
+    sz_obj_t *m1 = nullptr;
     ASSERT_EQ(sz_obj_resolve(h0, OSZ_OT_OBJ, &m0), OS_OK);
     ASSERT_EQ(sz_obj_resolve(h1, OSZ_OT_OBJ, &m1), OS_OK);
 
     /* 先给两个槽的控制区写上可识别的标记 */
-    for (uint32_t i = sizeof(osz_obj_t); i < kSlotSiz; ++i) {
+    for (uint32_t i = sizeof(sz_obj_t); i < kSlotSiz; ++i) {
         reinterpret_cast<uint8_t *>(m0)[i] = 0xAA;
         reinterpret_cast<uint8_t *>(m1)[i] = 0xAA;
     }
@@ -185,12 +185,12 @@ TEST_F(SzDestroy, RetirePoisonsControlAreaButNotBeyondSlot) {
     ASSERT_EQ(sz_obj_retire(h0, OSZ_OT_OBJ), OS_OK);
 
     /* 被退休那个槽：控制区变成毒值（尾 4 B 守卫除外） */
-    for (uint32_t i = sizeof(osz_obj_t); i < kSlotSiz - 4u; ++i) {
+    for (uint32_t i = sizeof(sz_obj_t); i < kSlotSiz - 4u; ++i) {
         EXPECT_EQ(reinterpret_cast<uint8_t *>(m0)[i], 0xCD) << "offset " << i;
     }
 
     /* 邻居槽：一个字节都没被动过 */
-    for (uint32_t i = sizeof(osz_obj_t); i < kSlotSiz; ++i) {
+    for (uint32_t i = sizeof(sz_obj_t); i < kSlotSiz; ++i) {
         EXPECT_EQ(reinterpret_cast<uint8_t *>(m1)[i], 0xAA) << "neighbor offset " << i;
     }
 }
@@ -202,7 +202,7 @@ TEST_F(SzDestroy, RetiredSlotIsReusableWithNewGen) {
 
     ASSERT_EQ(sz_obj_retire(h_old, OSZ_OT_OBJ), OS_OK);
 
-    osz_obj_t *m = nullptr;
+    sz_obj_t *m = nullptr;
     uint32_t h_new = 0;
     ASSERT_EQ(sz_obj_reserve(kPool, OSZ_OT_OBJ, 1, 1, 0, &m, &h_new, "t"), OS_OK);
     ASSERT_EQ(sz_obj_publish(h_new, OSZ_OT_OBJ), OS_OK);
@@ -213,7 +213,7 @@ TEST_F(SzDestroy, RetiredSlotIsReusableWithNewGen) {
     EXPECT_NE(OSZ_H_GEN(h_new), OSZ_H_GEN(h_old));
     EXPECT_EQ(OSZ_H_GEN(h_new), sz_gen_next(OSZ_H_GEN(h_old)));
 
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     EXPECT_EQ(sz_obj_resolve(h_old, OSZ_OT_OBJ, &got), OSZ_OBJ_E(OSZ_OBJ_ERR_STALE));
     EXPECT_EQ(sz_obj_resolve(h_new, OSZ_OT_OBJ, &got), OS_OK);
 }
@@ -228,7 +228,7 @@ TEST_F(SzDestroy, DegradeBlocksNormalAccessButKeepsUsed) {
     ASSERT_EQ(sz_obj_degrade(h, OSZ_OT_OBJ), OS_OK);
 
     // 普通 resolve 拒绝
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     EXPECT_EQ(sz_obj_resolve(h, OSZ_OT_OBJ, &got), OSZ_OBJ_E(OSZ_OBJ_ERR_STATE));
     EXPECT_EQ(got, nullptr);
 
@@ -337,7 +337,7 @@ TEST_F(SzDestroy, QuarantineAdvancesOnePerCreateAttempt) {
      * 每次 attempt 放行一条最老的隔离项，回收进度不依赖"先有空槽"。
      */
     for (uint32_t i = 0; i < kSlots; ++i) {
-        osz_obj_t *m = nullptr;
+        sz_obj_t *m = nullptr;
         uint32_t h = 0;
         ASSERT_EQ(sz_obj_reserve(kPool, OSZ_OT_OBJ, 1, 1, 0, &m, &h, "t"), OS_OK)
             << "第 " << i << " 次 attempt 自锁了";
@@ -347,7 +347,7 @@ TEST_F(SzDestroy, QuarantineAdvancesOnePerCreateAttempt) {
     /* release：没有隔离，8 个槽应当立刻全部可用 */
     EXPECT_EQ(st.quar_cnt, 0u);
     for (uint32_t i = 0; i < kSlots; ++i) {
-        osz_obj_t *m = nullptr;
+        sz_obj_t *m = nullptr;
         uint32_t h = 0;
         ASSERT_EQ(sz_obj_reserve(kPool, OSZ_OT_OBJ, 1, 1, 0, &m, &h, "t"), OS_OK);
         ASSERT_EQ(sz_obj_abort(h, OSZ_OT_OBJ), OS_OK);
@@ -369,7 +369,7 @@ TEST_F(SzDestroy, QuarantineEntryIsFifo) {
     ASSERT_EQ(sz_obj_retire(h_second, OSZ_OT_OBJ), OS_OK);
 
     /* 一次 attempt 放行最老的一条（h_first 那个槽），然后自己占一个新槽 */
-    osz_obj_t *m = nullptr;
+    sz_obj_t *m = nullptr;
     uint32_t h = 0;
     ASSERT_EQ(sz_obj_reserve(kPool, OSZ_OT_OBJ, 1, 1, 0, &m, &h, "t"), OS_OK);
 
@@ -395,7 +395,7 @@ TEST_F(SzDestroy, QuarantineEntryIsFifo) {
     EXPECT_EQ(v2.state, SZ_ST_QUAR);
     EXPECT_TRUE(v2.bitmap_used);
 
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     EXPECT_EQ(sz_obj_resolve(h_second, OSZ_OT_OBJ, &got),
               OSZ_OBJ_E(OSZ_OBJ_ERR_STALE));
 #endif

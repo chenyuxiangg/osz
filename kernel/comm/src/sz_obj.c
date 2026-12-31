@@ -76,18 +76,18 @@ STATIC uint8_t   g_qn[OSZ_POOL_NR];        /* 当前条数 */
  */
 STATIC uint32_t inner_control_bytes(const sz_pool_t *p)
 {
-    if (p->slot_size <= sizeof(osz_obj_t)) {
+    if (p->slot_size <= sizeof(sz_obj_t)) {
         return 0;
     }
     /* 尾 4 B 是守卫，不动 */
-    uint32_t n = (uint32_t)p->slot_size - (uint32_t)sizeof(osz_obj_t);
+    uint32_t n = (uint32_t)p->slot_size - (uint32_t)sizeof(sz_obj_t);
     return (n > 4u) ? (n - 4u) : 0u;
 }
 
-STATIC void inner_poison_control(osz_obj_t *mem, const sz_pool_t *p)
+STATIC void inner_poison_control(sz_obj_t *mem, const sz_pool_t *p)
 {
     uint32_t n = inner_control_bytes(p);
-    uint8_t *p_start = (uint8_t *)mem + sizeof(osz_obj_t);
+    uint8_t *p_start = (uint8_t *)mem + sizeof(sz_obj_t);
 
     for (uint32_t i = 0; i < n; ++i) {
         p_start[i] = 0xCDu;     /* 与堆的 0xCD 一致：一眼能认出"这是被毒化的旧槽" */
@@ -188,7 +188,7 @@ uint32_t sz_obj_pool_register(uint8_t pool_id, void *base, uint32_t slot_size,
     if ((base == NULL) || (slot_cnt == 0) || (slot_cnt > 255u)) {
         return OSZ_OBJ_E(OSZ_OBJ_ERR_INVAL);
     }
-    if (slot_size < sizeof(osz_obj_t)) {
+    if (slot_size < sizeof(sz_obj_t)) {
         return OSZ_OBJ_E(OSZ_OBJ_ERR_INVAL);
     }
     if ((type == OSZ_OT_FREE) || (type > OSZ_OT_HEAP)) {
@@ -242,7 +242,7 @@ uint32_t sz_obj_pool_register(uint8_t pool_id, void *base, uint32_t slot_size,
 STATIC uint32_t inner_resolve_common(uint32_t h, uint8_t expected_type,
                                      uint32_t want_state,
                                      sz_pool_t **out_pool, sz_slot_t **out_slot,
-                                     osz_obj_t **out_mem)
+                                     sz_obj_t **out_mem)
 {
     if (out_pool != NULL) { *out_pool = NULL; }
     if (out_slot != NULL) { *out_slot = NULL; }
@@ -303,7 +303,7 @@ STATIC uint32_t inner_resolve_common(uint32_t h, uint8_t expected_type,
 
     /* ⑦ 对象头镜像：槽表是权威账本，对象头是可交叉校验的镜像。
      *    不一致一律 CORRUPT —— 不能"挑一个看起来合理的继续运行"。 */
-    osz_obj_t *mem = (osz_obj_t *)(void *)((uint8_t *)p->base +
+    sz_obj_t *mem = (sz_obj_t *)(void *)((uint8_t *)p->base +
                                            (uintptr_t)pid * 0u +   /* 保持写法对称 */
                                            (uintptr_t)sid * p->slot_size);
     if ((mem->type != expected_type) ||
@@ -318,7 +318,7 @@ STATIC uint32_t inner_resolve_common(uint32_t h, uint8_t expected_type,
     return OS_OK;
 }
 
-uint32_t sz_obj_resolve_locked(uint32_t token, uint8_t expected_type, osz_obj_t **mem)
+uint32_t sz_obj_resolve_locked(uint32_t token, uint8_t expected_type, sz_obj_t **mem)
 {
     if (mem == NULL) {
         return OSZ_OBJ_E(OSZ_OBJ_ERR_INVAL);
@@ -327,7 +327,7 @@ uint32_t sz_obj_resolve_locked(uint32_t token, uint8_t expected_type, osz_obj_t 
     return inner_resolve_common(token, expected_type, SZ_ST_ALIVE, NULL, NULL, mem);
 }
 
-uint32_t sz_obj_resolve(uint32_t token, uint8_t expected_type, osz_obj_t **mem)
+uint32_t sz_obj_resolve(uint32_t token, uint8_t expected_type, sz_obj_t **mem)
 {
     uint32_t intsave = 0;
     uint32_t ret;
@@ -349,7 +349,7 @@ uint32_t sz_obj_resolve(uint32_t token, uint8_t expected_type, osz_obj_t **mem)
 
 uint32_t sz_obj_reserve(uint8_t pool_id, uint8_t type, uint16_t owner,
                         uint16_t caller, uint32_t now_ms,
-                        osz_obj_t **mem, uint32_t *token, const char *site)
+                        sz_obj_t **mem, uint32_t *token, const char *site)
 {
     (void)site;     /* 仅 debug 构建记录（见下） */
 
@@ -392,7 +392,7 @@ uint32_t sz_obj_reserve(uint8_t pool_id, uint8_t type, uint16_t owner,
      * slot_cnt 是 uint8_t，上限天然 255，所以这里只需验 slot_size 与 type/id
      * 的一致性 —— 写一条恒为假的比较只会带来 -Wtype-limits 噪声。
      */
-    if (p->slot_size < sizeof(osz_obj_t)) {
+    if (p->slot_size < sizeof(sz_obj_t)) {
         ret = OSZ_OBJ_E(OSZ_OBJ_ERR_CORRUPT);
         goto out;
     }
@@ -460,7 +460,7 @@ uint32_t sz_obj_reserve(uint8_t pool_id, uint8_t type, uint16_t owner,
         goto out;
     }
 
-    osz_obj_t *m = (osz_obj_t *)(void *)((uint8_t *)p->base +
+    sz_obj_t *m = (sz_obj_t *)(void *)((uint8_t *)p->base +
                                          (uintptr_t)sid * p->slot_size);
 
     /* 对象头先写 INIT，控制区按池定界填毒。栈不在 O(1) 路径上 */
@@ -506,7 +506,7 @@ uint32_t sz_obj_publish_locked(uint32_t token, uint8_t expected_type)
 {
     sz_pool_t *p = NULL;
     sz_slot_t *sl = NULL;
-    osz_obj_t *m = NULL;
+    sz_obj_t *m = NULL;
     uint32_t ret;
 
     ret = inner_resolve_common(token, expected_type, SZ_ST_INIT, &p, &sl, &m);
@@ -547,7 +547,7 @@ uint32_t sz_obj_abort(uint32_t token, uint8_t expected_type)
 
     sz_pool_t *p = NULL;
     sz_slot_t *sl = NULL;
-    osz_obj_t *m = NULL;
+    sz_obj_t *m = NULL;
 
     /*
      * 只接受 INIT。ALIVE 已发布 → STATE（必须走子类销毁）；
@@ -639,7 +639,7 @@ uint32_t sz_obj_quar_expire_locked(uint8_t pool_id)
         return OSZ_OBJ_E(OSZ_OBJ_ERR_CORRUPT);
     }
 
-    osz_obj_t *m = (osz_obj_t *)(void *)((uint8_t *)p->base +
+    sz_obj_t *m = (sz_obj_t *)(void *)((uint8_t *)p->base +
                                          (uintptr_t)slot * p->slot_size);
     inner_poison_control(m, p);
     /* 保留 gen/type/owner 作为证据：诊断仍能回答"这个槽上一次是谁用的、哪一代" */
@@ -698,7 +698,7 @@ uint32_t sz_obj_retire_locked(uint32_t token, uint8_t expected_type)
         return OSZ_OBJ_E(OSZ_OBJ_ERR_TYPE);
     }
 
-    osz_obj_t *m = (osz_obj_t *)(void *)((uint8_t *)p->base +
+    sz_obj_t *m = (sz_obj_t *)(void *)((uint8_t *)p->base +
                                          (uintptr_t)sid * p->slot_size);
 
     /* 对象头镜像必须与槽表一致；不对就是被越界写过，停下来查 */
@@ -765,7 +765,7 @@ uint32_t sz_obj_degrade(uint32_t token, uint8_t expected_type)
 
     sz_pool_t *p = NULL;
     sz_slot_t *sl = NULL;
-    osz_obj_t *m = NULL;
+    sz_obj_t *m = NULL;
 
     /* 只接受 ALIVE → DEGRADED。本版没有恢复入口。 */
     ret = inner_resolve_common(token, expected_type, SZ_ST_ALIVE, &p, &sl, &m);

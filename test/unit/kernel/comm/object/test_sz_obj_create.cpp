@@ -98,7 +98,7 @@ TEST_F(SzCreate, FreshSlotsAreFreeWithFirstGen) {
 // ---------------------------------------------------------------------------
 
 TEST_F(SzCreate, ReserveMakesSlotInitAndInvisible) {
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 1000, &mem, &token, "t"), OS_OK);
@@ -121,14 +121,14 @@ TEST_F(SzCreate, ReserveMakesSlotInitAndInvisible) {
     EXPECT_EQ(st.hwm, 1u);
 
     // 关键：普通 resolve 看不见 INIT
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     EXPECT_EQ(sz_obj_resolve(token, OSZ_OT_OBJ, &got), OSZ_OBJ_E(OSZ_OBJ_ERR_STATE));
     EXPECT_EQ(got, nullptr);
 }
 
 TEST_F(SzCreate, ReserveFirstHandleOfPoolZeroSlotZeroIsOne) {
     // A02：池 0 槽 0 的首次创建必须给 0x00000001，不能是 0
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     ASSERT_EQ(sz_obj_reserve(0, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"), OS_OK);
@@ -140,7 +140,7 @@ TEST_F(SzCreate, ReservePicksDistinctSlots) {
     std::vector<uint32_t> tokens;
 
     for (int i = 0; i < kPoolSlots; ++i) {
-        osz_obj_t *mem = nullptr;
+        sz_obj_t *mem = nullptr;
         uint32_t token = 0;
         ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"), OS_OK)
             << "第 " << i << " 次";
@@ -157,12 +157,12 @@ TEST_F(SzCreate, ReservePicksDistinctSlots) {
 
 TEST_F(SzCreate, ReserveExhaustsToNoMemAndCountsSaturation) {
     for (int i = 0; i < kPoolSlots; ++i) {
-        osz_obj_t *mem = nullptr;
+        sz_obj_t *mem = nullptr;
         uint32_t token = 0;
         ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"), OS_OK);
     }
 
-    osz_obj_t *mem = reinterpret_cast<osz_obj_t *>(0x1);
+    sz_obj_t *mem = reinterpret_cast<sz_obj_t *>(0x1);
     uint32_t token = 0xDEADBEEF;
 
     EXPECT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"),
@@ -184,7 +184,7 @@ TEST_F(SzCreate, ReserveExhaustsToNoMemAndCountsSaturation) {
 }
 
 TEST_F(SzCreate, ReserveRejectsBadArgumentsWithoutTouchingLedger) {
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     // NULL 出参
@@ -224,7 +224,7 @@ TEST_F(SzCreate, ReserveRejectsBadArgumentsWithoutTouchingLedger) {
 TEST_F(SzCreate, ReserveOnCroppedPoolIsNoSysNotNoMem) {
     // 池号合法但该池被裁剪（slot_cnt=0）：这是"能力不存在"，不是"容量不足"。
     // 两者混在一起，现场会去扩池，而其实该查构建配置。
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     EXPECT_EQ(sz_obj_reserve(1, OSZ_OT_TASK, 1, 1, 0, &mem, &token, "t"),
@@ -236,7 +236,7 @@ TEST_F(SzCreate, ReserveOnCroppedPoolIsNoSysNotNoMem) {
 // ---------------------------------------------------------------------------
 
 TEST_F(SzCreate, PublishMakesObjectResolvable) {
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 7, 3, 500, &mem, &token, "t"), OS_OK);
@@ -244,7 +244,7 @@ TEST_F(SzCreate, PublishMakesObjectResolvable) {
 
     EXPECT_EQ(mem->state, SZ_ST_ALIVE);
 
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     ASSERT_EQ(sz_obj_resolve(token, OSZ_OT_OBJ, &got), OS_OK);
     EXPECT_EQ(got, mem);
     EXPECT_EQ(got->owner, 7u);
@@ -257,7 +257,7 @@ TEST_F(SzCreate, PublishMakesObjectResolvable) {
 }
 
 TEST_F(SzCreate, PublishTwiceIsRejected) {
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"), OS_OK);
@@ -268,7 +268,7 @@ TEST_F(SzCreate, PublishTwiceIsRejected) {
 }
 
 TEST_F(SzCreate, PublishRejectsTypeMismatch) {
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"), OS_OK);
@@ -283,7 +283,7 @@ TEST_F(SzCreate, PublishRejectsTypeMismatch) {
 // ---------------------------------------------------------------------------
 
 TEST_F(SzCreate, AbortRestoresLedgerWithoutBumpingGen) {
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"), OS_OK);
@@ -302,14 +302,14 @@ TEST_F(SzCreate, AbortRestoresLedgerWithoutBumpingGen) {
     EXPECT_FALSE(v.bitmap_used);
 
     // 槽可以再次被 reserve，且拿到的是同一个首代句柄
-    osz_obj_t *mem2 = nullptr;
+    sz_obj_t *mem2 = nullptr;
     uint32_t token2 = 0;
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem2, &token2, "t"), OS_OK);
     EXPECT_EQ(token2, token);
 }
 
 TEST_F(SzCreate, AbortAfterPublishIsRejected) {
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"), OS_OK);
@@ -319,12 +319,12 @@ TEST_F(SzCreate, AbortAfterPublishIsRejected) {
     EXPECT_EQ(sz_obj_abort(token, OSZ_OT_OBJ), OSZ_OBJ_E(OSZ_OBJ_ERR_STATE));
 
     // 对象仍然可用
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     EXPECT_EQ(sz_obj_resolve(token, OSZ_OT_OBJ, &got), OS_OK);
 }
 
 TEST_F(SzCreate, AbortTwiceIsRejected) {
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"), OS_OK);
@@ -343,7 +343,7 @@ TEST_F(SzCreate, AbortTwiceIsRejected) {
 // ---------------------------------------------------------------------------
 
 TEST_F(SzCreate, ResolveRejectsEmptyAndMalformedHandles) {
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
 
     // 空句柄
     EXPECT_EQ(sz_obj_resolve(OSZ_H_NULL, OSZ_OT_OBJ, &got), OSZ_OBJ_E(OSZ_OBJ_ERR_INVAL));
@@ -367,13 +367,13 @@ TEST_F(SzCreate, ResolveRejectsEmptyAndMalformedHandles) {
 }
 
 TEST_F(SzCreate, ResolveDistinguishesStaleFromTypeAndState) {
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"), OS_OK);
 
     // INIT → STATE（资源仍在明确主体手里）
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     EXPECT_EQ(sz_obj_resolve(token, OSZ_OT_OBJ, &got), OSZ_OBJ_E(OSZ_OBJ_ERR_STATE));
 
     ASSERT_EQ(sz_obj_publish(token, OSZ_OT_OBJ), OS_OK);
@@ -385,7 +385,7 @@ TEST_F(SzCreate, ResolveDistinguishesStaleFromTypeAndState) {
 }
 
 TEST_F(SzCreate, ResolveOldGenerationIsStale) {
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"), OS_OK);
@@ -394,7 +394,7 @@ TEST_F(SzCreate, ResolveOldGenerationIsStale) {
 
     // 伪造一个 gen 更大的句柄：槽还是 ALIVE，但代际对不上
     const uint32_t future = OSZ_H_MAKE(OSZ_H_POOL(token), OSZ_H_SLOT(token), 99);
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     EXPECT_EQ(sz_obj_resolve(future, OSZ_OT_OBJ, &got), OSZ_OBJ_E(OSZ_OBJ_ERR_STALE));
 }
 
@@ -416,7 +416,7 @@ TEST_F(SzCreate, BitmapSlotDisagreementIsCorrupt) {
      */
     ASSERT_EQ(sz_obj_test_set_slot(kPoolObj, 0, SZ_ST_ALIVE, OSZ_GEN_FIRST), OS_OK);
 
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     // 位图 0 号位仍是空的，所以 first_free 会选中 slot 0，然后发现矛盾
@@ -446,7 +446,7 @@ TEST_F(SzCreate, BitmapLostSlotShowsAsCapacityLoss) {
      */
     ASSERT_EQ(sz_obj_test_set_bitmap(kPoolObj, 0, true), OS_OK);   // 白占 0 号槽
 
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
 
     // 仍然能分配 —— 拿到的是 1 号槽，不是被白占的 0 号
@@ -456,7 +456,7 @@ TEST_F(SzCreate, BitmapLostSlotShowsAsCapacityLoss) {
     // 把剩下的槽全部占满：只能拿到 kPoolSlots-1 个（0 号被白占）
     int got = 1;
     for (; got < kPoolSlots; ++got) {
-        osz_obj_t *m2 = nullptr;
+        sz_obj_t *m2 = nullptr;
         uint32_t t2 = 0;
         uint32_t rc = sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &m2, &t2, "t");
         if (rc == OSZ_OBJ_E(OSZ_OBJ_ERR_NOMEM)) {
@@ -481,7 +481,7 @@ TEST_F(SzCreate, ZeroGenSlotIsCorrupt) {
      */
     ASSERT_EQ(sz_obj_test_set_slot(kPoolObj, 0, SZ_ST_FREE, 0), OS_OK);
 
-    osz_obj_t *mem = nullptr;
+    sz_obj_t *mem = nullptr;
     uint32_t token = 0;
     EXPECT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &mem, &token, "t"),
               OSZ_OBJ_E(OSZ_OBJ_ERR_CORRUPT));
@@ -492,11 +492,11 @@ TEST_F(SzCreate, ZeroGenSlotIsCorrupt) {
 // ---------------------------------------------------------------------------
 
 TEST_F(SzCreate, PoolsAreIndependent) {
-    osz_obj_t *a = nullptr;
+    sz_obj_t *a = nullptr;
     uint32_t ta = 0;
     ASSERT_EQ(sz_obj_reserve(kPoolObj, OSZ_OT_OBJ, 1, 1, 0, &a, &ta, "t"), OS_OK);
 
-    osz_obj_t *b = nullptr;
+    sz_obj_t *b = nullptr;
     uint32_t tb = 0;
     ASSERT_EQ(sz_obj_reserve(kPoolSem, OSZ_OT_SEM, 1, 1, 0, &b, &tb, "t"), OS_OK);
 
@@ -508,7 +508,7 @@ TEST_F(SzCreate, PoolsAreIndependent) {
     EXPECT_EQ(OSZ_H_GEN(tb), OSZ_GEN_FIRST);
 
     // 拿 OBJ 池的句柄去 SEM 池解析必须不成立（跨池句柄不能互相顶替）
-    osz_obj_t *got = nullptr;
+    sz_obj_t *got = nullptr;
     ASSERT_EQ(sz_obj_publish(ta, OSZ_OT_OBJ), OS_OK);
     ASSERT_EQ(sz_obj_publish(tb, OSZ_OT_SEM), OS_OK);
 
