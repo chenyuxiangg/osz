@@ -25,9 +25,6 @@
  *   - 解析失败必须区分"没有这个东西"(STALE) 和"类型不对"(TYPE)。
  */
 
-/* 静态池：每个槽前 32 B 是载荷，槽表紧随其后由 sz_obj 管理 */
-static osz_sem_t g_sem_static_pool[OSZ_SEM_STATIC_MAX_CNT];
-
 /*
  * 池存储 = 槽区 + 槽表。
  *
@@ -50,8 +47,6 @@ static uint32_t module_sem_init(void_t)
     if (ret != OS_OK) {
         return ret;
     }
-    /* 动态创建也走同一个池描述符？不。动态对象不占池槽，见 inner_sem_new。 */
-    (void)g_sem_static_pool;
     return OS_OK;
 }
 MODULE_INIT(module_sem_init, l1)
