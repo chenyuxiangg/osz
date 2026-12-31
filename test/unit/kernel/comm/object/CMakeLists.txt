@@ -40,3 +40,14 @@ add_osz_test(test_object
 add_osz_test(test_sz_obj
     test_sz_obj.cpp
 )
+
+# ---- S2.3：创建事务状态机（reserve / publish / abort / resolve）------------
+#
+# 这片需要真实的池实例、位图与临界区，所以链 sz_obj.c。
+# 对象子码 OSZ_OBJ_E() 用到 OSZ_E()，故 err.h 必须可见（只用到宏，不需要 err.c）。
+# 临界区在 OSZ_TESTING 下退化为空操作（sz_obj.c 里按 OSZ_TESTING 分支），
+# 因此不需要 arch / task 参与链接 —— 与 err.c 同一套约定。
+add_osz_test(test_sz_obj_create
+    test_sz_obj_create.cpp
+    "${OSZ_KERNEL_DIR}/comm/src/sz_obj.c"
+)

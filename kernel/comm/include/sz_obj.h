@@ -3,6 +3,12 @@
 
 #include "ztype.h"
 #include "menuconfig.h"
+/*
+ * err.h 只为 OSZ_E / OSZ_SS_OBJECT 两个宏：对象子码要编成
+ * OSZ_E(OSZ_SS_OBJECT, xxx)，否则 shell 的 `err` 命令解不出子系统名。
+ * err.h 本身只依赖 ztype.h，不引入 L2，分层不受影响。
+ */
+#include "err.h"
 
 /*
  * 对象底座（S2）：固定池槽 + 20 bit 代际句柄
@@ -199,6 +205,95 @@ typedef struct __sz_pool_t {
 
 /* 返回码：OSZ_E(OSZ_SS_OBJECT, 子码) */
 #define OSZ_OBJ_E(code)         (OSZ_E(OSZ_SS_OBJECT, (code)))
+
+/* ------------------------------------------------------------------------- */
+/* 五、池实例与对外接口（S2.3）                                               */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * 池描述符数组。16 项固定，按池号索引；未注册的池 slot_cnt==0。
+ *
+ * 为什么不放进 mem：mem 管堆与物理池，object 管身份账本。两者共用 slot_size
+ * 这类物理量，但账本（gen/state/used）只属于 object —— 一份状态一个写者。
+ */
+extern sz_pool_t g_pools[OSZ_POOL_NR];
+
+/* 池级一致统计（§5.3）。调用方工作区，不常驻全局 */
+typedef struct __sz_obj_pool_stat_t {
+    uint32_t slot_cnt;
+    uint32_t used;
+    uint32_t hwm;
+    uint32_t exhaust_cnt;
+} sz_obj_pool_stat_t;
+
+/* 单槽只读视图（诊断用，带 gen 便于调用方识别"读到之后已变化"） */
+typedef struct __sz_obj_slot_view_t {
+    uint32_t state;
+    uint32_t type;
+    uint32_t gen;
+    uint32_t owner;
+    uint32_t caller;
+    uint32_t alloc_ts;
+    BOOL     bitmap_used;
+} sz_obj_slot_view_t;
+
+/* 全局初始化：把 16 个描述符清成"未注册" */
+uint32_t sz_obj_module_init(void);
+
+/*
+ * 注册一个池。必须在任何 reserve 之前调用一次。
+ *
+ * slot_size 是槽的物理跨度（含守卫），base 必须按 4 B 对齐。type 是池内固定
+ * 类型 —— 一个池只放一种对象，这消掉了"池内混放导致 resolve 靠猜类型"的问题。
+ */
+uint32_t sz_obj_pool_register(uint8_t pool_id, void *base, uint32_t slot_size,
+                              uint32_t slot_cnt, uint8_t type);
+
+/*
+ * 三段创建事务（§5.1）。
+ *
+ * reserve 与 abort 一定不会把 half-init 对象暴露给普通 resolve；
+ * publish 是**唯一**的发布点。caller/now_ms 由上层在锁外采集后传入。
+ */
+uint32_t sz_obj_reserve(uint8_t pool_id, uint8_t type, uint16_t owner,
+                        uint16_t caller, uint32_t now_ms,
+                        osz_obj_t **mem, uint32_t *token, const char *site);
+
+uint32_t sz_obj_publish(uint32_t token, uint8_t expected_type);
+uint32_t sz_obj_publish_locked(uint32_t token, uint8_t expected_type);
+uint32_t sz_obj_abort(uint32_t token, uint8_t expected_type);
+
+/*
+ * 解析（§5.2）。只接受 ALIVE，且校验范围、状态、gen、类型和对象头镜像。
+ * 返回的裸指针**只在当前临界区内有效** —— 它不是存活租约。
+ */
+uint32_t sz_obj_resolve(uint32_t token, uint8_t expected_type, osz_obj_t **mem);
+uint32_t sz_obj_resolve_locked(uint32_t token, uint8_t expected_type, osz_obj_t **mem);
+
+/* 诊断：池级统计与单槽视图 */
+uint32_t sz_obj_pool_stat(uint8_t pool_id, sz_obj_pool_stat_t *out);
+uint32_t sz_obj_slot_peek(uint8_t pool_id, uint32_t slot, sz_obj_slot_view_t *out);
+
+/*
+ * 测试专用：直接把某个槽摆成指定状态 / 设置位图位。
+ *
+ * 只在 OSZ_TESTING 构建下存在。用途是构造"位图与槽表打架""gen=0"这类
+ * **正常路径永远走不到**的畸形状态 —— 这类分支只能用注入验证，
+ * 而它们恰好是最容易被"挑一个看起来合理的继续运行"掩盖的地方。
+ */
+uint32_t sz_obj_test_set_slot(uint8_t pool_id, uint32_t slot, uint32_t state, uint32_t gen);
+uint32_t sz_obj_test_set_bitmap(uint8_t pool_id, uint32_t slot, BOOL used);
+
+/* ------------------------------------------------------------------------- */
+/* 六、内部位操作（可被测试直接验证）                                         */
+/* ------------------------------------------------------------------------- */
+
+#define SZ_BITMAP_WORDS     8u          /* 256 bit */
+
+/* 在一张 256 bit 位图里找第一个 0 位；返回 OSZ_SLOT_SENTINEL 表示全满 */
+uint32_t sz_bitmap_first_free(uint8_t pool_id);
+
+BOOL     sz_bitmap_test(uint8_t pool_id, uint32_t slot);
 
 /* ------------------------------------------------------------------------- */
 /* 四、布局静态断言                                                           */

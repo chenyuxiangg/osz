@@ -3,6 +3,7 @@ define_module(
     TYPE STATIC
     SOURCES 
         src/object.c
+        src/sz_obj.c
         src/err.c
         src/err_port.c
         src/strtoul.c
