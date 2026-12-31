@@ -21,7 +21,23 @@ typedef void_t (*task_callback_t)(void_t *data);
 #define TASK_STACK_TOP(task_id)             (g_tasks[(task_id)].tsk_stack_top)
 #define TASK_STACK_SIZE(task_id)            (g_tasks[(task_id)].tsk_stack_size)
 #define TASK_STACK_SP(task_id)              (g_tasks[(task_id)].tsk_context_pointer)
+/*
+ * 生效优先级（TASK_PRIORITY）与基础优先级（TASK_BASE_PRIORITY）是两个字段。
+ *
+ * 为什么要拆（S2.8b 完整 PI）：
+ *   tsk_priority       —— 调度器真正使用的键，pri_queue 按它入队。优先级继承
+ *                         时**临时**改成等待者的最高优先级，好让持锁者尽快
+ *                         跑完临界区。
+ *   tsk_base_priority  —— 任务创建时指定的、不会因继承而改变的原始优先级。
+ *                         释放锁后必须回落到这里，否则持锁者会永远以高优先级
+ *                         运行，把同优先级的其它任务饿死。
+ *
+ * 关键设计：TASK_PRIORITY 保持"生效优先级"的语义不变，因此调度器
+ * （preemption.c 里 6 处入队/出队）**一行都不用改**。这个宏的名字如果反过来
+ * 表示基础优先级，所有调度代码都会在不报错的情况下按错误的键入队。
+ */
 #define TASK_PRIORITY(task_id)              (g_tasks[(task_id)].tsk_priority)
+#define TASK_BASE_PRIORITY(task_id)         (g_tasks[(task_id)].tsk_base_priority)
 #define TASK_STATE(task_id)                 (g_tasks[(task_id)].tsk_state)
 #define TASK_DATA(task_id)                  (g_tasks[(task_id)].data)
 #define TASK_STACK_ATTR(task_id)            (g_tasks[(task_id)].tsk_stack_attr)
@@ -124,7 +140,13 @@ typedef struct __osz_task_t {
     void_t                *data;                      // usually, this filed use to tsk_entry params. if task is used param, this field life must be keeping to task end, suggest defined with malloc.
     uint32_t              tsk_state : 8;              // 位域标志组合，见下方“tsk_state 语义契约”
     uint32_t              tsk_stack_attr : 1;         // task stack attrubute, like: static mem or dynamic mem.
-    uint32_t              tsk_reserve : 23;           // reserve field, used to keep osz_task_t align to 32bit.
+    /*
+     * 基础优先级（S2.8b）：创建时指定，优先级继承只改 tsk_priority、
+     * 从不改这里；释放锁时据此回落。占 8 bit（优先级上限 OSZ_CFG_TASK_PRI_LOWEST=31）。
+     * 从原来的 tsk_reserve(23) 里切出，TCB 尺寸不变。
+     */
+    uint32_t              tsk_base_priority : 8;
+    uint32_t              tsk_reserve : 15;           // reserve field, used to keep osz_task_t align to 32bit.
     union {
         osz_list_t        tsk_list_free;              // free task list, because task only one state at same time.
         osz_list_t        tsk_list_pending;           // pending task list
@@ -171,6 +193,20 @@ uint32_t    osz_get_current_tid(void_t);
 osz_task_t  *osz_get_taskcb_by_tid(uint32_t tid);
 uint32_t    osz_get_task_priotity_by_tid(uint32_t tid);
 uint32_t    osz_set_task_priotity_by_tid(uint32_t tid, uint32_t new_pri);
+
+/*
+ * 优先级继承（S2.8b）专用：只动**生效优先级**，不动基础优先级。
+ *
+ * 为什么必须与 osz_set_task_priotity_by_tid 分开：后者是"调用方显式改优先级"，
+ * 基础值也要跟着改；而继承是**临时**的，锁一放就必须能回到原值。
+ * 若继承走同一个入口，base 会被继承值覆盖，锁释放后再也回不去 ——
+ * 后果是持锁任务永远以高优先级运行，把同优先级的其它任务饿死，且无任何报错。
+ *
+ * 这两个接口只在关中断区间内被 IPC 子类调用（mutex 的 pend/post 路径），
+ * 因为它们需要与"挂等待队列/摘等待队列"构成同一个事务。
+ */
+void_t      osz_task_set_effective_priority(uint32_t tid, uint32_t pri);
+void_t      osz_task_restore_base_priority(uint32_t tid);
 uint16_t    osz_get_task_id_by_task_cb(osz_task_t *task);
 void_t      osz_udelay(uint64_t usec);
 void_t      osz_msleep(uint64_t msec);

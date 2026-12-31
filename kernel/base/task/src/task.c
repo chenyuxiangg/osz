@@ -160,6 +160,8 @@ STATIC void_t inner_new_task_init(uint16_t task_id, osz_task_params_t *params)
     TASK_DATA(task_id) = params->data;
     TASK_STACK_ATTR(task_id) = params->stack_attr;
     TASK_PRIORITY(task_id) = params->priority;
+    /* 基础优先级只在创建时写一次；之后 tsk_priority 可能被优先级继承临时改高 */
+    TASK_BASE_PRIORITY(task_id) = params->priority;
     TASK_STATUS_CLEAN(task_id, TSK_FLAG_FREE);
     TASK_STATUS_SET(task_id, TSK_FLAG_PENDING);
     dlink_insert_tail(&g_pendlist, TASK_LIST(task_id, pending));
@@ -410,6 +412,13 @@ uint32_t osz_set_task_priotity_by_tid(uint32_t tid, uint32_t new_pri)
     }
 
     /*
+     * 这是**显式改优先级**（调用方主动要求），因此基础优先级也跟着改。
+     * 与优先级继承不同：继承只动 tsk_priority，回落时用 tsk_base_priority。
+     * 如果把继承也写成改 base，锁释放后就再也回不到原来的优先级了。
+     */
+    TASK_BASE_PRIORITY(tid) = new_pri;
+
+    /*
      * 关键：字段与**队列**必须一起改（B015）。
      *
      * 调度器按 pri_queue 选下一个任务，不看 tsk_priority。所以只改字段等于
@@ -443,6 +452,53 @@ uint32_t osz_set_task_priotity_by_tid(uint32_t tid, uint32_t new_pri)
 
     TASK_INT_UNLOCK(intSave);
     return old_pri;
+}
+
+/*
+ * 优先级继承：只改生效优先级，队列键随之变化（调度器按 tsk_priority 入队）。
+ *
+ * 调用约束：必须在关中断区间内调用，且调用方（mutex）已确认 tid 有效。
+ * 这里的重排逻辑与 osz_set_task_priotity_by_tid 一致 —— 只改字段不重排队列
+ * 会让"优先级变了"与"实际调度顺序"脱节（B015）。
+ */
+void_t osz_task_set_effective_priority(uint32_t tid, uint32_t pri)
+{
+    if (tid >= OSZ_CFG_TASK_LIMIT) {
+        return;
+    }
+    uint32_t intSave = 0;
+    TASK_INT_LOCK(&intSave);
+
+    uint32_t old_pri = g_tasks[tid].tsk_priority;
+    if (old_pri != pri) {
+        if ((TASK_STATE(tid) & TSK_FLAG_READY) == TSK_FLAG_READY) {
+            (void)pri_queue_dequeue((UINT8)old_pri, TASK_LIST(tid, ready));
+            g_tasks[tid].tsk_priority = pri;
+            (void)pri_queue_enqueue((UINT8)pri, TASK_LIST(tid, ready), EQ_MODE_TAIL);
+        } else {
+            g_tasks[tid].tsk_priority = pri;
+        }
+        if (pri_queue_get_bitmap_low_bit() != OS_NOK) {
+            g_need_preemp = TRUE;
+        }
+    }
+
+    TASK_INT_UNLOCK(intSave);
+}
+
+/*
+ * 回落到基础优先级。**这是优先级继承唯一的退场路径**。
+ *
+ * 泄漏一次就够毁掉整个系统：持有者停在继承来的高优先级上，会长期霸占 CPU，
+ * 而现场只会表现为"某个低优先级任务莫名其妙跑得飞快、别的任务很卡"，
+ * 没有任何错误码。
+ */
+void_t osz_task_restore_base_priority(uint32_t tid)
+{
+    if (tid >= OSZ_CFG_TASK_LIMIT) {
+        return;
+    }
+    osz_task_set_effective_priority(tid, g_tasks[tid].tsk_base_priority);
 }
 
 uint16_t osz_get_task_id_by_task_cb(osz_task_t *tcb)
