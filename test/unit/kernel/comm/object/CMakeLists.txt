@@ -1,31 +1,16 @@
-# object.c test module.
+# object / sz_obj 测试模块
 #
-# 直接测 object.c 里的对象池接口：get_free_obj 的出参判空、静态池登记、
-# object_retire 的「静态回池 / 动态交还堆」分流。
-#
-# object.c 依赖 dlink_* 与 MODULE_INIT：dlink.c 一并编进来；
-# MODULE_INIT 在宿主上退化成 section 属性，没人遍历 .init.* 段，所以
-# module_init 不会自动跑 —— 用例里显式取出 init_module_init 调一次打底。
-#
-# object.h 引用 OSZ_CFG_OBJ_NAME_MAX_LENS，由 test/include/menuconfig.h
-# 这个宿主 stub 提供（不要为此加 targets/platform/include：那会引入整份
-# 目标配置，且 stub 仍会因 -iquote 顺序先命中）。
+# 本目录现在覆盖的是 **sz_obj**（S2 对象底座）：池槽布局、句柄编解码、
+# 创建三事务、销毁与隔离区。旧的 object.c 链表池（get_free_obj /
+# object_retire / 静态池登记）已在 S2.7d 整体删除 —— 它的两项职责分别被
+# sz_obj（身份与生命周期）与 err_port.c（实时上下文）接管，原 test_object
+# 的 6 条用例也随之删除：那些用例验证的是已经不存在的 API，留着只会
+# 让人误以为那套池还在用。
 
 set(OSZ_MODULE_INCLUDE_DIRS
     "${OSZ_KERNEL_DIR}/comm/include"
     "${OSZ_STRUCT_DIR}/double_link/include"
     "${OSZ_KERNEL_DIR}/base/include"
-)
-
-# S1.4 之后 object.c 会在失败分支上报错误（OSZ_ERR_RAISE → osz_err_raise），
-# 所以必须把 err.c 一并链进来；err.c 的两个注入点（时间/身份）由 err 目录的
-# 宿主 stub 提供（err.c 刻意不自带兜底定义，理由见 err.c 的「注入点」一节）。
-add_osz_test(test_object
-    test_object.cpp
-    "${OSZ_KERNEL_DIR}/comm/src/object.c"
-    "${OSZ_KERNEL_DIR}/comm/src/err.c"
-    "${CMAKE_CURRENT_LIST_DIR}/../err/err_host_stub.c"
-    "${OSZ_STRUCT_DIR}/double_link/src/dlink.c"
 )
 
 # ---- S2.1 / S2.2：池槽布局与句柄编解码 -------------------------------------

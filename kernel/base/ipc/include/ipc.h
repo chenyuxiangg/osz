@@ -1,8 +1,15 @@
 #ifndef __IPC_H__
 #define __IPC_H__
 #include "comm.h"
-#include "object.h"
 #include "sz_obj.h"
+
+/*
+ * dlink.h 原先是通过 object.h 间接带进来的（object.h 里那套已删除的
+ * osz_obj_t 用 dlink 节点挂池链表）。现在 IPC 自己要用 osz_list_t 做
+ * 等待队列，就必须**显式**包含 —— 依赖别人的传递包含是典型的
+ * "今天能编过、明天别人一改头文件就炸"，而且报错位置会指在无关的行上。
+ */
+#include "dlink.h"
 
 /*
  * IPC 公共前置（S2.6 句柄化之后）
