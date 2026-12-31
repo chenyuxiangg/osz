@@ -16,10 +16,14 @@
 <div class="kpis"><div class="kpi"><b>—</b><span>未设置指标</span></div></div>
 <div class="toc"><h3>目录</h3><div class="grid"><a href="#m1">01 镜像体积（`target_qemu`）</a><a href="#m2">02 关键符号尺寸（`nm --size-sort -S`）</a><a href="#m3">03 栈用量（`-fstack-usage`）</a><a href="#m4">04 内存布局</a><a href="#m5">05 功能基线（门禁用）</a><a href="#m6">06 复现命令</a><a href="#m7">07 待补采集（当前 UNKNOWN）</a></div></div>
 <section id="m1"><h2><span class="no">01</span>镜像体积（`target_qemu`）</h2>
-<h3>1.1 两套构建 344 B <code>.text</code> 差异的完整归因（已闭环）</h3>
+<h3>1.0 S2 末的镜像（2026-12-31）</h3>
 <p><code>riscv-none-elf-size -A build/targets/qemu_virt/target_qemu</code></p>
 <div class="tbl-wrap"><table><thead><tr><th>段</th><th>CMake (B)</th><th>Make (B)</th><th>说明</th></tr></thead><tbody><tr><td><code>.text</code></td><td>47080 (0xb7e8)</td><td>47424 (0xb940)</td><td>含 shell / dfx / 全部已启用驱动</td></tr><tr><td><code>.rodata</code></td><td>1429</td><td>1249</td><td></td></tr><tr><td><code>.init</code></td><td>48</td><td>48</td><td></td></tr><tr><td><code>.data</code>（含 <code>.sdata/.srodata</code>）</td><td>128</td><td>192</td><td></td></tr><tr><td><code>.data.kernel.init</code></td><td>17572</td><td>17572</td><td>模块静态池与初始化表都落在这里</td></tr><tr><td><code>.bss</code>（含 <code>.sbss</code>）</td><td>8860</td><td>8859</td><td>逐变量列出，因 <code>-fdata-sections</code> 各占一节</td></tr><tr><td><code>.stack</code></td><td>5132</td><td>5140</td><td>启动栈类，见 §3</td></tr><tr><td><code>.heap</code></td><td>0</td><td>0</td><td>堆在 <code>.bss</code> 之上一段独立区间，见 §4</td></tr></tbody></table></div>
 <p><b>CMake 侧 <code>.text + .rodata + .init + .data + .data.kernel.init</code> = 56257 B ≈ 54.9 KiB</b>。 这是 S6「裁剪」阶段的起点数字；裁剪态变体（不含 shell/dfx）当前<b>尚未采集</b>，记为 <code>UNKNOWN</code>。</p>
+<h3>1.1 两套构建 344 B <code>.text</code> 差异的完整归因（已闭环）</h3>
+<p>S2 对象底座落地后的一版实测，作为后续阶段的对照起点。S1 → S2 的逐项分解与代价分析见 <code>S2对象底座阶段小结.md</code> §2。</p>
+<div class="tbl-wrap"><table><thead><tr><th>段</th><th>CMake (B)</th><th>Make (B)</th></tr></thead><tbody><tr><td><code>.text</code></td><td>50352 (0xc4b0)</td><td>51953 (0xc604)</td></tr><tr><td><code>.rodata</code></td><td>1442</td><td>—</td></tr><tr><td><code>.bss</code> + <code>.sbss</code></td><td>9491</td><td>9467</td></tr></tbody></table></div>
+<p>S2 新增的账本（全部落在 <code>.bss</code>）：<code>g_pools</code> 256 B（16 池描述符）、<code>g_bitmaps</code> 512 B （16 池 × 256 bit 占用位图）、三条 IPC 池各 480 B（10 槽 × (32 B 载荷 + 12 B 槽表)）。</p>
 <p>结论：<b>差异全部来自编译选项，与源码、链接脚本、库顺序都无关</b>。三段拆分：</p>
 <div class="tbl-wrap"><table><thead><tr><th>差额</th><th>来源</th><th>证据</th></tr></thead><tbody><tr><td>328 B</td><td>make 侧独有的 <code>-fPIC -static</code></td><td>cmake 加该选项后 <code>.text</code> <code>0xb7e8 → 0xb930</code></td></tr><tr><td>8 B</td><td>make 侧独有的 <code>-Wall</code></td><td>见下</td></tr><tr><td>8 B</td><td>链接期对齐填充（输入节顺序）</td><td>见下</td></tr></tbody></table></div>
 <p><b><code>-Wall</code> 影响代码生成这件事，反直觉但可复现。</b> <code>-Wall</code> 单独就能让 <code>exception_handler</code> 从 234 B 变 242 B，注入点在 <code>while(1);</code>：</p>
