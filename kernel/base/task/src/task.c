@@ -392,8 +392,56 @@ uint32_t osz_get_task_priotity_by_tid(uint32_t tid)
 
 uint32_t osz_set_task_priotity_by_tid(uint32_t tid, uint32_t new_pri)
 {
-    uint32_t old_pri = g_tasks[tid].tsk_priority;
-    g_tasks[tid].tsk_priority = new_pri;
+    uint32_t intSave = 0;
+    uint32_t old_pri;
+
+    if (tid >= OSZ_CFG_TASK_LIMIT) {
+        (void)OSZ_ERR_RAISE(TASK_WAKE_TASK_ID_NOT_EXIST);
+        return OS_NOK;
+    }
+
+    TASK_INT_LOCK(&intSave);
+
+    old_pri = g_tasks[tid].tsk_priority;
+
+    if (old_pri == new_pri) {
+        TASK_INT_UNLOCK(intSave);
+        return old_pri;
+    }
+
+    /*
+     * 关键：字段与**队列**必须一起改（B015）。
+     *
+     * 调度器按 pri_queue 选下一个任务，不看 tsk_priority。所以只改字段等于
+     * "优先级显示已变、实际调度顺序没变"—— 而完整优先级继承（PI）的全部
+     * 效果恰恰依赖"提高优先级能真的让它更早被调度"。只改字段的 PI 是一次
+     * 纯状态写入，看着有值、一点用不顶。
+     *
+     * 只在任务确实处于 READY 时才动队列：
+     *   RUNNING / BLOCKING / PENDING / FREE 的任务都不在 ready 队列上，
+     *   硬摘一个不在其中的节点会破坏 pri_queue 的位图与链表一致性 ——
+     *   那种损坏要等到后面某次调度才表现为"任务凭空消失"，极难定位。
+     */
+    if ((TASK_STATE(tid) & TSK_FLAG_READY) == TSK_FLAG_READY) {
+        /* 先摘旧队列，再改字段，最后按新优先级入队：顺序固定，
+         * 避免"字段已改、节点还在旧队列"这个中间态被 tick 观察到 */
+        (void)pri_queue_dequeue((UINT8)old_pri, TASK_LIST(tid, ready));
+        g_tasks[tid].tsk_priority = new_pri;
+        (void)pri_queue_enqueue((UINT8)new_pri, TASK_LIST(tid, ready), EQ_MODE_TAIL);
+    } else {
+        g_tasks[tid].tsk_priority = new_pri;
+    }
+
+    /*
+     * 如果被改的是"就绪队列里最高优先级的那个"，抢占条件可能刚刚成立。
+     * 这里只置标志，不直接调度：本函数会被 mutex 的 PI 路径在临界区内调用，
+     * 在临界区里切换上下文会让锁的持有关系整体错位。
+     */
+    if (pri_queue_get_bitmap_low_bit() != OS_NOK) {
+        g_need_preemp = TRUE;
+    }
+
+    TASK_INT_UNLOCK(intSave);
     return old_pri;
 }
 
