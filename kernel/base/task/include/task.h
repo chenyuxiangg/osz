@@ -88,42 +88,17 @@ typedef enum __osz_task_flags_t {
     TSK_FLAG_BLOCKING   = 16,       // 支持超时唤醒
 } osz_task_flags_t;
 
-typedef struct __osz_task_context_t{
-    uint32_t  s0;
-    uint32_t  s1;
-    uint32_t  s2;
-    uint32_t  s3;
-    uint32_t  s4;
-    uint32_t  s5;
-    uint32_t  s6;
-    uint32_t  s7;
-    uint32_t  s8;
-    uint32_t  s9;
-    uint32_t  s10;
-    uint32_t  s11;
-
-    uint32_t  mepc;
-    uint32_t  mstatus;
-    uint32_t  reserv_1;
-    uint32_t  reserv_2;
-
-    uint32_t  t6;
-    uint32_t  t5;
-    uint32_t  t4;
-    uint32_t  t3;
-    uint32_t  a7;
-    uint32_t  a6;
-    uint32_t  a5;
-    uint32_t  a4;
-    uint32_t  a3;
-    uint32_t  a2;
-    uint32_t  a1;
-    uint32_t  a0;
-    uint32_t  t2;
-    uint32_t  t1;
-    uint32_t  t0;
-    uint32_t  ra;
-} osz_task_context_t;
+/*
+ * 上下文布局已移至 arch 独占头文件（S3.1）。
+ *
+ * 这里只做**转出**，不再定义：结构体字段顺序由 schedule.S / trap_entry.S 的
+ * 硬编码偏移决定，属于架构细节；留在通用层会让"换 arch"必须改 task.h，
+ * 而 S3.2 的目标正是让 schedule/ 不再依赖 task.h。
+ *
+ * 仍然 include 一次，是为了不让已有调用方（task.c 里按 sizeof 计算栈顶
+ * 快照位置）被迫改一行 —— 迁移的头文件、不变的用法。
+ */
+#include "task_context.h"
 
 typedef enum __osz_task_stack_attr_t{
     STACK_MEM_STATIC = 0,
