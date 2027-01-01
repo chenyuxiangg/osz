@@ -10,7 +10,7 @@
 
 OSZ_TEST(ipc, event_or_clean, .tags = TC_TAG_FAST, .cost = 2)
 {
-    osz_events_t *ecb = NULL;
+    osz_hdl_t ecb = OSZ_H_NULL;
     uint32_t out = 0;
     uint32_t ret = 0;
 

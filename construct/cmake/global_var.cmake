@@ -66,6 +66,12 @@ endif()
 
 # 目标镜像共用的内核模块集合：产品镜像与测试镜像都从这里取，
 # 避免两个 target 的依赖列表各自漂移。
+#
+# 必须与 construct/make/comm.mk 的 MODULES_$(OSZ_CFG_*) 一一对应：那份是
+# Make 构建的真实装配表（受 Kconfig 开关控制），这边是 CMake 的。两份表
+# 一旦漂移，两种构建产出的镜像就不是同一个系统，而"两套构建 .text 一致"
+# 这条基线判据会静默失效。实测曾漏掉 k_dfx / k_base_swt / k_drv_timer，
+# 结果 cmake 产品镜像比 make 小 8.5 KB，`task` 命令在 CMake 镜像里根本不存在。
 set(OSZ_KERNEL_MODULES
     arch_riscv
     k_startup
@@ -78,6 +84,10 @@ set(OSZ_KERNEL_MODULES
     k_shell
     k_debug
     k_drv_uart
+    k_drv_timer
+    k_base_trap
+    k_base_swt
+    k_dfx
     k_comm
 )
 

@@ -66,7 +66,18 @@ class Case:
     status: str = "UNKNOWN"
     ms: int = 0
     asserts: int = 0
+    expect_fail: bool = False
     failures: List[Failure] = field(default_factory=list)
+
+    @property
+    def xfail(self) -> bool:
+        """标了 expect_fail 且确实失败：预期之内，不算门禁失败。"""
+        return self.expect_fail and self.status in ("FAIL", "CRASH")
+
+    @property
+    def xpass(self) -> bool:
+        """标了 expect_fail 却通过：缺陷可能已修，必须回来摘标记。"""
+        return self.expect_fail and self.status == "PASS"
 
 
 @dataclass
@@ -102,6 +113,8 @@ def parse_console(text: str) -> Suite:
         m = CASE_BEGIN.match(line)
         if m:
             current = Case(name=m.group(1))
+            rest = line[m.end():].strip()
+            current.expect_fail = rest.startswith("expect_fail")
             suite.cases.append(current)
             continue
         m = CASE_END.match(line)
@@ -439,17 +452,39 @@ def main() -> int:
         print(f"[runner] 原始输出已写 {out_dir / 'console.log'}", file=sys.stderr)
         return 2
 
-    bad = suite.fail + suite.crash + (0 if args.allow_skip else suite.skip)
+    # XFAIL/XPASS 折算：
+    #   标了 expect_fail 的用例失败 → XFAIL，不计门禁失败（已知缺陷，等阶段修复）
+    #   标了 expect_fail 的用例通过 → XPASS，**计门禁失败**（缺陷已修，必须摘标记）
+    xfail = [c for c in suite.cases if c.xfail]
+    xpass = [c for c in suite.cases if c.xpass]
+    real_fail = [c for c in suite.cases if c.status in ("FAIL", "CRASH") and not c.expect_fail]
+    bad = (len(real_fail) + len(xpass)
+           + (0 if args.allow_skip else suite.skip))
+
     for c in suite.cases:
         mark = {"PASS": "✓", "FAIL": "✗", "CRASH": "✗", "SKIP": "-"}.get(c.status, "?")
-        print(f"  {mark} {c.name:<32} {c.status:<6} asserts={c.asserts} ms={c.ms}")
+        if c.xfail:
+            label, mark = "XFAIL", "x"
+        elif c.xpass:
+            label, mark = "XPASS", "!"
+        else:
+            label = c.status
+        print(f"  {mark} {c.name:<32} {label:<6} asserts={c.asserts} ms={c.ms}")
         for f in c.failures[:3]:
             print(f"      {f.file}:{f.line} \"{f.expr}\" expect={f.expect} actual={f.actual}")
 
     print(
         f"[runner] total={suite.total} pass={suite.pass_} fail={suite.fail} "
-        f"crash={suite.crash} skip={suite.skip} ms={suite.ms} -> {out_dir}"
+        f"crash={suite.crash} skip={suite.skip} xfail={len(xfail)} xpass={len(xpass)} "
+        f"ms={suite.ms} -> {out_dir}"
     )
+    if xfail:
+        print(f"[runner] {len(xfail)} 条用例为已知缺陷复现（XFAIL），修复后请移除 "
+              f"TC_LIFECYCLE_EXPECTED_FIX 标记：" + ", ".join(c.name for c in xfail))
+    for c in xpass:
+        print(f"[runner] {c.name} 已通过，但标记仍为 expect_fail —— "
+              f"说明缺陷已修复，请移除该用例的 TC_LIFECYCLE_EXPECTED_FIX", file=sys.stderr)
+
     return 0 if bad == 0 and suite.sentinel == "OK" else 1
 
 

@@ -355,9 +355,14 @@ if [[ "$1" == "systest" ]]; then
 
     "${CMAKE_BIN}" -S "${project_root}" -B "${test_build_dir}" \
           -DOSZ_TEST_BUILD=ON -DCMAKE_BUILD_TYPE=Debug
-    "${CMAKE_BIN}" --build "${test_build_dir}" --target "${target_name}" -- -j"${jobs}"
-    echo "Built: ${test_build_dir}/${target_name}"
-    exit $?
+    "${CMAKE_BIN}" --build "${test_build_dir}" --target "${target_name}" -- -j"${jobs}" || exit $?
+
+    # 产物落在 build-test/targets/<板>/test/ 下，不是 build-test/ 根；这里按实际位置回显，
+    # 避免调用方照抄一个不存在的路径（照抄回显路径会让 runner 报 ELF 不存在）。
+    built_elf="$(find "${test_build_dir}" -name "${target_name}" -type f \
+                     -not -path '*/CMakeFiles/*' | head -n 1)"
+    echo "Built: ${built_elf:-${test_build_dir}/${target_name}（未找到产物，构建可能失败）}"
+    exit 0
 fi
 
 # Create build directory if it doesn't exist

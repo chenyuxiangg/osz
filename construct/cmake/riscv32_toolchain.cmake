@@ -152,12 +152,23 @@ else()
 endif()
 
 # ---------------------------------------------------------------- 编译/链接参数
-set(CMAKE_C_FLAGS   "-march=${RISCV_ARCH} -mabi=${RISCV_ABI} -ffreestanding -nostdlib -g"
+#
+# -ffunction-sections -fdata-sections 不能省：链接时带 --gc-sections，但只有
+# 每个函数/数据各自占一节，垃圾回收才能按函数粒度丢。否则它只能整块丢 .o，
+# 结果就是 CMake 镜像比 Make 镜像（construct/make/module.mk 里同样的两个开关）
+# 大一圈，且"两套构建 .text 一致"这条基线判据永远对不上。
+set(CMAKE_C_FLAGS   "-march=${RISCV_ARCH} -mabi=${RISCV_ABI} -ffreestanding -nostdlib -g -ffunction-sections -fdata-sections"
     CACHE STRING "C flags")
 set(CMAKE_ASM_FLAGS "-march=${RISCV_ARCH} -mabi=${RISCV_ABI}" CACHE STRING "Assembler flags")
-set(CMAKE_CXX_FLAGS "-march=${RISCV_ARCH} -mabi=${RISCV_ABI} -ffreestanding -nostdlib -fno-exceptions -fno-rtti -g"
+set(CMAKE_CXX_FLAGS "-march=${RISCV_ARCH} -mabi=${RISCV_ABI} -ffreestanding -nostdlib -fno-exceptions -fno-rtti -g -ffunction-sections -fdata-sections"
     CACHE STRING "C++ flags")
-set(CMAKE_EXE_LINKER_FLAGS "-nostdlib -nostartfiles -Wl,--gc-sections -T${CMAKE_SOURCE_DIR}/construct/osz.ld"
+#
+# -u cmd_node_task 是 construct/make/undefine_symb.mk 里那组 -u 的 CMake 对应物
+# （那边还有 init_*/ET_group_*，它们由链接脚本的 KEEP(.init.*) / KEEP(.et_group)
+# 保活，这里不需要重复）。静态命令靠 .osz_cmd 段 + KEEP 被发现，但 KEEP 只作用
+# 于已进入链接的输入节：k_dfx 里如果只有 cmd_node_task 这一个符号没被别人引用，
+# 整个 dfx_task.o 都不会被拉进来，`task` 命令在 CMake 镜像里就凭空消失。
+set(CMAKE_EXE_LINKER_FLAGS "-nostdlib -nostartfiles -Wl,--gc-sections -Wl,-u,cmd_node_task -T${CMAKE_SOURCE_DIR}/construct/osz.ld"
     CACHE STRING "Linker flags")
 
 # sysroot 与 libgcc 位置由编译器自己回答，不写死目录名与 gcc 版本号

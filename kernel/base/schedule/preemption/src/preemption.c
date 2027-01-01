@@ -1,4 +1,5 @@
 #include "preemption.h"
+#include "err.h"
 #include "schedule.h"
 #include "pri_queue.h"
 #include "task.h"
@@ -19,11 +20,15 @@ VOID SECTION_KERNEL_INIT_TEXT os_preemp_sched_init(VOID)
     UINT16 idle_task_id = -1;
     UINT32 ret = osz_create_idle_task(&idle_task_id);
     if (ret != OS_OK) {
+        /* 初始化失败是最该留证据的一类：后面所有调度都会因为没有 idle 任务而失真，
+         * 但现场只剩「系统能用但行为怪」这一个模糊现象。 */
+        (void)OSZ_ERR_RAISE(ret);
         return;
     }
     UINT16 app_task_id = -1;
     ret = osz_create_app_task(&app_task_id);
     if (ret != OS_OK) {
+        (void)OSZ_ERR_RAISE(ret);
         return;
     }
     TASK_STATUS_CLEAN(idle_task_id, TSK_FLAG_READY);

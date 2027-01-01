@@ -36,6 +36,18 @@ typedef enum {
     TC_KIND_CONTRACT,
 } tc_kind_t;
 
+/*
+ * 用例生命周期标记。
+ *
+ * TC_LIFECYCLE_EXPECTED_FIX：这条用例复现的是**已知缺陷**，修复前必然失败。
+ * 标了它的用例：
+ *   - FAIL / CRASH 报成 XFAIL，不计入门禁失败（否则门禁从第一天起就是红的，
+ *     红着红着就没人看了）；
+ *   - 一旦 PASS 报成 XPASS，**算门禁失败**，强制修复者回来摘标记。
+ * 这就是 pytest 的 xfail(strict) 语义：标记不会腐烂。
+ */
+#define TC_LIFECYCLE_EXPECTED_FIX   (1u << 0)
+
 typedef struct {
     const char *suite;
     const char *name;
@@ -46,6 +58,7 @@ typedef struct {
     uint8_t     cost;
     uint8_t     kind;
     uint16_t    version;
+    uint16_t    lifecycle;
 } osz_test_case_t;
 
 /* --------------------------- 注册（链接段） ------------------------------- */

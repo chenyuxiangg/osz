@@ -64,6 +64,45 @@ STATIC VOID inner_shell_task_create(VOID)
     osz_task_resume(task_id);
 }
 
+/*
+ * 命令节点的"锚"：把同一静态库里的命令 TU 钉进链接。
+ *
+ * 为什么需要它：命令注册靠 `.osz_cmd` 段 + 链接脚本的 KEEP(*(.osz_cmd))
+ * 遍历。但 KEEP 只作用于**已经进入链接**的输入节，而链接器从静态库取 .o 的
+ * 依据是"该成员里是否定义了当前未定义的符号"—— 一个只定义 `cmd_node_xxx`、
+ * 不导出别的东西的命令 TU，没人引用时整个 .o 都不会被拉进来。
+ *
+ * 实测（产品镜像 target_qemu，实测方法：删掉本段、只留 shell.c 原有引用）：
+ *   - 没有本段：nm 里根本没有 cmd_node_err，`__cmd_start..__cmd_end` 里
+ *     只有 cmd_node_task（dfx 提供）。敲 `err` 报 No such command。
+ *   - 加上本段：cmd_node_err / cmd_node_err_clear 都出现在镜像里。
+ *   两次构建、链接全绿，没有任何报错 —— 这类静默失败只能靠显式引用防。
+ *
+ * 注意板上 systest 镜像**测不出**这个缺陷：用例自己调用
+ * shell_err_render_slot，等于引用了 cmd_err.o，于是它无论如何都会被拉进来。
+ * 所以这里只做产品镜像的 nm 核对，不写板上断言（写了也是假绿）。
+ *
+ * 边界：**只钉同一个静态库内**的命令节点（k_shell 里的命令实现文件）。
+ * 别的模块的命令（如 dfx 的 task）不能写进来 —— 那会让 k_shell 反向依赖
+ * k_dfx，而单遍扫描时 k_shell 先于 k_dfx 处理，结果是 undefined reference；
+ * 分层上也不该由 shell 知道 dfx 的内部符号。
+ */
+extern CMD_PARAMS cmd_node_err;
+extern CMD_PARAMS cmd_node_err_clear;
+
+/*
+ * `used` 不能省，但它的作用容易被误解，这里写清：
+ *   - 它保证**编译阶段**不会因为"没人读"而删掉这张表及其重定位；
+ *   - 真正的效果发生在**静态库成员提取**阶段 —— 只要 shell.o 引用了
+ *     cmd_node_err，链接器就必须把 cmd_err.o 拉进来，`.osz_cmd` 段里才有它。
+ *   - 之后的 --gc-sections 仍可能把这张纯数据表本身收掉（实测确实被收掉），
+ *     但那已经无关紧要：cmd_node_err 已进了链接、且被 KEEP 保住。
+ */
+STATIC CMD_PARAMS * const g_cmd_anchors[] __attribute__((used)) = {
+    &cmd_node_err,
+    &cmd_node_err_clear,
+};
+
 STATIC VOID inner_shell_register_system_cmd(VOID)
 {
     for (UINT32 addr = g_cmd_start; addr < g_cmd_end; addr += sizeof(CMD_PARAMS)) {

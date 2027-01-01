@@ -1,7 +1,8 @@
 #ifndef __INNER_TASK_ERR_H__
 #define __INNER_TASK_ERR_H__
+#include "err.h"
 
-#define TASK_BASE_ERR                       (0x00050000)
+#define TASK_BASE_ERR                          (OSZ_E(OSZ_SS_TASK, 0))   /* 子系统 TASK；低位基址改由编码宏生成，只剩低位空位，子码仍可直接 | */
 #define TASK_CREATE_CHECK_NAME_ERR          (TASK_BASE_ERR | 0x1)
 #define TASK_CREATE_CHECK_STACK_AGLIGN_ERR  (TASK_BASE_ERR | 0x2)
 #define TASK_CREATE_CHECK_STACK_SIZE_ERR    (TASK_BASE_ERR | 0x3)

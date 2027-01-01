@@ -230,12 +230,6 @@ menu "Kernel Task Configuration"
 			help
 			  Enable scheduler module.
 
-		config OSZ_CFG_COORDINATION
-			bool "Enable task coordination"
-			default n
-			help
-			  Enable task coordination module.
-
 		config OSZ_CFG_PREEMPTION
 			bool "Enable preemption"
 			default y

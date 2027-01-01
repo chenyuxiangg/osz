@@ -30,15 +30,28 @@ STATIC void tc_cmd_list(void)
 
 STATIC void tc_cmd_handler(uint32_t argc, int8_t *argv[])
 {
-    if (argc <= 1) {
+    /*
+     * argc 是**命令名之外**的参数个数，argv[0] 就是第一个参数。
+     * 判据来自 shell.c 的 parse 阶段：它从命令名之后开始逐段计数，命令名
+     * 本身不计入；实测 `err` 无参进来是 0，`err foo` 是 1。
+     *
+     * 这里原先按"argc 含命令名"写（argc<=1 列列表、取 argv[1]），板上表现
+     * 是 `test err.slot_on_target` 永远只打印用例列表、单跑用例根本不可用，
+     * 而开机会联调一切正常 —— 因为没人真的敲过这个命令。
+     */
+    if (argc == 0) {
         tc_cmd_list();
         return;
     }
-    if (strncmp((const char *)argv[1], "list", 8) == 0) {
+    if ((argv == NULL) || (argv[0] == NULL)) {
         tc_cmd_list();
         return;
     }
-    (void)tc_run_one((const char *)argv[1]);
+    if (strncmp((VOID *)argv[0], (VOID *)"list", 8) == 0) {
+        tc_cmd_list();
+        return;
+    }
+    (void)tc_run_one((const char *)argv[0]);
 }
 
 REGISTER_STATIC_CMD(test, (CMD_CALLBACK_FUNC)tc_cmd_handler, TC_CMD_MAX_ARG)

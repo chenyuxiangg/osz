@@ -7,10 +7,6 @@ ifeq ($(OSZ_CFG_SCHEDULE), y)
 
 LOCAL_$(CONFIG_MODULE)_INCLUDE += -I$(CONFIG_CURRENT_DIR)/include
 
-ifeq ($(OSZ_CFG_COORDINATION), y)
-LOCAL_$(CONFIG_MODULE)_INCLUDE += -I$(CONFIG_CURRENT_DIR)/coordinatin/include
-endif
-
 ifeq ($(OSZ_CFG_PREEMPTION), y)
 LOCAL_$(CONFIG_MODULE)_INCLUDE += -I$(CONFIG_CURRENT_DIR)/preemption/include
 LOCAL_$(CONFIG_MODULE)_INCLUDE += -I$(CONFIG_CURRENT_DIR)/preemption/priority_queue/include

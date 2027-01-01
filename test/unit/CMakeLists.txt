@@ -112,8 +112,16 @@ function(add_osz_test name)
 
     add_executable(${name} ${_test_src})
 
+    # 只有真的创建过 per-module 静态库才链接它。
+    # 无条件链接会让「纯头文件模块」（常量表、宏、模板这类没有 .c 的被测对象）
+    # 直接链接失败：cannot find -losz_host_xxx。这不是用例的问题，是框架的问题。
+    set(_osz_link_libs "")
+    if(_osz_srcs)
+        set(_osz_link_libs ${_lib_name})
+    endif()
+
     target_link_libraries(${name} PRIVATE
-        ${_lib_name}
+        ${_osz_link_libs}
         osz_host_stubs
         GTest::gtest
         GTest::gtest_main
