@@ -83,6 +83,7 @@ set(CMAKE_CXX_COMPILER_LAUNCHER "${QUOTE_WRAPPER}" CACHE FILEPATH "C++ compiler 
 set(OSZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(OSZ_KERNEL_DIR "${OSZ_ROOT}/kernel")
 set(OSZ_STRUCT_DIR "${OSZ_KERNEL_DIR}/struct")
+set(OSZ_ARCH_DIR "${OSZ_ROOT}/arch")
 
 # All OSZ-side header directories are added via `-iquote` (not `-I`):
 # `-iquote` paths are searched ONLY for `#include "..."`, which is

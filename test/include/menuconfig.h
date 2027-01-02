@@ -54,6 +54,35 @@
 #define OSZ_CFG_OBJ_NAME_MAX_LENS   8
 #endif
 
+/* ---- 调度 / 任务容量（S3.2 起宿主侧要编 task 的视图实现） ---- */
+/*
+ * 这几个值此前宿主侧不需要：受测的 .c（dlink / sortlink / bestfit / strtoul）
+ * 不引用任务规模。S3.2 把 sched_view 的实现放进 task 模块后用宿主用例锁
+ * 「视图偏移与 TCB 一致」，task.h 于是被真正编译，`g_tasks[OSZ_CFG_TASK_LIMIT]`
+ * 这类数组维度就必须存在。
+ *
+ * 同样与 targets/platform/include/menuconfig.h 对齐 —— 数值一旦分叉，
+ * 宿主上量出来的 sizeof/offsetof 就不再代表板上布局，用例会给出假绿。
+ */
+#ifndef OSZ_CFG_SCHEDULE
+#define OSZ_CFG_SCHEDULE            1
+#endif
+#ifndef OSZ_CFG_PREEMPTION
+#define OSZ_CFG_PREEMPTION          1
+#endif
+#ifndef OSZ_CFG_TASK_LIMIT
+#define OSZ_CFG_TASK_LIMIT          16
+#endif
+#ifndef OSZ_CFG_TASK_PRI_LOWEST
+#define OSZ_CFG_TASK_PRI_LOWEST     31
+#endif
+#ifndef OSZ_CFG_TASK_STACK_DEFAULT_SIZE
+#define OSZ_CFG_TASK_STACK_DEFAULT_SIZE 0x2000
+#endif
+#ifndef OSZ_CFG_PRI_QUEUE_LIMIT
+#define OSZ_CFG_PRI_QUEUE_LIMIT     0x20
+#endif
+
 /*
  * 注意：以上取值与 targets/platform/include/menuconfig.h 对齐。
  * 若将来改 Kconfig 默认值，这里必须同步 —— 否则宿主测试与板上会静默分叉。

@@ -46,6 +46,12 @@ typedef uintptr_t           UINTPTR;
 typedef void                VOID;
 typedef unsigned char       BOOL;
 
+/* OSZ's reg_t (RV32 machine register width). csr.h declares prototypes
+ * like `reg_t r_mstatus(VOID);`, so any host TU that pulls in
+ * arch_adapter.h (directly or via task.h) needs it to exist even though
+ * the CSR accessors themselves are never linked on the host. */
+typedef UINT32              reg_t;
+
 /* OSZ aliases — these names are not in the C standard library so they
  * can be defined freely without conflict. */
 typedef BOOL                bool_t;

@@ -8,14 +8,17 @@
 #   ./construct/check.sh --systest        # 只跑板上系统级测试
 #   ./construct/check.sh --backend sim    # 换后端（默认 qemu）
 #   ./construct/check.sh --module dlink   # 透传给 gtest，只跑指定模块
+#   ./construct/check.sh --no-layer       # 跳过分层静态检查（仅供本地快速迭代）
 #
 # 为什么要有这个脚本：
 #   重构阶段每完成一个切片都要判一次红绿，而环境（交叉工具链 / QEMU / cmake）
 #   原先依赖调用方手工 `source env.sh` 并手工拼 ELF 路径。任何一步漏掉，
-#   结果就不可信。这里把三件事固化下来：
-#     1) 环境自解析：不要求调用方先 source，找不到就明确报错而不是静默降级；
-#     2) ELF 路径自发现：不再让人照抄 build-test/ 下的深层路径；
-#     3) 退出码聚合：任一环节失败即非零，可直接作为 CI / 合入门禁。
+#   结果就不可信。这里把四件事固化下来：
+#     1) 分层红线前置：结构性约束（schedule/ 不得 include task.h）先查，
+#        避免"在已破的约束上还能绿"；
+#     2) 环境自解析：不要求调用方先 source，找不到就明确报错而不是静默降级；
+#     3) ELF 路径自发现：不再让人照抄 build-test/ 下的深层路径；
+#     4) 退出码聚合：任一环节失败即非零，可直接作为 CI / 合入门禁。
 #
 # 退出码：0 全绿；1 有用例失败；2 环境或构建问题。
 
@@ -29,11 +32,12 @@ cd "${PROJECT_ROOT}" || exit 2
 DO_BUILD=1
 RUN_GTEST=1
 RUN_SYSTEST=1
+RUN_LAYER=1
 BACKEND="qemu"
 GTEST_ARGS=()
 
 usage() {
-    sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 0
 }
 
@@ -41,6 +45,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --no-build)      DO_BUILD=0 ;;
         --build)         DO_BUILD=1 ;;
+        --no-layer)      RUN_LAYER=0 ;;
         --gtest)         RUN_GTEST=1; RUN_SYSTEST=0 ;;
         --systest)       RUN_GTEST=0; RUN_SYSTEST=1 ;;
         --backend)       BACKEND="${2:?--backend 需要参数}"; shift ;;
@@ -126,6 +131,23 @@ elapsed() { echo $(( $(date +%s) - START_TS ))s; }
 banner() {
     printf '\n\033[1m== %s ==\033[0m\n' "$1"
 }
+
+# ---- ⓪ 分层红线静态检查 ---------------------------------------------------
+#
+# 排在最前面：它只读源码、毫秒级，而且是「结构性」错误 —— 一旦 schedule/
+# 又 include 回 task.h，后面两个阶段的绿就是"在一个已经破了的约束上绿"，
+# 信噪比极差。放在构建之前既省时间，也让失败原因一眼可见。
+#
+# 检查内容见 construct/script/check_layer_rules.py 顶部注释（S3.2）。
+if [ "${RUN_LAYER}" -eq 1 ]; then
+    banner "分层红线（schedule/ 去 task.h）"
+    if python3 construct/script/check_layer_rules.py 2>&1 | tee /tmp/osz_layer_rules.log | tail -20; then
+        STEPS+=("layer-rules: PASS")
+    else
+        STEPS+=("layer-rules: FAIL")
+        FAILED+=("layer-rules")
+    fi
+fi
 
 # ---- ① 宿主单测 ------------------------------------------------------------
 if [ "${RUN_GTEST}" -eq 1 ]; then
