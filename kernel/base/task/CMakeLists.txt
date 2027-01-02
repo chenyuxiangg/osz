@@ -3,6 +3,7 @@ define_module(
     TYPE STATIC
     SOURCES 
         src/task.c
+        src/task_sched_view.c
     PUBLIC_INCLUDES 
         ./include
     PRIVATE_INCLUDES
